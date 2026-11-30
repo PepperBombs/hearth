@@ -1,0 +1,1871 @@
+<!doctype html>
+<html>
+<head>
+<title>Money</title>
+<style>
+/*
+ * Money, as an app made in Hearth: a person's or a family's accounts in US
+ * dollars and yuan, what goes in and out of them, a budget for each kind of
+ * spending, and the net worth over time. In its card it shows the net worth,
+ * its line over the last three months and this month's spending; on its own
+ * page, the totals, the history, and tabs for the entries, the accounts and
+ * the budgets. Colours come from Hearth's variables, and the two of money
+ * coming in and going out from this page's own, in each theme.
+ */
+*, *::before, *::after { box-sizing: border-box; }
+:root { --in: #1a7f37; --out: #c4314b; --over: #c4314b; }
+:root[data-theme="dark"] { --in: #5cc683; --out: #f2788c; --over: #f2788c; }
+/* Room for the focus ring of a control at the edge: the frame cuts off whatever lies outside it. */
+body { padding: 4px; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid var(--hearth-accent); outline-offset: 2px; }
+button, input, select { font: inherit; color: inherit; margin: 0; }
+button:not(:disabled) { cursor: pointer; }
+h2, h3, p, ul { margin: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+[hidden] { display: none !important; }
+.app { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.app > :not(:empty) ~ :not(:empty) { margin-top: 20px; }
+.muted { color: var(--hearth-text-2); }
+.faint { color: var(--hearth-text-3); }
+.small { font-size: 12px; line-height: 18px; }
+.in { color: var(--in); }
+.out { color: var(--out); }
+
+/* Controls, in the look of Hearth's own. */
+.input {
+  display: block; width: 100%; min-width: 0; height: 36px; padding: 0 10px;
+  border: 1px solid var(--hearth-line); border-radius: 8px; background: var(--hearth-surface); color: var(--hearth-text);
+}
+select.input { padding-right: 6px; }
+.input::placeholder { color: var(--hearth-text-3); opacity: 1; }
+.input:disabled { opacity: .6; }
+.btn {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px;
+  border: 1px solid var(--hearth-line); border-radius: 8px; background: var(--hearth-surface); color: var(--hearth-text);
+  font-weight: 500; white-space: nowrap; user-select: none; -webkit-user-select: none;
+}
+.btn:hover:not(:disabled) { background: var(--hearth-surface-2); }
+.btn:disabled { cursor: not-allowed; opacity: .55; }
+.btn.primary { border-color: var(--hearth-accent); background: var(--hearth-accent); color: var(--hearth-surface); }
+.btn.primary:hover:not(:disabled) { background: var(--hearth-accent); opacity: .92; }
+.btn.danger { color: var(--out); }
+.btn.small { height: 28px; padding: 0 8px; font-size: 12px; }
+.btn.icon { width: 34px; padding: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  display: inline-flex; align-items: center; min-height: 28px; padding: 2px 12px;
+  border: 1px solid var(--hearth-line); border-radius: 999px; background: transparent; color: var(--hearth-text-2);
+  font-size: 13px; line-height: 1.4;
+}
+.chip[aria-pressed="true"], .chip[aria-selected="true"] { border-color: var(--hearth-accent); background: var(--hearth-accent-soft); color: var(--hearth-accent-text); font-weight: 500; }
+.status { color: var(--hearth-text-2); font-size: 13px; }
+.status:empty { display: none; }
+
+/* The totals at the top of the page. */
+.totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.total { padding: 10px 12px; border: 1px solid var(--hearth-line); border-radius: 10px; }
+.total .label { font-size: 12px; line-height: 18px; color: var(--hearth-text-3); }
+.total .value { font-size: 18px; line-height: 26px; font-weight: 600; }
+.total.main { grid-column: span 2; }
+.total.main .value { font-size: 22px; line-height: 30px; }
+.total .value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The net worth over time: a line, the value under the pointer above it, the dates under it. */
+.history { display: flex; flex-direction: column; gap: 8px; }
+.history-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.history h2, .section-title { font-size: 14px; line-height: 20px; font-weight: 600; }
+.readout { min-height: 20px; font-size: 13px; color: var(--hearth-text-2); }
+.chart { position: relative; height: 160px; touch-action: pan-y; border-radius: 6px; }
+.chart.card-chart { height: 56px; }
+.chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chart .line { fill: none; stroke: var(--hearth-accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.chart .area { fill: var(--hearth-accent-soft); opacity: .7; }
+.chart .zero { stroke: var(--hearth-line); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 4 4; }
+.chart .dot {
+  position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
+  background: var(--hearth-accent); border: 2px solid var(--hearth-surface); pointer-events: none;
+}
+.chart .guide { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hearth-line); pointer-events: none; }
+.axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--hearth-text-3); }
+.empty-chart { display: flex; align-items: center; justify-content: center; height: 120px; border: 1px dashed var(--hearth-line); border-radius: 8px; color: var(--hearth-text-3); font-size: 13px; text-align: center; padding: 8px; }
+
+/* The tabs. */
+.tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--hearth-line); padding-bottom: 8px; overflow-x: auto; }
+.panel > * + * { margin-top: 14px; }
+
+/* A form: fields side by side where they fit. */
+.form { padding: 12px; border: 1px solid var(--hearth-line); border-radius: 10px; background: var(--hearth-surface); }
+.form > * + * { margin-top: 10px; }
+.form-title { font-size: 13px; font-weight: 600; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--hearth-text-2); }
+.field.wide { grid-column: 1 / -1; }
+.check-field { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--hearth-text); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Lists of entries, accounts and budgets: rows between hairlines. */
+.month-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.month-nav { display: flex; align-items: center; gap: 6px; }
+.month-name { min-width: 120px; text-align: center; font-weight: 600; }
+.rows { list-style: none; padding: 0; margin: 0; }
+.row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 0; border-top: 1px solid var(--hearth-line); }
+.row:first-child { border-top: 0; }
+.row .main { flex: 1; min-width: 0; }
+.row .title { font-weight: 500; }
+.row .meta { font-size: 12px; line-height: 18px; color: var(--hearth-text-3); }
+.row .amount { flex: none; text-align: right; font-weight: 600; white-space: nowrap; }
+.row .amount .sub { display: block; font-size: 12px; font-weight: 400; color: var(--hearth-text-3); }
+.row .row-actions { display: flex; flex: none; gap: 4px; }
+.row.confirm { background: var(--hearth-surface-2); border-radius: 8px; padding: 8px; }
+.tag { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--hearth-surface-2); color: var(--hearth-text-2); font-size: 11px; line-height: 18px; vertical-align: 1px; }
+.group-title { font-size: 12px; line-height: 20px; font-weight: 500; color: var(--hearth-text-3); margin-top: 4px; }
+.day-title { font-size: 12px; line-height: 20px; font-weight: 500; color: var(--hearth-text-3); padding-top: 8px; }
+
+/* A budget: its bar fills with what was spent, and turns red past the limit. */
+.bar { height: 6px; margin-top: 6px; border-radius: 3px; background: var(--hearth-surface-2); overflow: hidden; }
+.bar > span { display: block; height: 100%; border-radius: 3px; background: var(--hearth-accent); }
+.bar.over > span { background: var(--over); }
+.over-text { color: var(--over); }
+
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 8px; text-align: center; }
+.empty h2, .empty h3 { font-size: 16px; line-height: 1.4; font-weight: 600; }
+
+/* The card on the dashboard. */
+.card { display: flex; flex-direction: column; gap: 4px; min-height: 88px; }
+.card .label { font-size: 12px; line-height: 18px; color: var(--hearth-text-3); }
+.card .worth { font-size: 22px; line-height: 30px; font-weight: 600; }
+.card .line-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 12px; line-height: 18px; color: var(--hearth-text-2); }
+.card .empty { flex: 1; padding: 8px; }
+
+/* A change that failed, and the app that could not be read. */
+.notice {
+  display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; border: 1px solid var(--hearth-line);
+  border-radius: 8px; background: var(--hearth-surface-2); color: var(--hearth-text); font-size: 12px; line-height: 20px;
+}
+.failed { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 6px 0; }
+.failed p { color: var(--hearth-text-2); }
+.skeleton { display: flex; flex-direction: column; gap: 14px; padding: 8px 0; }
+.bone { height: 14px; border-radius: 6px; background: var(--hearth-surface-2); animation: pulse 1.6s ease-in-out infinite; }
+.bone.tall { height: 36px; border-radius: 8px; }
+@keyframes pulse { 50% { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .bone { animation: none; } }
+
+/* Touch screens get 44px targets, and 16px text in the boxes so that phones do not zoom in. */
+@media (pointer: coarse) {
+  .input { height: 44px; font-size: 16px; }
+  .btn { height: 44px; padding: 0 16px; }
+  .btn.small { height: 40px; padding: 0 12px; }
+  .btn.icon { width: 44px; }
+  .chip { min-height: 36px; padding: 4px 14px; }
+}
+</style>
+</head>
+<body>
+<div id="app" class="app"></div>
+<script>
+(() => {
+  "use strict";
+
+  // Every text of the interface, in both languages. What people type is never translated.
+  const TEXT = {
+    en: {
+      title: "Money",
+      netWorth: "Net worth",
+      assets: "Assets",
+      debts: "Debts",
+      monthIn: "In this month",
+      monthOut: "Spent this month",
+      history: "Net worth over time",
+      range3m: "3 months",
+      range1y: "1 year",
+      rangeAll: "All",
+      rangeLabel: "Period",
+      change: "{sign}{amount} since {date}",
+      noHistory: "The history starts once there is an account with a balance.",
+      historySoon: "The line starts tomorrow, once there are two days to compare.",
+      chartLabel: "Net worth from {from} to {to}: {start} to {end}. Use the arrow keys to read each point.",
+      converted: "Totals in {base}, at {rate} yuan per US dollar (set in the app's settings).",
+      tabEntries: "Entries",
+      tabAccounts: "Accounts",
+      tabBudgets: "Budgets",
+      tabsLabel: "Parts of Money",
+      // Entries
+      newEntry: "New entry",
+      editEntry: "Change entry",
+      kindExpense: "Expense",
+      kindIncome: "Income",
+      kindTransfer: "Transfer",
+      kindAdjust: "Balance update",
+      kindLabel: "Kind",
+      amount: "Amount",
+      amountIn: "Amount ({currency})",
+      account: "Account",
+      fromAccount: "From",
+      toAccount: "To",
+      toAmount: "Arrives as ({currency})",
+      category: "Category",
+      date: "Date",
+      note: "Note",
+      notePlaceholder: "Optional",
+      save: "Save",
+      saveChanges: "Save changes",
+      cancel: "Cancel",
+      edit: "Edit",
+      editNamed: "Edit {name}",
+      remove: "Delete",
+      removeNamed: "Delete {name}",
+      confirmRemove: "Delete this entry?",
+      keep: "Keep",
+      saved: "Saved.",
+      removed: "Deleted.",
+      allAccounts: "All accounts",
+      previousMonth: "Previous month",
+      nextMonth: "Next month",
+      monthTotals: "In {in} · Out {out}",
+      noEntries: "No entries in {month}.",
+      upcoming: "Upcoming",
+      by: "by {name}",
+      unknownAccount: "Unknown account",
+      needAmount: "Enter an amount above 0, such as 12.50.",
+      needAccount: "Choose an account.",
+      needOtherAccount: "Choose another account to move the money to.",
+      needToAmount: "Enter how much arrives in {currency}.",
+      needDate: "Choose a date.",
+      full: "Money keeps up to {count} entries in a space, and this one is full.",
+      nearlyFull: "{count} entries of {most}: Money keeps up to {most} in a space.",
+      noAccountsYet: "Add an account first, on the Accounts tab.",
+      // Accounts
+      newAccount: "New account",
+      editAccount: "Change account",
+      name: "Name",
+      namePlaceholder: "Such as Chase checking",
+      type: "Type",
+      currency: "Currency",
+      balance: "Balance",
+      owed: "Amount owed",
+      asOf: "As of",
+      archived: "Closed (kept for its history)",
+      archivedTag: "Closed",
+      currencyLocked: "An account with entries keeps its currency.",
+      balanceHelp: "A different balance is saved as a balance update on that date.",
+      deleteAccount: "Delete account",
+      cannotDelete: "An account with entries cannot be deleted; mark it closed instead.",
+      confirmDeleteAccount: "Delete {name}? This cannot be undone.",
+      needName: "Give the account a name.",
+      needBalance: "Enter the balance, such as 1200 or 0.",
+      noAccounts: "No accounts yet",
+      noAccountsHint: "Add your bank accounts, cards, cash and investments, each with what it holds today.",
+      startHint: "Start with an account and what it holds today. Then add what you spend and earn.",
+      groupAssets: "Assets",
+      groupDebts: "Credit cards and loans",
+      groupClosed: "Closed",
+      inBase: "{amount} in {base}",
+      types: { cash: "Cash", checking: "Checking", savings: "Savings", credit: "Credit card", investment: "Investment", loan: "Loan", other: "Other" },
+      // Budgets
+      newBudget: "New budget",
+      editBudget: "Change budget",
+      perMonth: "Each month ({currency})",
+      spentOf: "{spent} of {limit}",
+      left: "{amount} left",
+      overBy: "{amount} over",
+      totalBudget: "All budgets",
+      noBudgets: "No budgets yet. Set the most to spend on a category each month.",
+      unbudgeted: "Spent outside budgets: {amount}",
+      needLimit: "Enter a monthly amount above 0.",
+      needCategory: "Choose a category.",
+      everyCategory: "Every category has a budget.",
+      // Card
+      cardMonth: "Spent this month",
+      cardBudget: "{spent} of {limit} budget",
+      cardEmpty: "No accounts yet",
+      cardEmptyHint: "Open Money to add one.",
+      // States
+      loading: "Loading…",
+      loadFailed: "This app could not be loaded.",
+      retry: "Try again",
+      changeFailed: "That change could not be saved. Try again.",
+      changeRefused: "That change was not made. The app now shows what is saved.",
+      viewOnly: "You can look, but not change anything here.",
+      categories: {
+        food: "Food & dining", groceries: "Groceries", housing: "Housing", utilities: "Utilities", transport: "Transport",
+        shopping: "Shopping", health: "Health", entertainment: "Entertainment", travel: "Travel", education: "Education",
+        kids: "Kids", gifts: "Gifts & giving", insurance: "Insurance", taxes: "Taxes", other: "Other",
+        salary: "Salary", bonus: "Bonus", investment: "Investment income", interest: "Interest", gift_received: "Gift received",
+        refund: "Refund", other_income: "Other income", none: "No category",
+      },
+    },
+    zh: {
+      title: "记账",
+      netWorth: "净资产",
+      assets: "资产",
+      debts: "负债",
+      monthIn: "本月收入",
+      monthOut: "本月支出",
+      history: "净资产变化",
+      range3m: "3 个月",
+      range1y: "1 年",
+      rangeAll: "全部",
+      rangeLabel: "时间范围",
+      change: "自 {date} 起 {sign}{amount}",
+      noHistory: "有了带余额的账户后，这里就会显示历史。",
+      historySoon: "明天起有两天的数据可以比较，就会画出曲线。",
+      chartLabel: "{from} 至 {to} 的净资产：从 {start} 到 {end}。用方向键逐点查看。",
+      converted: "合计以 {base} 显示，汇率为 1 美元兑 {rate} 元（可在应用设置中修改）。",
+      tabEntries: "流水",
+      tabAccounts: "账户",
+      tabBudgets: "预算",
+      tabsLabel: "记账的各部分",
+      newEntry: "记一笔",
+      editEntry: "修改这笔",
+      kindExpense: "支出",
+      kindIncome: "收入",
+      kindTransfer: "转账",
+      kindAdjust: "余额调整",
+      kindLabel: "类型",
+      amount: "金额",
+      amountIn: "金额（{currency}）",
+      account: "账户",
+      fromAccount: "转出",
+      toAccount: "转入",
+      toAmount: "到账金额（{currency}）",
+      category: "分类",
+      date: "日期",
+      note: "备注",
+      notePlaceholder: "可不填",
+      save: "保存",
+      saveChanges: "保存修改",
+      cancel: "取消",
+      edit: "修改",
+      editNamed: "修改 {name}",
+      remove: "删除",
+      removeNamed: "删除 {name}",
+      confirmRemove: "删除这笔？",
+      keep: "保留",
+      saved: "已保存。",
+      removed: "已删除。",
+      allAccounts: "全部账户",
+      previousMonth: "上个月",
+      nextMonth: "下个月",
+      monthTotals: "收入 {in} · 支出 {out}",
+      noEntries: "{month}没有记录。",
+      upcoming: "未到期",
+      by: "{name} 记",
+      unknownAccount: "未知账户",
+      needAmount: "请输入大于 0 的金额，例如 12.50。",
+      needAccount: "请选择账户。",
+      needOtherAccount: "请选择另一个账户作为转入账户。",
+      needToAmount: "请输入到账的{currency}金额。",
+      needDate: "请选择日期。",
+      full: "每个空间最多保存 {count} 笔记录，这里已经满了。",
+      nearlyFull: "已有 {count} 笔，每个空间最多 {most} 笔。",
+      noAccountsYet: "请先在“账户”页添加一个账户。",
+      newAccount: "添加账户",
+      editAccount: "修改账户",
+      name: "名称",
+      namePlaceholder: "例如 招商银行储蓄卡",
+      type: "类型",
+      currency: "币种",
+      balance: "余额",
+      owed: "欠款金额",
+      asOf: "截至",
+      archived: "已关闭（保留历史）",
+      archivedTag: "已关闭",
+      currencyLocked: "有记录的账户不能更改币种。",
+      balanceHelp: "余额不同时，会在该日期记一笔余额调整。",
+      deleteAccount: "删除账户",
+      cannotDelete: "有记录的账户不能删除，可以标记为已关闭。",
+      confirmDeleteAccount: "删除 {name}？此操作无法撤销。",
+      needName: "请给账户起个名字。",
+      needBalance: "请输入余额，例如 1200 或 0。",
+      noAccounts: "还没有账户",
+      noAccountsHint: "添加你的银行账户、信用卡、现金和投资账户，并填入今天的余额。",
+      startHint: "先添加一个账户和它今天的余额，然后记录收支。",
+      groupAssets: "资产",
+      groupDebts: "信用卡和贷款",
+      groupClosed: "已关闭",
+      inBase: "折合 {amount}",
+      types: { cash: "现金", checking: "活期账户", savings: "储蓄账户", credit: "信用卡", investment: "投资", loan: "贷款", other: "其他" },
+      newBudget: "添加预算",
+      editBudget: "修改预算",
+      perMonth: "每月（{currency}）",
+      spentOf: "{spent} / {limit}",
+      left: "还剩 {amount}",
+      overBy: "超出 {amount}",
+      totalBudget: "全部预算",
+      noBudgets: "还没有预算。为某个分类设定每月最多花多少。",
+      unbudgeted: "预算外支出：{amount}",
+      needLimit: "请输入大于 0 的每月金额。",
+      needCategory: "请选择分类。",
+      everyCategory: "每个分类都已有预算。",
+      cardMonth: "本月支出",
+      cardBudget: "预算 {limit}，已花 {spent}",
+      cardEmpty: "还没有账户",
+      cardEmptyHint: "打开记账来添加一个。",
+      loading: "正在加载…",
+      loadFailed: "这个应用无法加载。",
+      retry: "重试",
+      changeFailed: "这项更改未能保存，请重试。",
+      changeRefused: "这项更改没有生效。应用现在显示的是已保存的内容。",
+      viewOnly: "你可以查看，但不能修改这里的内容。",
+      categories: {
+        food: "餐饮", groceries: "日用杂货", housing: "住房", utilities: "水电网", transport: "交通",
+        shopping: "购物", health: "医疗健康", entertainment: "娱乐", travel: "旅行", education: "教育",
+        kids: "孩子", gifts: "礼物和捐赠", insurance: "保险", taxes: "税费", other: "其他",
+        salary: "工资", bonus: "奖金", investment: "投资收益", interest: "利息", gift_received: "收到的礼金",
+        refund: "退款", other_income: "其他收入", none: "未分类",
+      },
+    },
+  };
+
+  const hearth = window.hearth;
+  if (!hearth) return;
+  const locale = hearth.locale === "zh" ? "zh" : "en";
+  const t = TEXT[locale];
+  const LANG = locale === "zh" ? "zh-CN" : "en-US";
+  const say = (text, values) => text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole));
+  document.documentElement.lang = LANG;
+  document.documentElement.dataset.theme = hearth.theme === "dark" ? "dark" : "light";
+  document.title = t.title;
+
+  const canEdit = hearth.access === "edit";
+  const inCard = hearth.view === "card";
+  const inGroup = Boolean(hearth.space && hearth.space.kind === "group");
+  const ACCOUNTS = "accounts";
+  const TXS = "transactions";
+  const BUDGETS = "budgets";
+  // The most rows one read gives, and so the most entries a space keeps: every balance needs every entry.
+  const MOST = 5000;
+  const ALL = { orderBy: "createdAt", limit: MOST };
+  const REFRESH_MS = 15000;
+  const CURRENCIES = ["USD", "CNY"];
+  const ACCOUNT_TYPES = ["checking", "savings", "credit", "cash", "investment", "loan", "other"];
+  const OWED = new Set(["credit", "loan"]);
+  const EXPENSE_CATEGORIES = ["food", "groceries", "housing", "utilities", "transport", "shopping", "health", "entertainment", "travel", "education", "kids", "gifts", "insurance", "taxes", "other"];
+  const INCOME_CATEGORIES = ["salary", "bonus", "investment", "interest", "gift_received", "refund", "other_income"];
+  const KINDS = ["expense", "income", "transfer"];
+  const MAX_NAME = 60;
+  const MAX_NOTE = 200;
+
+  // ---------------------------------------------------------------- Numbers and days
+
+  const isNum = (value) => typeof value === "number" && Number.isFinite(value);
+  // Money is added up in cents, so that 0.1 + 0.2 is 0.3.
+  const cents = (value) => (isNum(value) ? Math.round(value * 100) : 0);
+  const round2 = (value) => Math.round(value * 100) / 100;
+
+  /** An amount as typed: "1,234.5", "¥ 30", "１２" (full-width). Null when it is not one. */
+  function parseAmount(text, signedOk) {
+    const plain = String(text).normalize("NFKC").replace(/[\s,]/g, "").replace(/^([-−]?)[$¥￥]/, "$1").replace(/^−/, "-");
+    if (!(signedOk ? /^-?\d+(\.\d{1,2})?$/ : /^\d+(\.\d{1,2})?$/).test(plain)) return null;
+    const value = round2(Number(plain));
+    return Number.isFinite(value) && Math.abs(value) < 1e12 ? value : null;
+  }
+  const typedAmount = (value) => (isNum(value) ? String(round2(value)) : "");
+
+  const formats = new Map();
+  function money(amount, currency, compact) {
+    const key = `${currency}:${compact ? 1 : 0}`;
+    if (!formats.has(key)) {
+      formats.set(
+        key,
+        new Intl.NumberFormat(LANG, compact
+          ? { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }
+          : { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      );
+    }
+    // Never "-0.00".
+    const value = Math.abs(amount) < 0.005 ? 0 : amount;
+    return formats.get(key).format(value).replace("-", "−");
+  }
+  /** With its sign always shown: "+$12.00", "−$12.00". */
+  const signedMoney = (amount, currency) => (amount > 0.004 ? "+" : "") + money(amount, currency);
+
+  const pad = (n) => String(n).padStart(2, "0");
+  const ymd = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  // Today on this person's own clock.
+  const today = () => ymd(new Date());
+  const dayOf = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null);
+  const asDate = (day) => {
+    const [y, m, d] = day.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  };
+  const addDays = (day, n) => {
+    const date = asDate(day);
+    date.setDate(date.getDate() + n);
+    return ymd(date);
+  };
+  const daysBetween = (from, to) => {
+    const [a, b] = [from, to].map((day) => {
+      const [y, m, d] = day.split("-").map(Number);
+      return Date.UTC(y, m - 1, d);
+    });
+    return Math.round((b - a) / 86400000);
+  };
+  const monthOf = (day) => day.slice(0, 7);
+  const shiftMonth = (month, n) => {
+    const [y, m] = month.split("-").map(Number);
+    const date = new Date(y, m - 1 + n, 1);
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
+  };
+  const dayLabel = (day, withYear) =>
+    asDate(day).toLocaleDateString(LANG, withYear ? { year: "numeric", month: "short", day: "numeric" } : { month: "short", day: "numeric", weekday: "short" });
+  const monthLabel = (month) => asDate(`${month}-01`).toLocaleDateString(LANG, { year: "numeric", month: "long" });
+
+  // ---------------------------------------------------------------- What the server holds
+
+  let accounts = [];
+  let txs = [];
+  let budgets = [];
+  let base = "USD";
+  let rate = 7.2;
+  let loaded = false;
+  let loadFailed = false;
+  let refocus = false;
+
+  // What the page shows: the tab, the history's period, the month of the entries and budgets, the account picked.
+  let tab = "entries";
+  let range = "1y";
+  let month = monthOf(today());
+  let filterAccount = "";
+  // The entry, account or budget being changed in its form, and the entry or account about to be deleted.
+  let editingTx = null;
+  let editingAccount = null;
+  let editingBudget = null;
+  let confirming = null;
+  let busy = false;
+
+  const curOf = (account) => (account && CURRENCIES.includes(account.currency) ? account.currency : "USD");
+  const typeOf = (account) => (ACCOUNT_TYPES.includes(account.type) ? account.type : "other");
+  const nameOf = (account) => (account && typeof account.name === "string" && account.name.trim() !== "" ? account.name : t.unknownAccount);
+  const isOpen = (account) => account.archived !== true;
+  const accountById = (id) => accounts.find((account) => account.id === id);
+  const txDay = (tx) => dayOf(tx.date) || dayOf(tx.createdAt) || today();
+  const openDay = (account) => dayOf(account.openedOn) || dayOf(account.createdAt) || today();
+  const categoryLabel = (key) => (typeof key === "string" && key !== "" ? (Object.hasOwn(t.categories, key) ? t.categories[key] : key) : t.categories.none);
+  const memberName = (id) => {
+    const members = (hearth.space && hearth.space.members) || [];
+    const member = members.find((m) => m.id === id);
+    return member ? member.name : "";
+  };
+
+  /** An amount in an account's currency, in the main currency, at the rate the settings hold. */
+  function toBase(amount, currency) {
+    if (currency === base || !(rate > 0)) return amount;
+    return currency === "CNY" ? amount / rate : amount * rate;
+  }
+
+  /** What an entry does to its accounts: [account ID, amount in that account's currency]. */
+  function effects(tx) {
+    const amount = isNum(tx.amount) ? tx.amount : 0;
+    switch (tx.kind) {
+      case "expense":
+        return [[tx.account, -Math.abs(amount)]];
+      case "income":
+        return [[tx.account, Math.abs(amount)]];
+      case "transfer":
+        return [
+          [tx.account, -Math.abs(amount)],
+          [tx.toAccount, Math.abs(isNum(tx.toAmount) ? tx.toAmount : amount)],
+        ];
+      case "adjust":
+        return [[tx.account, amount]];
+      default:
+        return [];
+    }
+  }
+
+  /** Each account's balance in cents, of its opening and every entry dated up to `day`. */
+  function balancesOn(day) {
+    const map = new Map();
+    for (const account of accounts) map.set(account.id, openDay(account) <= day ? cents(account.opening) : 0);
+    for (const tx of txs) {
+      if (txDay(tx) > day) continue;
+      for (const [id, amount] of effects(tx)) if (map.has(id)) map.set(id, map.get(id) + cents(amount));
+    }
+    return map;
+  }
+  const hasEntries = (id) => txs.some((tx) => tx.account === id || tx.toAccount === id);
+
+  /** The totals of today, in the main currency. */
+  function totals() {
+    const balances = balancesOn(today());
+    let assets = 0;
+    let debts = 0;
+    for (const account of accounts) {
+      const value = toBase((balances.get(account.id) || 0) / 100, curOf(account));
+      if (value >= 0) assets += value;
+      else debts += value;
+    }
+    return { balances, assets, debts, worth: assets + debts };
+  }
+
+  /** What came in and went out in a month, in the main currency; transfers and balance updates are neither. */
+  function monthFlow(which, accountId) {
+    let income = 0;
+    let spent = 0;
+    const byCategory = new Map();
+    for (const tx of txs) {
+      if (monthOf(txDay(tx)) !== which) continue;
+      if (tx.kind !== "expense" && tx.kind !== "income") continue;
+      if (accountId && tx.account !== accountId) continue;
+      const account = accountById(tx.account);
+      if (!account) continue;
+      const value = toBase(Math.abs(isNum(tx.amount) ? tx.amount : 0), curOf(account));
+      if (tx.kind === "income") income += value;
+      else {
+        spent += value;
+        const key = typeof tx.category === "string" && tx.category !== "" ? tx.category : "";
+        byCategory.set(key, (byCategory.get(key) || 0) + value);
+      }
+    }
+    return { income, spent, byCategory };
+  }
+
+  /**
+   * The net worth at the end of each day of a period, in the main currency:
+   * every opening and entry up to then, all at today's rate. At most about
+   * 120 points, so a long period takes every few days.
+   */
+  function series(period, endDay) {
+    const deltas = [];
+    for (const account of accounts) {
+      if (cents(account.opening) !== 0) deltas.push([openDay(account), toBase(account.opening, curOf(account))]);
+    }
+    for (const tx of txs) {
+      for (const [id, amount] of effects(tx)) {
+        const account = accountById(id);
+        if (account) deltas.push([txDay(tx), toBase(amount, curOf(account))]);
+      }
+    }
+    const end = endDay || today();
+    const known = deltas.filter(([day]) => day <= end).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    if (known.length === 0) return [];
+    const first = known[0][0];
+    let start = period === "all" ? first : addDays(end, period === "3m" ? -91 : -365);
+    if (start < first) start = first;
+    const span = daysBetween(start, end);
+    const step = Math.max(1, Math.ceil(span / 120));
+    const days = [];
+    for (let i = 0; i <= span; i += step) days.push(addDays(start, i));
+    if (days[days.length - 1] !== end) days.push(end);
+    const points = [];
+    let at = 0;
+    let total = 0;
+    for (const day of days) {
+      while (at < known.length && known[at][0] <= day) total += known[at++][1];
+      points.push({ day, value: round2(total) });
+    }
+    return points;
+  }
+
+  // ---------------------------------------------------------------- Drawing
+
+  function el(tag, attributes, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes || {})) {
+      if (value === null || value === undefined || value === false) continue;
+      if (name === "text") node.textContent = value;
+      else node.setAttribute(name, value === true ? "" : String(value));
+    }
+    for (const child of children.flat()) if (child !== null && child !== undefined && child !== false) node.append(child);
+    return node;
+  }
+  const svgEl = (tag, attributes) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+    return node;
+  };
+  function button(text, attributes, onClick) {
+    const node = el("button", { type: "button", class: "btn small", ...attributes, text });
+    node.addEventListener("click", onClick);
+    return node;
+  }
+
+  /**
+   * Keeps the keyboard where it was when a part is drawn again: on the same
+   * control, or, when that one has gone, on the one that took its place.
+   */
+  function keepFocus(container, redraw) {
+    const active = document.activeElement;
+    const before = [...container.querySelectorAll("[data-key]")];
+    const was = active && container.contains(active) ? { key: active.dataset.key, index: before.indexOf(active) } : null;
+    redraw();
+    if (!was) return;
+    const after = [...container.querySelectorAll("[data-key]")];
+    const target = after.find((node) => node.dataset.key === was.key) || after[Math.min(Math.max(was.index, 0), after.length - 1)];
+    if (target) target.focus({ preventScroll: true });
+  }
+
+  /** A select's options, kept as they are when nothing changed, and its value kept when it is still one. */
+  function setOptions(select, options) {
+    const signature = JSON.stringify(options);
+    if (select.dataset.options === signature) return;
+    const value = select.value;
+    select.replaceChildren(...options.map(([key, label]) => el("option", { value: key, text: label })));
+    select.dataset.options = signature;
+    if (options.some(([key]) => key === value)) select.value = value;
+  }
+
+  /**
+   * A control under its label, tied to it by ID: a label around a select
+   * would name it with the option chosen too.
+   */
+  let fields = 0;
+  function field(label, control, wide) {
+    if (!control.id) control.id = `field-${++fields}`;
+    const text = typeof label === "string" ? el("label", { for: control.id, text: label }) : label;
+    if (typeof label !== "string") label.setAttribute("for", control.id);
+    return el("div", { class: `field${wide ? " wide" : ""}` }, text, control);
+  }
+
+  /**
+   * The line of the net worth over a period. On the page it reads out the
+   * point under the pointer or chosen with the arrow keys; in the card it is
+   * a picture alone.
+   */
+  function drawChart(points, small) {
+    const W = 600;
+    const H = small ? 56 : 160;
+    const values = points.map((point) => point.value);
+    let min = Math.min(...values);
+    let max = Math.max(...values);
+    if (max - min < 0.01) {
+      max += Math.max(1, Math.abs(max) * 0.05);
+      min -= Math.max(1, Math.abs(min) * 0.05);
+    }
+    const pad = (max - min) * 0.08;
+    min -= pad;
+    max += pad;
+    const x = (index) => (points.length === 1 ? W / 2 : (index / (points.length - 1)) * W);
+    const y = (value) => H - ((value - min) / (max - min)) * H;
+    const line = points.map((point, index) => `${index === 0 ? "M" : "L"}${x(index).toFixed(1)} ${y(point.value).toFixed(1)}`).join(" ");
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" });
+    svg.append(svgEl("path", { class: "area", d: `${line} L${W} ${H} L0 ${H} Z` }));
+    if (min < 0 && max > 0) svg.append(svgEl("line", { class: "zero", x1: 0, x2: W, y1: y(0), y2: y(0) }));
+    svg.append(svgEl("path", { class: "line", d: line }));
+    const first = points[0];
+    const last = points[points.length - 1];
+    const box = el("div", { class: `chart${small ? " card-chart" : ""}` }, svg);
+    if (small) return { box };
+
+    box.setAttribute("tabindex", "0");
+    box.setAttribute("role", "img");
+    box.setAttribute(
+      "aria-label",
+      say(t.chartLabel, { from: dayLabel(first.day, true), to: dayLabel(last.day, true), start: money(first.value, base), end: money(last.value, base) }),
+    );
+    const guide = el("div", { class: "guide", hidden: true });
+    const dot = el("div", { class: "dot", hidden: true });
+    box.append(guide, dot);
+    const readout = el("p", { class: "readout", "aria-live": "polite" });
+    let shown = -1;
+    const show = (index, announce) => {
+      shown = Math.max(0, Math.min(points.length - 1, index));
+      const point = points[shown];
+      const left = `${(x(shown) / W) * 100}%`;
+      dot.style.left = left;
+      dot.style.top = `${(y(point.value) / H) * 100}%`;
+      guide.style.left = left;
+      dot.hidden = false;
+      guide.hidden = false;
+      readout.textContent = `${dayLabel(point.day, true)} · ${money(point.value, base)}`;
+      readout.setAttribute("aria-live", announce ? "polite" : "off");
+    };
+    const rest = () => {
+      shown = -1;
+      dot.hidden = true;
+      guide.hidden = true;
+      readout.setAttribute("aria-live", "off");
+      readout.textContent = `${dayLabel(last.day, true)} · ${money(last.value, base)}`;
+    };
+    const fromPointer = (event) => {
+      const rect = box.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      show(Math.round(((event.clientX - rect.left) / rect.width) * (points.length - 1)), false);
+    };
+    box.addEventListener("pointermove", fromPointer);
+    box.addEventListener("pointerdown", fromPointer);
+    box.addEventListener("pointerleave", rest);
+    box.addEventListener("blur", rest);
+    box.addEventListener("keydown", (event) => {
+      const moves = { ArrowLeft: -1, ArrowRight: 1, Home: -Infinity, End: Infinity };
+      if (!(event.key in moves)) return;
+      event.preventDefault();
+      const move = moves[event.key];
+      const from = shown < 0 ? points.length - 1 : shown;
+      show(move === -Infinity ? 0 : move === Infinity ? points.length - 1 : from + move, true);
+    });
+    rest();
+    return { box, readout };
+  }
+
+  // ---------------------------------------------------------------- The parts that stay put
+
+  const alertSlot = el("div", { role: "alert" });
+  function showNotice(text) {
+    alertSlot.replaceChildren(el("p", { class: "notice" }, el("span", { text })));
+  }
+  const clearNotice = () => alertSlot.replaceChildren();
+
+  // The entry form.
+  let kind = "expense";
+  const kindChips = el("div", { class: "chips", role: "group", "aria-label": t.kindLabel });
+  const kindButtons = KINDS.map((key) => {
+    const chip = el("button", { type: "button", class: "chip", "data-kind": key, text: t[`kind${key[0].toUpperCase()}${key.slice(1)}`] });
+    chip.addEventListener("click", () => {
+      kind = key;
+      txStatus.textContent = "";
+      syncTxForm();
+    });
+    kindChips.append(chip);
+    return chip;
+  });
+  const txAmount = el("input", { class: "input", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "0.00" });
+  const txAccount = el("select", { class: "input" });
+  const txTo = el("select", { class: "input" });
+  const txToAmount = el("input", { class: "input", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "0.00" });
+  const txCategory = el("select", { class: "input" });
+  const txDate = el("input", { class: "input", type: "date" });
+  const txNote = el("input", { class: "input", type: "text", maxlength: MAX_NOTE, autocomplete: "off", placeholder: t.notePlaceholder });
+  const txAmountLabel = el("label");
+  const txToAmountLabel = el("label");
+  const txAmountField = field(txAmountLabel, txAmount);
+  const txAccountLabel = el("label");
+  const txAccountField = field(txAccountLabel, txAccount);
+  const txToField = field(t.toAccount, txTo);
+  const txToAmountField = field(txToAmountLabel, txToAmount);
+  const txCategoryField = field(t.category, txCategory);
+  const txSave = el("button", { type: "submit", class: "btn primary", text: t.save });
+  const txCancel = button(t.cancel, { class: "btn" }, () => stopEditingTx(true));
+  const txStatus = el("p", { class: "status", role: "status", "aria-live": "polite" });
+  const txTitle = el("h3", { class: "form-title", text: t.newEntry });
+  const txForm = el(
+    "form",
+    { class: "form", novalidate: true, "aria-label": t.newEntry },
+    txTitle,
+    kindChips,
+    el("div", { class: "grid" }, txAmountField, txAccountField, txToField, txToAmountField, txCategoryField, field(t.date, txDate), field(t.note, txNote, true)),
+    el("div", { class: "actions" }, txSave, txCancel),
+    txStatus,
+  );
+  txForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveTx();
+  });
+  for (const control of [txAccount, txTo]) control.addEventListener("change", () => syncTxForm());
+  txDate.value = today();
+
+  function syncTxForm() {
+    const open = accounts.filter(isOpen);
+    const editing = editingTx ? txs.find((tx) => tx.id === editingTx) : null;
+    // An account closed since keeps its place in the entry that names it.
+    const choices = (keep) => {
+      const list = open.slice();
+      for (const id of keep) {
+        const account = accountById(id);
+        if (account && !list.includes(account)) list.push(account);
+      }
+      return list.map((account) => [account.id, `${nameOf(account)} (${curOf(account)})`]);
+    };
+    const kept = editing ? [editing.account, editing.toAccount].filter(Boolean) : [];
+    setOptions(txAccount, choices(kept));
+    setOptions(txTo, [["", "—"], ...choices(kept).filter(([id]) => id !== txAccount.value)]);
+    for (const chip of kindButtons) chip.setAttribute("aria-pressed", String(chip.dataset.kind === kind));
+    const from = accountById(txAccount.value);
+    const to = accountById(txTo.value);
+    const transfer = kind === "transfer";
+    txAccountLabel.textContent = transfer ? t.fromAccount : t.account;
+    txAmountLabel.textContent = from ? say(t.amountIn, { currency: curOf(from) }) : t.amount;
+    txToField.hidden = !transfer;
+    const crossing = transfer && from && to && curOf(from) !== curOf(to);
+    txToAmountField.hidden = !crossing;
+    if (crossing) txToAmountLabel.textContent = say(t.toAmount, { currency: curOf(to) });
+    txCategoryField.hidden = transfer;
+    const keys = kind === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    // Categories the chat or an earlier version wrote, which are not among these, stay choosable.
+    const extra = new Set();
+    for (const tx of txs) if (tx.kind === kind && typeof tx.category === "string" && tx.category !== "" && !keys.includes(tx.category)) extra.add(tx.category);
+    setOptions(txCategory, [...keys.map((key) => [key, categoryLabel(key)]), ...[...extra].sort().map((key) => [key, key])]);
+    txTitle.textContent = editing ? t.editEntry : t.newEntry;
+    txForm.setAttribute("aria-label", txTitle.textContent);
+    txSave.textContent = editing ? t.saveChanges : t.save;
+    txCancel.hidden = !editing;
+    txSave.disabled = busy || open.length === 0 && !editing;
+  }
+
+  function startEditingTx(tx) {
+    editingTx = tx.id;
+    kind = KINDS.includes(tx.kind) ? tx.kind : "expense";
+    syncTxForm();
+    txAccount.value = tx.account;
+    syncTxForm();
+    txTo.value = tx.toAccount || "";
+    syncTxForm();
+    txAmount.value = typedAmount(tx.amount);
+    txToAmount.value = typedAmount(tx.toAmount);
+    if (typeof tx.category === "string" && tx.category !== "") txCategory.value = tx.category;
+    txDate.value = txDay(tx);
+    txNote.value = typeof tx.note === "string" ? tx.note : "";
+    txStatus.textContent = "";
+    tab = "entries";
+    draw();
+    txForm.scrollIntoView({ block: "nearest" });
+    txAmount.focus({ preventScroll: true });
+  }
+  function stopEditingTx(focus) {
+    const id = editingTx;
+    editingTx = null;
+    txAmount.value = "";
+    txToAmount.value = "";
+    txNote.value = "";
+    txDate.value = today();
+    syncTxForm();
+    draw();
+    if (focus) {
+      const back = id && root.querySelector(`[data-key="edit:${id}"]`);
+      (back || txAmount).focus({ preventScroll: true });
+    }
+  }
+
+  // The account form.
+  const acName = el("input", { class: "input", type: "text", maxlength: MAX_NAME, autocomplete: "off", placeholder: t.namePlaceholder });
+  const acType = el("select", { class: "input" });
+  const acCurrency = el("select", { class: "input" });
+  const acBalance = el("input", { class: "input", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "0.00" });
+  const acDate = el("input", { class: "input", type: "date" });
+  const acArchived = el("input", { type: "checkbox" });
+  const acBalanceLabel = el("label");
+  const acHelp = el("p", { class: "small faint" });
+  const acArchivedField = el("label", { class: "check-field field wide" }, acArchived, el("span", { text: t.archived }));
+  const acSave = el("button", { type: "submit", class: "btn primary", text: t.save });
+  const acCancel = button(t.cancel, { class: "btn" }, () => stopEditingAccount(true));
+  const acDelete = button(t.deleteAccount, { class: "btn danger" }, () => {
+    if (!editingAccount) return;
+    if (hasEntries(editingAccount)) {
+      acStatus.textContent = t.cannotDelete;
+      return;
+    }
+    confirming = `account:${editingAccount}`;
+    draw();
+  });
+  const acConfirm = el("div", { class: "row confirm", hidden: true });
+  const acStatus = el("p", { class: "status", role: "status", "aria-live": "polite" });
+  const acTitle = el("h3", { class: "form-title", text: t.newAccount });
+  const acForm = el(
+    "form",
+    { class: "form", novalidate: true, "aria-label": t.newAccount },
+    acTitle,
+    el(
+      "div",
+      { class: "grid" },
+      field(t.name, acName),
+      field(t.type, acType),
+      field(t.currency, acCurrency),
+      field(acBalanceLabel, acBalance),
+      field(t.asOf, acDate),
+      acArchivedField,
+    ),
+    acHelp,
+    el("div", { class: "actions" }, acSave, acCancel, acDelete),
+    acConfirm,
+    acStatus,
+  );
+  setOptions(acType, ACCOUNT_TYPES.map((key) => [key, t.types[key]]));
+  setOptions(acCurrency, CURRENCIES.map((key) => [key, key]));
+  acForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveAccount();
+  });
+  // The box holds what is owed on a card or loan and what is held on anything else: a balance typed
+  // under one keeps its meaning when the type changes to the other.
+  let typeBefore = acType.value;
+  acType.addEventListener("change", () => {
+    if (OWED.has(typeBefore) !== OWED.has(acType.value)) {
+      const typed = parseAmount(acBalance.value, true);
+      if (typed !== null) acBalance.value = typedAmount(-typed);
+    }
+    typeBefore = acType.value;
+    syncAccountForm();
+  });
+  acDate.value = today();
+
+  function syncAccountForm() {
+    const editing = editingAccount ? accountById(editingAccount) : null;
+    acTitle.textContent = editing ? t.editAccount : t.newAccount;
+    acForm.setAttribute("aria-label", acTitle.textContent);
+    acBalanceLabel.textContent = OWED.has(acType.value) ? t.owed : t.balance;
+    acArchivedField.hidden = !editing;
+    acCancel.hidden = !editing;
+    acDelete.hidden = !editing;
+    const locked = Boolean(editing && hasEntries(editing.id));
+    acCurrency.disabled = locked;
+    acHelp.textContent = editing ? (locked ? `${t.balanceHelp} ${t.currencyLocked}` : t.balanceHelp) : "";
+    acSave.textContent = editing ? t.saveChanges : t.save;
+    acSave.disabled = busy;
+    const asking = editing && confirming === `account:${editing.id}`;
+    acConfirm.hidden = !asking;
+    if (asking && acConfirm.childElementCount === 0) {
+      acConfirm.append(
+        el("p", { class: "main", text: say(t.confirmDeleteAccount, { name: nameOf(editing) }) }),
+        el(
+          "div",
+          { class: "row-actions" },
+          button(t.remove, { class: "btn small danger", "data-key": "confirm-account" }, () => deleteAccount(editing)),
+          button(t.keep, {}, () => {
+            confirming = null;
+            draw();
+            acDelete.focus({ preventScroll: true });
+          }),
+        ),
+      );
+      acConfirm.querySelector("button").focus({ preventScroll: true });
+    } else if (!asking) acConfirm.replaceChildren();
+  }
+
+  function startEditingAccount(account) {
+    editingAccount = account.id;
+    confirming = null;
+    acName.value = nameOf(account);
+    acType.value = typeOf(account);
+    typeBefore = acType.value;
+    acCurrency.value = curOf(account);
+    const balance = (balancesOn(today()).get(account.id) || 0) / 100;
+    acBalance.value = typedAmount(OWED.has(typeOf(account)) ? -balance : balance);
+    acDate.value = today();
+    acArchived.checked = account.archived === true;
+    acStatus.textContent = "";
+    tab = "accounts";
+    draw();
+    acForm.scrollIntoView({ block: "nearest" });
+    acName.focus({ preventScroll: true });
+  }
+  function stopEditingAccount(focus) {
+    const id = editingAccount;
+    editingAccount = null;
+    confirming = null;
+    acName.value = "";
+    acBalance.value = "";
+    acDate.value = today();
+    acArchived.checked = false;
+    draw();
+    if (focus) {
+      const back = id && root.querySelector(`[data-key="account:${id}"]`);
+      (back || acName).focus({ preventScroll: true });
+    }
+  }
+
+  // The budget form.
+  const bdCategory = el("select", { class: "input" });
+  const bdAmount = el("input", { class: "input", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "0.00" });
+  const bdAmountLabel = el("label");
+  const bdSave = el("button", { type: "submit", class: "btn primary", text: t.save });
+  const bdCancel = button(t.cancel, { class: "btn" }, () => stopEditingBudget(true));
+  const bdStatus = el("p", { class: "status", role: "status", "aria-live": "polite" });
+  const bdTitle = el("h3", { class: "form-title", text: t.newBudget });
+  const bdForm = el(
+    "form",
+    { class: "form", novalidate: true, "aria-label": t.newBudget },
+    bdTitle,
+    el("div", { class: "grid" }, field(t.category, bdCategory), field(bdAmountLabel, bdAmount)),
+    el("div", { class: "actions" }, bdSave, bdCancel),
+    bdStatus,
+  );
+  bdForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveBudget();
+  });
+
+  function syncBudgetForm() {
+    const editing = editingBudget ? budgets.find((budget) => budget.id === editingBudget) : null;
+    const taken = new Set(budgets.filter((budget) => budget !== editing).map((budget) => budget.category));
+    const free = EXPENSE_CATEGORIES.filter((key) => !taken.has(key));
+    if (editing && !free.includes(editing.category)) free.unshift(editing.category);
+    setOptions(bdCategory, free.map((key) => [key, categoryLabel(key)]));
+    bdCategory.disabled = Boolean(editing);
+    bdAmountLabel.textContent = say(t.perMonth, { currency: base });
+    bdTitle.textContent = editing ? t.editBudget : t.newBudget;
+    bdForm.setAttribute("aria-label", bdTitle.textContent);
+    bdSave.textContent = editing ? t.saveChanges : t.save;
+    bdCancel.hidden = !editing;
+    bdSave.disabled = busy || free.length === 0;
+    if (free.length === 0 && !editing) bdStatus.textContent = t.everyCategory;
+  }
+
+  function startEditingBudget(budget) {
+    editingBudget = budget.id;
+    syncBudgetForm();
+    bdCategory.value = budget.category;
+    bdAmount.value = typedAmount(budget.amount);
+    bdStatus.textContent = "";
+    draw();
+    bdForm.scrollIntoView({ block: "nearest" });
+    bdAmount.focus({ preventScroll: true });
+  }
+  function stopEditingBudget(focus) {
+    const id = editingBudget;
+    editingBudget = null;
+    bdAmount.value = "";
+    draw();
+    if (focus) {
+      const back = id && root.querySelector(`[data-key="budget:${id}"]`);
+      (back || bdAmount).focus({ preventScroll: true });
+    }
+  }
+
+  // ---------------------------------------------------------------- The page's parts, drawn from the data
+
+  const totalsBox = el("div", { class: "totals" });
+  const historyBox = el("section", { class: "history", "aria-label": t.history });
+  const tabsBox = el("div", { class: "tabs", role: "tablist", "aria-label": t.tabsLabel });
+  const panel = el("div", { class: "panel", role: "tabpanel" });
+  const entriesList = el("div");
+  const accountsList = el("div");
+  const budgetsList = el("div");
+  const monthBar = el("div", { class: "month-bar" });
+  const capacity = el("p", { class: "small faint" });
+  const cardBox = el("div", { class: "card" });
+  const drawn = {};
+
+  /** Draws a part again only when what it shows changed, so that a read that brings nothing new changes nothing. */
+  function once(name, signature, redraw) {
+    const key = JSON.stringify(signature);
+    if (drawn[name] === key) return;
+    drawn[name] = key;
+    redraw();
+  }
+
+  const totalBox = (label, value, extra) => el("div", { class: `total${extra ? ` ${extra}` : ""}` }, el("p", { class: "label", text: label }), el("p", { class: "value", text: value }));
+
+  function drawTotals() {
+    const now = totals();
+    const flow = monthFlow(monthOf(today()));
+    once("totals", [base, rate, now.worth, now.assets, now.debts, flow.income, flow.spent], () => {
+      totalsBox.replaceChildren(
+        totalBox(t.netWorth, money(now.worth, base), "main"),
+        totalBox(t.assets, money(now.assets, base)),
+        totalBox(t.debts, money(now.debts, base)),
+        totalBox(t.monthIn, money(flow.income, base)),
+        totalBox(t.monthOut, money(flow.spent, base)),
+      );
+    });
+  }
+
+  function drawHistory() {
+    const points = series(range);
+    once("history", [base, rate, range, points.map((point) => [point.day, point.value])], () => {
+      const ranges = el(
+        "div",
+        { class: "chips", role: "group", "aria-label": t.rangeLabel },
+        [["3m", t.range3m], ["1y", t.range1y], ["all", t.rangeAll]].map(([key, label]) => {
+          const chip = el("button", { type: "button", class: "chip", "aria-pressed": String(range === key), "data-key": `range:${key}`, text: label });
+          chip.addEventListener("click", () => {
+            range = key;
+            draw();
+          });
+          return chip;
+        }),
+      );
+      const head = el("div", { class: "history-head" }, el("h2", { text: t.history }), ranges);
+      if (points.length < 2) {
+        const text = points.length === 0 ? t.noHistory : t.historySoon;
+        keepFocus(historyBox, () => historyBox.replaceChildren(head, el("p", { class: "empty-chart", text })));
+        return;
+      }
+      const first = points[0];
+      const last = points[points.length - 1];
+      const diff = last.value - first.value;
+      const change = el("p", {
+        class: `small ${diff > 0.004 ? "in" : diff < -0.004 ? "out" : "muted"}`,
+        text: say(t.change, { sign: diff > 0.004 ? "+" : "", amount: money(diff, base), date: dayLabel(first.day, true) }),
+      });
+      const { box, readout } = drawChart(points, false);
+      const axis = el("div", { class: "axis", "aria-hidden": "true" }, el("span", { text: dayLabel(first.day, true) }), el("span", { text: dayLabel(last.day, true) }));
+      keepFocus(historyBox, () => historyBox.replaceChildren(head, readout, box, axis, change));
+    });
+  }
+
+  function drawTabs() {
+    once("tabs", [tab], () => {
+      keepFocus(tabsBox, () => {
+        tabsBox.replaceChildren(
+          ...[["entries", t.tabEntries], ["accounts", t.tabAccounts], ["budgets", t.tabBudgets]].map(([key, label]) => {
+            const chip = el("button", {
+              type: "button",
+              class: "chip",
+              role: "tab",
+              id: `tab-${key}`,
+              "aria-selected": String(tab === key),
+              "aria-controls": "panel",
+              tabindex: tab === key ? "0" : "-1",
+              "data-key": `tab:${key}`,
+              text: label,
+            });
+            chip.addEventListener("click", () => {
+              tab = key;
+              draw();
+            });
+            chip.addEventListener("keydown", (event) => {
+              const order = ["entries", "accounts", "budgets"];
+              const move = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+              if (!move) return;
+              event.preventDefault();
+              tab = order[(order.indexOf(key) + move + order.length) % order.length];
+              draw();
+              tabsBox.querySelector(`[data-key="tab:${tab}"]`).focus();
+            });
+            return chip;
+          }),
+        );
+      });
+      panel.id = "panel";
+      panel.setAttribute("aria-labelledby", `tab-${tab}`);
+    });
+  }
+
+  function drawMonthBar() {
+    const flow = monthFlow(month, filterAccount);
+    const accountChoices = [["", t.allAccounts], ...accounts.map((account) => [account.id, `${nameOf(account)} (${curOf(account)})`])];
+    once("month", [month, filterAccount, base, rate, flow.income, flow.spent, accountChoices, tab], () => {
+      const nav = el(
+        "div",
+        { class: "month-nav" },
+        button("‹", { class: "btn icon", "aria-label": t.previousMonth, "data-key": "month:prev" }, () => {
+          month = shiftMonth(month, -1);
+          draw();
+        }),
+        el("span", { class: "month-name", "aria-live": "polite", text: monthLabel(month) }),
+        button("›", { class: "btn icon", "aria-label": t.nextMonth, "data-key": "month:next" }, () => {
+          month = shiftMonth(month, 1);
+          draw();
+        }),
+      );
+      const parts = [nav];
+      if (tab === "entries") {
+        const filter = el("select", { class: "input", "aria-label": t.account, "data-key": "filter", style: "width:auto;max-width:220px" });
+        setOptions(filter, accountChoices);
+        filter.value = accountById(filterAccount) ? filterAccount : "";
+        filter.addEventListener("change", () => {
+          filterAccount = filter.value;
+          draw();
+        });
+        parts.push(filter);
+      }
+      keepFocus(monthBar, () => monthBar.replaceChildren(...parts));
+    });
+  }
+
+  /** How an entry reads in a list: what it was, from where, and its amount as it changed the account. */
+  function entryRow(tx) {
+    const account = accountById(tx.account);
+    const currency = curOf(account);
+    const amount = isNum(tx.amount) ? tx.amount : 0;
+    let title;
+    let shown;
+    let tone = "";
+    let where = account ? nameOf(account) : t.unknownAccount;
+    if (tx.kind === "transfer") {
+      const to = accountById(tx.toAccount);
+      title = t.kindTransfer;
+      where = `${where} → ${to ? nameOf(to) : t.unknownAccount}`;
+      shown = money(Math.abs(amount), currency);
+      if (to && curOf(to) !== currency && isNum(tx.toAmount)) shown += ` → ${money(Math.abs(tx.toAmount), curOf(to))}`;
+    } else if (tx.kind === "adjust") {
+      title = t.kindAdjust;
+      shown = signedMoney(amount, currency);
+    } else if (tx.kind === "income") {
+      title = categoryLabel(tx.category);
+      shown = signedMoney(Math.abs(amount), currency);
+      tone = "in";
+    } else {
+      title = categoryLabel(tx.category);
+      shown = signedMoney(-Math.abs(amount), currency);
+      tone = "out";
+    }
+    const note = typeof tx.note === "string" ? tx.note.trim() : "";
+    const meta = [where];
+    if (inGroup && memberName(tx.createdBy)) meta.push(say(t.by, { name: memberName(tx.createdBy) }));
+    const upcoming = txDay(tx) > today();
+    const label = note || title;
+
+    if (confirming === `tx:${tx.id}`) {
+      return el(
+        "li",
+        { class: "row confirm" },
+        el("p", { class: "main", text: `${t.confirmRemove} ${label} · ${shown}` }),
+        el(
+          "div",
+          { class: "row-actions" },
+          button(t.remove, { class: "btn small danger", "data-key": `confirm:${tx.id}` }, () => removeTx(tx)),
+          button(t.keep, { "data-key": `keep:${tx.id}` }, () => {
+            confirming = null;
+            draw();
+            const back = root.querySelector(`[data-key="remove:${tx.id}"]`);
+            if (back) back.focus({ preventScroll: true });
+          }),
+        ),
+      );
+    }
+    return el(
+      "li",
+      { class: "row" },
+      el(
+        "div",
+        { class: "main" },
+        el("p", { class: "title" }, note ? `${title} · ${note}` : title, upcoming ? [" ", el("span", { class: "tag", text: t.upcoming })] : null),
+        el("p", { class: "meta", text: meta.join(" · ") }),
+      ),
+      el("p", { class: `amount ${tone}`, text: shown }),
+      canEdit
+        ? el(
+            "div",
+            { class: "row-actions" },
+            tx.kind === "adjust" ? null : button(t.edit, { "aria-label": say(t.editNamed, { name: label }), "data-key": `edit:${tx.id}` }, () => startEditingTx(tx)),
+            button(t.remove, { class: "btn small danger", "aria-label": say(t.removeNamed, { name: label }), "data-key": `remove:${tx.id}` }, () => {
+              confirming = `tx:${tx.id}`;
+              draw();
+              const yes = root.querySelector(`[data-key="confirm:${tx.id}"]`);
+              if (yes) yes.focus({ preventScroll: true });
+            }),
+          )
+        : null,
+    );
+  }
+
+  function drawEntries() {
+    const shown = txs
+      .filter((tx) => monthOf(txDay(tx)) === month && (!filterAccount || tx.account === filterAccount || tx.toAccount === filterAccount))
+      .sort((a, b) => (txDay(a) !== txDay(b) ? (txDay(a) < txDay(b) ? 1 : -1) : String(b.createdAt).localeCompare(String(a.createdAt))));
+    const flow = monthFlow(month, filterAccount);
+    const signature = [month, filterAccount, base, rate, confirming, canEdit, txs.length, shown.map((tx) => [tx.id, tx.updatedAt, tx.date, tx.kind, tx.amount, tx.toAmount, tx.account, tx.toAccount, tx.category, tx.note]), accounts.map((a) => [a.id, a.name, a.currency])];
+    once("entries", signature, () => {
+      keepFocus(entriesList, () => {
+        const summary = el("p", { class: "small muted", text: say(t.monthTotals, { in: money(flow.income, base), out: money(flow.spent, base) }) });
+        if (shown.length === 0) {
+          entriesList.replaceChildren(summary, el("p", { class: "empty muted", text: say(t.noEntries, { month: monthLabel(month) }) }));
+          return;
+        }
+        const days = [];
+        for (const tx of shown) {
+          const day = txDay(tx);
+          if (days.length === 0 || days[days.length - 1].day !== day) days.push({ day, txs: [] });
+          days[days.length - 1].txs.push(tx);
+        }
+        entriesList.replaceChildren(
+          summary,
+          ...days.map((group) =>
+            el("section", { "aria-label": dayLabel(group.day, true) }, el("h3", { class: "day-title", text: dayLabel(group.day, false) }), el("ul", { class: "rows" }, group.txs.map(entryRow))),
+          ),
+        );
+      });
+      const count = txs.length;
+      capacity.textContent = count >= MOST - 500 ? say(t.nearlyFull, { count, most: MOST }) : "";
+    });
+  }
+
+  function drawAccounts() {
+    const { balances } = totals();
+    const signature = [base, rate, canEdit, accounts.map((a) => [a.id, a.updatedAt, a.name, a.type, a.currency, a.archived, balances.get(a.id)])];
+    once("accounts", signature, () => {
+      keepFocus(accountsList, () => {
+        if (accounts.length === 0) {
+          accountsList.replaceChildren(el("div", { class: "empty" }, el("h2", { text: t.noAccounts }), el("p", { class: "muted", text: t.noAccountsHint })));
+          return;
+        }
+        const groups = [
+          [t.groupAssets, accounts.filter((a) => isOpen(a) && !OWED.has(typeOf(a)))],
+          [t.groupDebts, accounts.filter((a) => isOpen(a) && OWED.has(typeOf(a)))],
+          [t.groupClosed, accounts.filter((a) => !isOpen(a))],
+        ].filter(([, list]) => list.length > 0);
+        accountsList.replaceChildren(
+          ...groups.map(([title, list]) =>
+            el(
+              "section",
+              { "aria-label": title },
+              el("h3", { class: "group-title", text: title }),
+              el(
+                "ul",
+                { class: "rows" },
+                list.map((account) => {
+                  const currency = curOf(account);
+                  const balance = (balances.get(account.id) || 0) / 100;
+                  return el(
+                    "li",
+                    { class: "row" },
+                    el(
+                      "div",
+                      { class: "main" },
+                      el("p", { class: "title" }, nameOf(account), isOpen(account) ? null : [" ", el("span", { class: "tag", text: t.archivedTag })]),
+                      el("p", { class: "meta", text: `${t.types[typeOf(account)]} · ${currency}` }),
+                    ),
+                    el(
+                      "p",
+                      { class: `amount${balance < -0.004 ? " out" : ""}` },
+                      money(balance, currency),
+                      currency !== base ? el("span", { class: "sub", text: say(t.inBase, { amount: money(toBase(balance, currency), base), base }) }) : null,
+                    ),
+                    canEdit
+                      ? el(
+                          "div",
+                          { class: "row-actions" },
+                          button(t.edit, { "aria-label": say(t.editNamed, { name: nameOf(account) }), "data-key": `account:${account.id}` }, () => startEditingAccount(account)),
+                        )
+                      : null,
+                  );
+                }),
+              ),
+            ),
+          ),
+        );
+      });
+    });
+  }
+
+  function drawBudgets() {
+    const flow = monthFlow(month);
+    const sorted = budgets
+      .filter((budget) => typeof budget.category === "string")
+      .slice()
+      .sort((a, b) => {
+        const ia = EXPENSE_CATEGORIES.indexOf(a.category);
+        const ib = EXPENSE_CATEGORIES.indexOf(b.category);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+    const signature = [month, base, rate, canEdit, sorted.map((b) => [b.id, b.category, b.amount]), [...flow.byCategory]];
+    once("budgets", signature, () => {
+      keepFocus(budgetsList, () => {
+        if (sorted.length === 0) {
+          budgetsList.replaceChildren(el("p", { class: "empty muted", text: t.noBudgets }));
+          return;
+        }
+        let totalLimit = 0;
+        let totalSpent = 0;
+        const rows = sorted.map((budget) => {
+          const limit = isNum(budget.amount) ? budget.amount : 0;
+          const spent = flow.byCategory.get(budget.category) || 0;
+          totalLimit += limit;
+          totalSpent += spent;
+          return budgetRow(categoryLabel(budget.category), spent, limit, budget);
+        });
+        const outside = [...flow.byCategory].filter(([key]) => !sorted.some((budget) => budget.category === key)).reduce((sum, [, value]) => sum + value, 0);
+        budgetsList.replaceChildren(
+          el("ul", { class: "rows" }, budgetRow(t.totalBudget, totalSpent, totalLimit, null), rows),
+          outside > 0.004 ? el("p", { class: "small muted", text: say(t.unbudgeted, { amount: money(outside, base) }) }) : null,
+        );
+      });
+    });
+  }
+
+  function budgetRow(title, spent, limit, budget) {
+    const over = spent - limit > 0.004;
+    const share = limit > 0 ? Math.min(1, spent / limit) : spent > 0 ? 1 : 0;
+    const bar = el("div", { class: `bar${over ? " over" : ""}`, role: "presentation" }, el("span", { style: `width:${(share * 100).toFixed(1)}%` }));
+    return el(
+      "li",
+      { class: "row" },
+      el(
+        "div",
+        { class: "main" },
+        el("p", { class: budget ? "title" : "title", text: title }),
+        el(
+          "p",
+          { class: "meta" },
+          say(t.spentOf, { spent: money(spent, base), limit: money(limit, base) }),
+          " · ",
+          el("span", { class: over ? "over-text" : "", text: over ? say(t.overBy, { amount: money(spent - limit, base) }) : say(t.left, { amount: money(limit - spent, base) }) }),
+        ),
+        bar,
+      ),
+      canEdit && budget
+        ? el(
+            "div",
+            { class: "row-actions" },
+            button(t.edit, { "aria-label": say(t.editNamed, { name: title }), "data-key": `budget:${budget.id}` }, () => startEditingBudget(budget)),
+            button(t.remove, { class: "btn small danger", "aria-label": say(t.removeNamed, { name: title }), "data-key": `budget-remove:${budget.id}` }, () => removeBudget(budget)),
+          )
+        : null,
+    );
+  }
+
+  function drawCard() {
+    const now = totals();
+    const points = series("3m");
+    const flow = monthFlow(monthOf(today()));
+    const limit = budgets.reduce((sum, budget) => sum + (isNum(budget.amount) ? budget.amount : 0), 0);
+    once("card", [base, rate, accounts.length, now.worth, points.map((p) => p.value), flow.spent, limit], () => {
+      if (accounts.length === 0) {
+        cardBox.replaceChildren(el("div", { class: "empty" }, el("h3", { text: t.cardEmpty }), el("p", { class: "muted small", text: t.cardEmptyHint })));
+        return;
+      }
+      // A change needs two days to compare.
+      const first = points.length > 1 ? points[0] : null;
+      const diff = first ? now.worth - first.value : 0;
+      const over = limit > 0 && flow.spent - limit > 0.004;
+      cardBox.replaceChildren(
+        el("p", { class: "label", text: t.netWorth }),
+        el("p", { class: "worth", text: money(now.worth, base) }),
+        points.length > 1 ? drawChart(points, true).box : null,
+        el(
+          "div",
+          { class: "line-row" },
+          el("span", {
+            class: diff > 0.004 ? "in" : diff < -0.004 ? "out" : "",
+            text: first ? say(t.change, { sign: diff > 0.004 ? "+" : "", amount: money(diff, base), date: dayLabel(first.day, true) }) : "",
+          }),
+          el("span", { class: over ? "over-text" : "", text: limit > 0 ? say(t.cardBudget, { spent: money(flow.spent, base), limit: money(limit, base) }) : `${t.cardMonth} ${money(flow.spent, base)}` }),
+        ),
+      );
+    });
+  }
+
+  const root = document.getElementById("app");
+  let mode = "";
+
+  function draw() {
+    const next = loaded ? "ready" : loadFailed ? "failed" : "loading";
+    if (next !== mode) {
+      mode = next;
+      if (mode === "loading") {
+        root.replaceChildren(
+          el(
+            "div",
+            { class: "skeleton" },
+            el("span", { class: "sr-only", text: t.loading }),
+            el("div", { class: "bone tall" }),
+            [0.62, 0.45, 0.54].map((width) => el("div", { class: "bone", style: `width:${width * 100}%` })),
+          ),
+        );
+      } else if (mode === "failed") {
+        const retry = el("button", { type: "button", class: "btn small", text: t.retry });
+        retry.addEventListener("click", () => {
+          loadFailed = false;
+          refocus = true;
+          draw();
+          start();
+        });
+        root.replaceChildren(el("div", { class: "failed", role: "alert" }, el("p", { text: t.loadFailed }), retry));
+      } else if (inCard) {
+        root.replaceChildren(cardBox);
+      } else {
+        root.replaceChildren(
+          totalsBox,
+          el("p", { class: "small faint converted" }),
+          historyBox,
+          alertSlot,
+          el("div", {}, tabsBox, panel),
+        );
+      }
+    }
+    if (mode === "failed" && refocus) {
+      refocus = false;
+      root.querySelector("button").focus({ preventScroll: true });
+    }
+    if (mode !== "ready") return;
+    if (inCard) {
+      drawCard();
+      return;
+    }
+    drawTotals();
+    const converted = root.querySelector(".converted");
+    const both = new Set(accounts.map(curOf)).size > 1 || accounts.some((account) => curOf(account) !== base);
+    converted.textContent = both ? say(t.converted, { base, rate: String(rate) }) : "";
+    drawHistory();
+    drawTabs();
+    drawPanel();
+    if (refocus) {
+      refocus = false;
+      const first = root.querySelector("input:not(:disabled), button:not(:disabled)");
+      if (first) first.focus({ preventScroll: true });
+    }
+  }
+
+  /** The open tab's form and list. Its parts are kept, so that what is typed and where the keyboard is stay. */
+  function drawPanel() {
+    const parts = [];
+    if (!canEdit) parts.push(el("p", { class: "small faint", text: t.viewOnly }));
+    if (tab === "entries") {
+      if (canEdit) {
+        if (accounts.filter(isOpen).length === 0 && !editingTx) parts.push(el("p", { class: "muted", text: accounts.length === 0 ? t.startHint : t.noAccountsYet }));
+        else parts.push(txForm);
+      }
+      drawMonthBar();
+      drawEntries();
+      parts.push(monthBar, entriesList, capacity);
+      syncTxForm();
+    } else if (tab === "accounts") {
+      if (canEdit) parts.push(acForm);
+      drawAccounts();
+      parts.push(accountsList);
+      syncAccountForm();
+    } else {
+      if (canEdit) parts.push(bdForm);
+      drawMonthBar();
+      drawBudgets();
+      parts.push(monthBar, budgetsList);
+      syncBudgetForm();
+    }
+    // Put back only what changed: a node moved in the tree loses the keyboard's focus.
+    const same = parts.length === panel.childNodes.length && parts.every((part, index) => panel.childNodes[index] === part);
+    if (!same) {
+      const active = document.activeElement;
+      panel.replaceChildren(...parts);
+      if (active && panel.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
+    }
+  }
+
+  // ---------------------------------------------------------------- Reading
+
+  let reading = null;
+  let readAgain = false;
+
+  /** Reads everything and draws it. Asked while a read is on its way, it reads once more after that one. */
+  function refresh() {
+    if (reading) {
+      readAgain = true;
+      return reading;
+    }
+    reading = (async () => {
+      try {
+        do {
+          readAgain = false;
+          const [a, x, b, settings] = await Promise.all([hearth.list(ACCOUNTS, ALL), hearth.list(TXS, ALL), hearth.list(BUDGETS, ALL), hearth.settings()]);
+          accounts = Array.isArray(a) ? a : [];
+          txs = Array.isArray(x) ? x : [];
+          budgets = Array.isArray(b) ? b : [];
+          const space = (settings && settings.space) || {};
+          base = CURRENCIES.includes(space.base) ? space.base : "USD";
+          rate = isNum(space.rate) && space.rate > 0 ? space.rate : 7.2;
+          loaded = true;
+        } while (readAgain);
+      } finally {
+        reading = null;
+      }
+      // An entry or account being changed that someone else deleted meanwhile is let go.
+      if (editingTx && !txs.some((tx) => tx.id === editingTx)) editingTx = null;
+      if (editingAccount && !accountById(editingAccount)) editingAccount = null;
+      if (editingBudget && !budgets.some((budget) => budget.id === editingBudget)) editingBudget = null;
+      draw();
+    })();
+    return reading;
+  }
+
+  function start() {
+    refresh().catch(() => {
+      if (loaded) return;
+      loadFailed = true;
+      draw();
+    });
+  }
+
+  async function afterFailure() {
+    try {
+      await refresh();
+      showNotice(t.changeRefused);
+    } catch {
+      showNotice(t.changeFailed);
+    }
+  }
+
+  /** Runs a change: one at a time, the page read again afterwards. Returns whether it was saved. */
+  async function change(work) {
+    if (busy) return false;
+    busy = true;
+    clearNotice();
+    draw();
+    try {
+      await work();
+    } catch {
+      busy = false;
+      await afterFailure();
+      draw();
+      return false;
+    }
+    busy = false;
+    await refresh().catch(() => {});
+    draw();
+    return true;
+  }
+
+  // ---------------------------------------------------------------- Changing
+
+  async function saveTx() {
+    const from = accountById(txAccount.value);
+    const amount = parseAmount(txAmount.value, false);
+    const transfer = kind === "transfer";
+    const to = transfer ? accountById(txTo.value) : null;
+    const crossing = transfer && from && to && curOf(from) !== curOf(to);
+    const toAmount = crossing ? parseAmount(txToAmount.value, false) : null;
+    const date = dayOf(txDate.value);
+    const problem = !from
+      ? t.needAccount
+      : amount === null || amount <= 0
+        ? t.needAmount
+        : transfer && (!to || to.id === from.id)
+          ? t.needOtherAccount
+          : crossing && (toAmount === null || toAmount <= 0)
+            ? say(t.needToAmount, { currency: curOf(to) })
+            : !date
+              ? t.needDate
+              : null;
+    if (problem) {
+      txStatus.textContent = problem;
+      return;
+    }
+    if (!editingTx && txs.length >= MOST) {
+      txStatus.textContent = say(t.full, { count: MOST });
+      return;
+    }
+    const note = txNote.value.trim().slice(0, MAX_NOTE);
+    const row = { date, kind, amount, account: from.id };
+    if (transfer) {
+      row.toAccount = to.id;
+      if (crossing) row.toAmount = toAmount;
+    } else row.category = txCategory.value;
+    if (note) row.note = note;
+    const editing = editingTx;
+    txStatus.textContent = "";
+    const saved = await change(async () => {
+      if (editing) {
+        // An update merges, so a field the entry no longer has (a note cleared, a category on what is now
+        // a transfer) is taken out by writing the entry anew: the new one first, so that a failure
+        // between the two leaves the entry twice, to see and delete, rather than not at all.
+        const old = txs.find((tx) => tx.id === editing);
+        if (old && ((old.toAccount && !row.toAccount) || (isNum(old.toAmount) && !isNum(row.toAmount)) || (old.category && !row.category) || (old.note && !row.note))) {
+          await hearth.add(TXS, row);
+          await hearth.remove(TXS, editing);
+        } else await hearth.update(TXS, editing, row);
+      } else await hearth.add(TXS, row);
+    });
+    if (!saved) return;
+    // The month shown follows the entry, so that it can be seen.
+    month = monthOf(date);
+    if (editing) {
+      stopEditingTx(false);
+    } else {
+      txAmount.value = "";
+      txToAmount.value = "";
+      txNote.value = "";
+      draw();
+    }
+    txStatus.textContent = t.saved;
+    txAmount.focus({ preventScroll: true });
+  }
+
+  async function removeTx(tx) {
+    confirming = null;
+    const saved = await change(() => hearth.remove(TXS, tx.id));
+    if (editingTx === tx.id) stopEditingTx(false);
+    if (saved) txStatus.textContent = t.removed;
+    const next = root.querySelector("[data-key^='edit:'], [data-key^='remove:']");
+    (next || txAmount).focus({ preventScroll: true });
+  }
+
+  async function saveAccount() {
+    const name = acName.value.trim().slice(0, MAX_NAME);
+    const type = acType.value;
+    const typed = parseAmount(acBalance.value, true);
+    const date = dayOf(acDate.value);
+    const problem = name === "" ? t.needName : typed === null ? t.needBalance : !date ? t.needDate : null;
+    if (problem) {
+      acStatus.textContent = problem;
+      return;
+    }
+    // What is owed on a card or loan is a balance below zero.
+    const balance = OWED.has(type) ? -typed : typed;
+    const editing = editingAccount ? accountById(editingAccount) : null;
+    acStatus.textContent = "";
+    const saved = await change(async () => {
+      if (!editing) {
+        await hearth.add(ACCOUNTS, { name, type, currency: acCurrency.value, opening: balance, openedOn: date, archived: false });
+        return;
+      }
+      const patch = { name, type, archived: acArchived.checked };
+      if (!hasEntries(editing.id)) patch.currency = acCurrency.value;
+      await hearth.update(ACCOUNTS, editing.id, patch);
+      // A different balance on that day is a balance update of the difference, so that the history stays.
+      const before = (balancesOn(date).get(editing.id) || 0) / 100;
+      const diff = round2(balance - before);
+      if (Math.abs(diff) >= 0.005) {
+        if (!hasEntries(editing.id) && date <= openDay(editing)) await hearth.update(ACCOUNTS, editing.id, { opening: balance, openedOn: date });
+        else await hearth.add(TXS, { date, kind: "adjust", amount: diff, account: editing.id });
+      }
+    });
+    if (!saved) return;
+    if (editing) stopEditingAccount(false);
+    else {
+      acName.value = "";
+      acBalance.value = "";
+      acDate.value = today();
+      draw();
+    }
+    acStatus.textContent = t.saved;
+    acName.focus({ preventScroll: true });
+  }
+
+  async function deleteAccount(account) {
+    confirming = null;
+    if (hasEntries(account.id)) {
+      acStatus.textContent = t.cannotDelete;
+      draw();
+      return;
+    }
+    const saved = await change(() => hearth.remove(ACCOUNTS, account.id));
+    if (saved) {
+      stopEditingAccount(false);
+      acStatus.textContent = t.removed;
+    }
+    acName.focus({ preventScroll: true });
+  }
+
+  async function saveBudget() {
+    const editing = editingBudget ? budgets.find((budget) => budget.id === editingBudget) : null;
+    const category = editing ? editing.category : bdCategory.value;
+    const amount = parseAmount(bdAmount.value, false);
+    const problem = !category ? t.needCategory : amount === null || amount <= 0 ? t.needLimit : null;
+    if (problem) {
+      bdStatus.textContent = problem;
+      return;
+    }
+    bdStatus.textContent = "";
+    const saved = await change(async () => {
+      // One budget per category: one someone else just set for it is changed rather than doubled.
+      const all = await hearth.list(BUDGETS, ALL);
+      const there = editing || (Array.isArray(all) ? all : []).find((budget) => budget.category === category);
+      if (there) await hearth.update(BUDGETS, there.id, { amount });
+      else await hearth.add(BUDGETS, { category, amount });
+    });
+    if (!saved) return;
+    if (editing) stopEditingBudget(false);
+    else {
+      bdAmount.value = "";
+      draw();
+    }
+    bdStatus.textContent = t.saved;
+    bdAmount.focus({ preventScroll: true });
+  }
+
+  async function removeBudget(budget) {
+    const saved = await change(() => hearth.remove(BUDGETS, budget.id));
+    if (editingBudget === budget.id) stopEditingBudget(false);
+    if (saved) bdStatus.textContent = t.removed;
+    const next = root.querySelector("[data-key^='budget:']");
+    (next || bdAmount).focus({ preventScroll: true });
+  }
+
+  // ---------------------------------------------------------------- Keeping up
+
+  hearth.onChange(() => {
+    refresh().catch(() => {});
+  });
+  setInterval(() => {
+    if (loaded && !busy && document.visibilityState === "visible") refresh().catch(() => {});
+  }, REFRESH_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (loaded && document.visibilityState === "visible") refresh().catch(() => {});
+  });
+
+  draw();
+  start();
+})();
+</script>
+</body>
+</html>
