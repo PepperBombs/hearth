@@ -11,6 +11,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
+import { ROUTER_OPTIONS } from "../lib/router";
 
 const PERSONAL = "space-personal";
 const FAMILY = "space-family";
@@ -254,7 +255,7 @@ function soloGroup(): Group {
 function start(server: FakeServer) {
   vi.stubGlobal("fetch", server.fetch);
   render(
-    <MemoryRouter initialEntries={["/settings"]}>
+    <MemoryRouter {...ROUTER_OPTIONS} initialEntries={["/settings"]}>
       <App queryClient={new QueryClient()} />
     </MemoryRouter>,
   );

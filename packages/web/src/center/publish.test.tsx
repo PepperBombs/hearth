@@ -10,6 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
+import { ROUTER_OPTIONS } from "../lib/router";
 
 const PERSONAL = "space-personal";
 const FAMILY = "space-family";
@@ -111,7 +112,7 @@ function start(options: { session: Session; at: string; review?: PublishReview; 
     return json({ error: { code: "not_found", message: "No such route." } }, 404);
   });
   render(
-    <MemoryRouter initialEntries={[options.at]}>
+    <MemoryRouter {...ROUTER_OPTIONS} initialEntries={[options.at]}>
       <App queryClient={new QueryClient()} />
     </MemoryRouter>,
   );

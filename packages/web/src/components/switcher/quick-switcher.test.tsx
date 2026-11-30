@@ -6,6 +6,7 @@ import type { Session } from "@hearth/shared";
 import { PreferencesProvider } from "../../session/preferences";
 import { SessionContext } from "../../session/session";
 import { Shell } from "../shell/shell";
+import { ROUTER_OPTIONS } from "../../lib/router";
 
 const session: Session = {
   user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "light" },
@@ -42,7 +43,7 @@ function renderShell() {
     <QueryClientProvider client={new QueryClient()}>
       <PreferencesProvider>
         <SessionContext value={session}>
-          <MemoryRouter initialEntries={["/"]}>
+          <MemoryRouter {...ROUTER_OPTIONS} initialEntries={["/"]}>
             <Routes>
               <Route element={<Shell />}>
                 <Route path="*" element={<Where />} />

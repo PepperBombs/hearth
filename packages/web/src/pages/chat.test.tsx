@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
+import { ROUTER_OPTIONS } from "../lib/router";
 
 /** The apps whose pages on screen were told to read their rows again, in order. */
 const notified = vi.hoisted(() => [] as string[]);
@@ -205,7 +206,7 @@ function start(server: FakeServer, at: string | string[] = "/chat") {
   });
   const entries = Array.isArray(at) ? at : [at];
   render(
-    <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+    <MemoryRouter {...ROUTER_OPTIONS} initialEntries={entries} initialIndex={entries.length - 1}>
       <App queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />
       <Address />
     </MemoryRouter>,
@@ -391,6 +392,38 @@ describe("a new conversation", () => {
     fireEvent.click(within(conversations()).getByRole("button", { name: "New conversation" }));
     await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL }));
     expect(screen.queryByText("Groceries please")).toBeNull();
+  });
+
+  it("is where a message sent right after New conversation goes, before the page has drawn it, and the message stays", async () => {
+    const server = new FakeServer();
+    let release!: () => void;
+    server.gate = new Promise<void>((resolve) => (release = resolve));
+    start(server, `/chat?space=${PERSONAL}&chat=c-older`);
+    expect(await screen.findByText("Groceries please")).toBeTruthy();
+    await waitFor(() => expect((box() as HTMLTextAreaElement).disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "Hello there" } });
+
+    // The click and the key as a browser delivers them, each its own task: between them only the click's
+    // microtasks run, not work the page put off for later. (act() would draw everything first.)
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const actEnvironment = scope.IS_REACT_ACT_ENVIRONMENT;
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      within(conversations()).getByRole("button", { name: "New conversation" }).click();
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+
+    // The new conversation is open, with the message in it, waiting for its answer.
+    await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL }));
+    expect(screen.getByText("Hello there", { selector: "div" })).toBeTruthy();
+    expect(screen.queryByText("Groceries please")).toBeNull();
+    release();
+    expect(await screen.findByText("Noted: Hello there")).toBeTruthy();
+    expect(server.bodies).toEqual([{ spaceId: PERSONAL, message: "Hello there" }]);
+    await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL, chat: "c-new" }));
   });
 });
 

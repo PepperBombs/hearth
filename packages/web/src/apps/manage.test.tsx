@@ -12,6 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
+import { ROUTER_OPTIONS } from "../lib/router";
 
 const PERSONAL = "space-personal";
 const FAMILY = "space-family";
@@ -349,7 +350,7 @@ class FakeServer {
 function start(server: FakeServer, at = "/apps") {
   vi.stubGlobal("fetch", server.fetch);
   render(
-    <MemoryRouter initialEntries={[at]}>
+    <MemoryRouter {...ROUTER_OPTIONS} initialEntries={[at]}>
       <App queryClient={new QueryClient()} />
     </MemoryRouter>,
   );
