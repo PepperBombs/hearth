@@ -307,7 +307,8 @@ made app (`src/made/catalog.ts`), so that a broken one stops the server
 before it serves anything. They are the grocery list, Ideas and GitHub
 Trending, rewritten to the same data from the mini-apps of those names,
 which the releases before them built in from `hearth-stones` (see "The
-mini-apps framework, removed" below).
+mini-apps framework, removed" below), and Money, which has no mini-app
+before it (see "Money" below).
 
 - **Adding one.** `GET /api/catalog` lists them, and the Apps page's Add
   dialog offers those the space does not have; every other app is made in
@@ -393,6 +394,38 @@ their own and have it changed in the chat.
   nothing.
 - **The frame guard** (see "The sandbox") takes away any app's page that
   navigates its frame away.
+
+## Money
+
+Money (`catalog/money`, November 2026) keeps a person's or a family's
+accounts in US dollars and yuan, as the owner asked: typed by hand on its
+page or in the chat, no import and no bank connection. Four collections:
+`accounts` (a name, a type, a currency, the balance at the end of the day
+it was added, and closed or not), `balances` (what an account held at the
+end of a day, one per account and day, written for any date, past ones
+too), `transactions` (an expense, income or a transfer, each in its
+account's currency; a transfer between currencies says what arrived; the
+first release also wrote `adjust` corrections) and `budgets` (one monthly
+amount per category of spending). Its settings, of the space, are the main
+currency and the yuan to a dollar.
+
+The owner keeps balances rather than every expense, so balances come first:
+the Accounts tab opens on "Update balances", every open account on one
+form for any date, and entries are optional. An account's balance on a day
+is its last balance (or its opening) on or before that day, plus the
+entries after it: on later days, or on its own day but written after it.
+The history is drawn from the same rule, with two differences for the
+picture: between two balances with no entry between them the line goes
+straight from one to the next, and before the first day an account is
+known it is drawn at what it held then rather than at nothing. The chart
+shows the net worth, in the main currency at the one rate the settings
+hold for every date, or one account in its own currency.
+
+The page works all of it out from the rows each time it reads them, so it
+reads every entry, and a space keeps at most 5000 of them, the most one
+read gives; the page says so as it nears that. Categories are kept as keys
+(`food`, `salary`) that the page names in either language; one the chat
+wrote that is not among them is shown, and offered, as written.
 
 ## The mini-apps framework, removed
 

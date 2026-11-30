@@ -176,6 +176,7 @@ test("the built server answers the routes for apps in a space, with 404 for an a
   expect(catalog.map((app) => [app.id, app.name.en, app.name.zh, app.network])).toEqual([
     ["grocery", "Grocery list", "购物清单", []],
     ["ideas", "Ideas", "想法", []],
+    ["money", "Money", "记账", []],
     ["trending", "GitHub Trending", "GitHub 热门", ["api.github.com"]],
   ]);
   const misread = await request.post(`/api/spaces/${personal?.id}/catalog/grocery`, { data: { memberAccess: "admin" } });
@@ -704,6 +705,83 @@ test.describe("built-in apps, whose pages run in the sandbox", () => {
       await linContext.close();
     }
     expect((await sessionOf(request)).apps).toEqual([]);
+  });
+
+  test("Money: an account in each currency, an expense, a transfer between them and a balance of a past day, kept by the server and added up", async ({
+    page,
+    request,
+  }) => {
+    const personalId = (await sessionOf(request)).spaces.find((space) => space.kind === "personal")?.id ?? "";
+    const problems = watchForProblems(page);
+    let appId = "";
+
+    try {
+      await forgetBuiltIn(request, personalId, "money");
+      expect((await request.post(`/api/spaces/${personalId}/catalog/money`, { data: {} })).status()).toBe(201);
+      appId = addedFrom(await sessionOf(request), personalId, "money");
+      // Its settings, of the space: the main currency and the rate, with their defaults.
+      expect(await (await request.get(`/api/spaces/${personalId}/apps/${appId}/settings`)).json()).toEqual({ space: { base: "USD", rate: 7.2 }, user: {} });
+
+      await page.goto(`/apps/${personalId}/${appId}`);
+      await expect(page.getByRole("heading", { level: 1, name: "Money" })).toBeVisible();
+      const money = sandbox(page, appId);
+      await money.getByRole("tab", { name: "Accounts" }).click();
+      const account = money.getByRole("form", { name: "New account" });
+      await account.getByLabel("Name").fill("Checking");
+      await account.getByLabel("Balance").fill("1,000");
+      await account.getByRole("button", { name: "Save" }).click();
+      await expect(money.getByRole("listitem").filter({ hasText: "Checking" })).toContainText("$1,000.00");
+      await account.getByLabel("Name").fill("Yuan savings");
+      await account.getByLabel("Currency").selectOption("CNY");
+      await account.getByLabel("Balance").fill("7200");
+      await account.getByRole("button", { name: "Save" }).click();
+      // 7200 yuan at 7.2 to the dollar.
+      await expect(money.getByRole("listitem").filter({ hasText: "Yuan savings" })).toContainText("$1,000.00 in USD");
+
+      await money.getByRole("tab", { name: "Entries" }).click();
+      const entry = money.getByRole("form", { name: "New entry" });
+      await entry.getByLabel("Amount (USD)").fill("35");
+      await entry.getByLabel("Category").selectOption("food");
+      await entry.getByLabel("Note").fill("Lunch");
+      await entry.getByRole("button", { name: "Save" }).click();
+      await expect(money.getByRole("listitem").filter({ hasText: "Lunch" })).toContainText("−$35.00");
+      await entry.getByRole("button", { name: "Transfer" }).click();
+      await entry.getByLabel("Amount (USD)").fill("100");
+      await entry.getByLabel("To", { exact: true }).selectOption({ label: "Yuan savings (CNY)" });
+      await entry.getByLabel("Arrives as (CNY)").fill("718");
+      await entry.getByRole("button", { name: "Save" }).click();
+      await expect(money.getByRole("listitem").filter({ hasText: "Transfer" })).toContainText("$100.00 → CN¥718.00");
+
+      const accounts = await rowsOf(request, personalId, appId, "accounts");
+      expect(accounts).toEqual([
+        expect.objectContaining({ name: "Checking", type: "checking", currency: "USD", opening: 1000, archived: false }),
+        expect.objectContaining({ name: "Yuan savings", type: "checking", currency: "CNY", opening: 7200, archived: false }),
+      ]);
+      expect(await rowsOf(request, personalId, appId, "transactions")).toEqual([
+        expect.objectContaining({ kind: "expense", amount: 35, account: accounts[0]!.id, category: "food", note: "Lunch" }),
+        expect.objectContaining({ kind: "transfer", amount: 100, account: accounts[0]!.id, toAccount: accounts[1]!.id, toAmount: 718 }),
+      ]);
+
+      // A balance written down for a day a month ago, with no entries: the history starts there.
+      await money.getByRole("tab", { name: "Accounts" }).click();
+      const update = money.getByRole("form", { name: "Update balances" });
+      const monthAgo = new Date(Date.now() - 30 * 86_400_000);
+      const day = `${monthAgo.getFullYear()}-${String(monthAgo.getMonth() + 1).padStart(2, "0")}-${String(monthAgo.getDate()).padStart(2, "0")}`;
+      await update.getByLabel("On").fill(day);
+      await update.getByLabel("Checking · USD").fill("600");
+      await update.getByRole("button", { name: "Save" }).click();
+      await expect(update.getByText("1 balance saved.")).toBeVisible();
+      expect(await rowsOf(request, personalId, appId, "balances")).toEqual([expect.objectContaining({ account: accounts[0]!.id, date: day, balance: 600 })]);
+      // Checking went from 600 to 865 since then; the yuan account is drawn at what it held when added.
+      await expect(money.getByText(/^\+\$265\.00 since/)).toBeVisible();
+
+      // The card adds both currencies up: 1000 − 35 − 100 dollars, and 7918 yuan at 7.2.
+      await page.goto("/");
+      await expect(sandbox(page, appId).getByText("$1,964.72")).toBeVisible();
+      expect(problems).toEqual([]);
+    } finally {
+      if (appId) await request.delete(`/api/spaces/${personalId}/apps/${appId}`);
+    }
   });
 });
 
