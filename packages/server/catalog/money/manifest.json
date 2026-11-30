@@ -4,8 +4,8 @@
     "zh": "记账"
   },
   "description": {
-    "en": "Every account in one place, in US dollars and yuan: what you spend and earn, monthly budgets, and your net worth over time.",
-    "zh": "所有账户一处管理，美元和人民币都支持：记录收支、每月预算，以及净资产随时间的变化。"
+    "en": "Every account in one place, in US dollars and yuan: balances on any date, your net worth over time, and, if you like, what you spend and earn and monthly budgets.",
+    "zh": "所有账户一处管理，美元和人民币都支持：随时记下各账户余额，查看净资产随时间的变化；也可以记录收支、设每月预算。"
   },
   "icon": "wallet",
   "color": "teal",
@@ -19,12 +19,23 @@
         },
         "type": {
           "type": "choice",
-          "options": ["cash", "checking", "savings", "credit", "investment", "loan", "other"],
+          "options": [
+            "cash",
+            "checking",
+            "savings",
+            "credit",
+            "investment",
+            "loan",
+            "other"
+          ],
           "required": true
         },
         "currency": {
           "type": "choice",
-          "options": ["USD", "CNY"],
+          "options": [
+            "USD",
+            "CNY"
+          ],
           "required": true
         },
         "opening": {
@@ -46,7 +57,12 @@
         },
         "kind": {
           "type": "choice",
-          "options": ["expense", "income", "transfer", "adjust"],
+          "options": [
+            "expense",
+            "income",
+            "transfer",
+            "adjust"
+          ],
           "required": true
         },
         "amount": {
@@ -82,9 +98,25 @@
           "required": true
         }
       }
+    },
+    "balances": {
+      "fields": {
+        "account": {
+          "type": "text",
+          "required": true
+        },
+        "date": {
+          "type": "date",
+          "required": true
+        },
+        "balance": {
+          "type": "number",
+          "required": true
+        }
+      }
     }
   },
-  "instructions": "Money in US dollars (USD) and yuan (CNY). accounts: one row per account. name: the person's own name for it. type: cash, checking, savings, credit, investment, loan or other. currency: USD or CNY. opening: the balance on openedOn (YYYY-MM-DD), negative for what is owed on a credit card or loan. archived: true once closed, kept for its history. transactions: one row per movement of money, every amount in its account's currency and rounded to cents. date: YYYY-MM-DD, the day it happened. kind: expense (amount leaves account), income (amount enters account), transfer (amount leaves account, and toAmount enters toAccount; give toAmount when the two accounts' currencies differ, else leave it out and amount enters), or adjust (a correction: amount, positive or negative, is added to account). amount is more than 0, except for adjust. account and toAccount: the id of an accounts row, never its name: read the accounts first, and ask which account when it is not clear. category: for an expense one of food, groceries, housing, utilities, transport, shopping, health, entertainment, travel, education, kids, gifts, insurance, taxes, other; for income one of salary, bonus, investment, interest, gift_received, refund, other_income; none for transfer or adjust. note: short, in the person's own words, never translated. To set an account to a balance, add an adjust of the difference on that day; never change opening once it has transactions. budgets: one row per expense category: category (as above) and amount, the most to spend on it each calendar month, in the space's main currency (the setting base). A balance counts the rows dated up to today. A space keeps at most 5000 transactions.",
+  "instructions": "Money in US dollars (USD) and yuan (CNY). accounts: one row per account. name: the person's own name for it. type: cash, checking, savings, credit, investment, loan or other. currency: USD or CNY. opening: the balance at the end of openedOn (YYYY-MM-DD), negative for what is owed. archived: true once closed. transactions: one row per movement of money, every amount in its account's currency and rounded to cents. date: YYYY-MM-DD, the day it happened. kind: expense (amount leaves account), income (amount enters account), transfer (amount leaves account, and toAmount enters toAccount; give toAmount when the two accounts' currencies differ, else leave it out and amount enters), or adjust (a correction: amount, positive or negative, is added to account). amount is more than 0, except for adjust. account and toAccount: the id of an accounts row, never its name: read the accounts first, and ask which account when it is not clear. category: for an expense one of food, groceries, housing, utilities, transport, shopping, health, entertainment, travel, education, kids, gifts, insurance, taxes, other; for income one of salary, bonus, investment, interest, gift_received, refund, other_income; none for transfer or adjust. note: short, the person's own words, untranslated. balances: what an account held at the end of a day: account (its id), date (YYYY-MM-DD) and balance (in its currency, negative for what is owed). One row per account and date: update an existing one. An account's balance on a day is its last balances row (or opening) on or before that day, plus the transactions dated after it. To record a balance, add a balances row, not an adjust; never change opening once the account has history. budgets: one row per expense category: category (as above) and amount, the most to spend on it each calendar month, in the space's main currency (the setting base). A space keeps at most 5000 transactions.",
   "settings": {
     "base": {
       "type": "select",
