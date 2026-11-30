@@ -32,7 +32,6 @@ import { Button, Dialog, DialogBody, IconButton, Row, Rows, Segmented, buttonCla
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppWindow, ArrowUp, CircleAlert, History, MessagesSquare, PencilLine, Plus, Sparkles, Square, SquarePen, Trash2, Undo2 } from "lucide-react";
 import {
-  startTransition,
   useCallback,
   useEffect,
   useId,
@@ -67,7 +66,7 @@ import {
   streamChat,
 } from "../made/api";
 import { ApiRequestError } from "../session/api";
-import { useI18n } from "../session/preferences";
+import { useI18n, usePreferences } from "../session/preferences";
 import { SESSION_QUERY_KEY, useSession } from "../session/session";
 
 /** What the page shows: the kept entries, and two of its own, which are never kept. */
@@ -310,19 +309,22 @@ export function Chat() {
   const ready = model.data?.hasKey === true && space !== undefined && space.assistant !== "none" && !needsLoad;
 
   // "Change it in the chat" on an app: the box begins the sentence, and the address forgets the app, so that
-  // nothing fills the box again. An app the space does not hold (the address made up, or the app gone) fills nothing.
+  // nothing fills the box again. An app the space does not hold (the address made up, or the app gone) fills nothing,
+  // and neither does a box that holds what the person wrote. The sentence waits until the session's language is
+  // taken (`adopted`): where this browser remembered or prefers the other one, the page is first drawn in that.
   const aboutApp = search.get("app");
+  const { adopted } = usePreferences();
   useEffect(() => {
-    if (aboutApp === null) return;
+    if (aboutApp === null || !adopted) return;
     const app = session.apps.find((candidate) => candidate.id === aboutApp && candidate.spaceId === spaceId);
-    if (app) {
+    if (app && draft === "") {
       setDraft(t("chat.changeApp", { app: pickLocalized(app.name, locale) }));
       focusBox.current = true;
     }
     const next = new URLSearchParams(search);
     next.delete("app");
     setSearch(next, { replace: true });
-  }, [aboutApp, session.apps, spaceId, search, setSearch, t, locale]);
+  }, [aboutApp, adopted, draft, session.apps, spaceId, search, setSearch, t, locale]);
   // The box is off until the model's settings are read: it takes the focus then, with the cursor after the text.
   useEffect(() => {
     const box = input.current;
@@ -356,12 +358,10 @@ export function Chat() {
         const was = current.key;
         const key = `${sentSpace}/${event.chatId}`;
         current.key = key;
-        // In one transition with the address, which the router changes in a transition: re-keyed alone,
-        // the entries would leave the screen for a render.
-        startTransition(() => {
-          setShown((now) => (now.key === was ? { ...now, key } : now));
-          open(chatSearch(sentSpace, event.chatId), true);
-        });
+        // In the same render as the address, which the router changes at once (ROUTER_OPTIONS, lib/router.ts):
+        // re-keyed alone, the entries would leave the screen for a render.
+        setShown((now) => (now.key === was ? { ...now, key } : now));
+        open(chatSearch(sentSpace, event.chatId), true);
         void queryClient.invalidateQueries({ queryKey: chatsQueryKey(sentSpace) });
       } else if (event.type === "text") add({ kind: "model", text: event.text });
       else if (event.type === "error") add({ kind: "failure", failure: event.failure, detail: event.detail });

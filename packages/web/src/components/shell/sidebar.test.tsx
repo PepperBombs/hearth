@@ -10,6 +10,7 @@ import type { AppSummary, Session } from "@hearth/shared";
 import { PreferencesProvider } from "../../session/preferences";
 import { SessionContext } from "../../session/session";
 import { Shell } from "./shell";
+import { ROUTER_OPTIONS } from "../../lib/router";
 
 function app(id: string, spaceId: string, extra: Partial<AppSummary> = {}): AppSummary {
   return {
@@ -57,7 +58,7 @@ function renderShell(value: Session = session) {
     <QueryClientProvider client={new QueryClient()}>
       <PreferencesProvider>
         <SessionContext value={value}>
-          <MemoryRouter initialEntries={["/"]}>
+          <MemoryRouter {...ROUTER_OPTIONS} initialEntries={["/"]}>
             <Routes>
               <Route element={<Shell />}>
                 <Route path="*" element={<Where />} />

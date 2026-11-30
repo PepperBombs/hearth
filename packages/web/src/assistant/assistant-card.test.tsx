@@ -11,6 +11,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
 import { SESSION_QUERY_KEY } from "../session/session";
+import { ROUTER_OPTIONS } from "../lib/router";
 
 const PERSONAL = "space-personal";
 const FAMILY = "space-family";
@@ -162,7 +163,7 @@ function start(server: FakeServer): QueryClient {
   vi.stubGlobal("fetch", server.fetch);
   const client = new QueryClient();
   render(
-    <MemoryRouter initialEntries={["/settings"]}>
+    <MemoryRouter {...ROUTER_OPTIONS} initialEntries={["/settings"]}>
       <App queryClient={client} />
     </MemoryRouter>,
   );

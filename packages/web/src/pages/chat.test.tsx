@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
+import { ROUTER_OPTIONS } from "../lib/router";
 
 /** The apps whose pages on screen were told to read their rows again, in order. */
 const notified = vi.hoisted(() => [] as string[]);
@@ -93,6 +94,9 @@ class FakeServer {
   /** Whether the person has saved a model with its key, and how far the assistant may go in their own space. */
   hasKey = true;
   personalAssistant: "none" | "edit" = "edit";
+  /** Holds PATCH /api/me (saving the theme or language) back until it settles, and whether it then fails. */
+  saveGate: Promise<void> | null = null;
+  saveFails = false;
 
   session(): Session {
     const me = { id: "u1", name: "Sam Example", role: "owner" as const };
@@ -117,6 +121,12 @@ class FakeServer {
       json({ error: { code: status === 404 ? "not_found" : "conflict", message } }, status);
     if (path === "/api/session") return json(this.session());
     if (path === "/api/me/model") return json({ protocol: "openai", baseUrl: "https://api.example.com/v1", model: "sample", hasKey: this.hasKey });
+    if (path === "/api/me" && method === "PATCH") {
+      if (this.saveFails) return json({ error: { code: "internal", message: "Sample failure." } }, 500);
+      const { locale } = JSON.parse(String(init.body)) as { locale?: "en" | "zh" };
+      if (locale) this.locale = locale;
+      return new Response(null, { status: 204 });
+    }
     const assistant = /^\/api\/spaces\/([^/]+)\/assistant$/.exec(path);
     if (assistant && method === "PUT") {
       const { level } = JSON.parse(String(init.body)) as { level: "none" | "edit" };
@@ -188,25 +198,31 @@ class FakeServer {
 /** Where the page's address is now, and the browser's Back. */
 let where = "";
 let back = () => {};
+let go = (to: string) => void to;
 function Address() {
   const location = useLocation();
   const navigate = useNavigate();
   where = location.pathname + location.search;
   back = () => void navigate(-1);
+  go = (to) => void navigate(to);
   return null;
 }
+
+/** The app's query client, as the last `start` made it. */
+let queryClient: QueryClient;
 
 /** Draws the app at `at`, or at the last of several addresses, the ones before it in the history. */
 function start(server: FakeServer, at: string | string[] = "/chat") {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
     if (server.gate && String(input) === "/api/chat") await server.gate;
     if (server.answerGate && String(input).includes("/confirmations/")) await server.answerGate;
+    if (server.saveGate && String(input) === "/api/me") await server.saveGate;
     return server.answer(String(input), init);
   });
   const entries = Array.isArray(at) ? at : [at];
   render(
-    <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
-      <App queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />
+    <MemoryRouter {...ROUTER_OPTIONS} initialEntries={entries} initialIndex={entries.length - 1}>
+      <App queryClient={(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }))} />
       <Address />
     </MemoryRouter>,
   );
@@ -392,6 +408,38 @@ describe("a new conversation", () => {
     await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL }));
     expect(screen.queryByText("Groceries please")).toBeNull();
   });
+
+  it("is where a message sent right after New conversation goes, with only the click's microtasks in between, and the message stays", async () => {
+    const server = new FakeServer();
+    let release!: () => void;
+    server.gate = new Promise<void>((resolve) => (release = resolve));
+    start(server, `/chat?space=${PERSONAL}&chat=c-older`);
+    expect(await screen.findByText("Groceries please")).toBeTruthy();
+    await waitFor(() => expect((box() as HTMLTextAreaElement).disabled).toBe(false));
+    fireEvent.change(box(), { target: { value: "Hello there" } });
+
+    // The click and the key as a browser delivers them, each its own task: between them only the click's
+    // microtasks run, not work the page put off for later. (act() would draw everything first.)
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const actEnvironment = scope.IS_REACT_ACT_ENVIRONMENT;
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      within(conversations()).getByRole("button", { name: "New conversation" }).click();
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+
+    // The new conversation is open, with the message in it, waiting for its answer.
+    await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL }));
+    expect(screen.getByText("Hello there", { selector: "div" })).toBeTruthy();
+    expect(screen.queryByText("Groceries please")).toBeNull();
+    release();
+    expect(await screen.findByText("Noted: Hello there")).toBeTruthy();
+    expect(server.bodies).toEqual([{ spaceId: PERSONAL, message: "Hello there" }]);
+    await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL, chat: "c-new" }));
+  });
 });
 
 describe("stopping a new conversation before it has its ID", () => {
@@ -478,6 +526,36 @@ describe("the link from an app (docs/center.md, \"The chat link\")", () => {
     server.locale = "zh";
     start(server, `/chat?space=${PERSONAL}&app=m-notes`);
     await waitFor(() => expect(textarea().value).toBe("修改「笔记」："));
+  });
+
+  it("fills the box in the page's language when a failed save left the session's behind, and never over what was typed", async () => {
+    const server = new FakeServer();
+    let settle!: () => void;
+    server.saveGate = new Promise<void>((resolve) => (settle = resolve));
+    server.saveFails = true;
+    start(server, "/settings");
+    // The person switches to Chinese; while the save is on its way the session is read again, still in English
+    // (as the Assistant card, a chat action or Undo reads it), and then the save fails.
+    fireEvent.click(within(await screen.findByRole("group", { name: "Language" })).getByRole("button", { name: "中文" }));
+    await act(() => queryClient.invalidateQueries({ queryKey: ["session"] }));
+    // The query tells the page in a timer of its own: the page takes the session read anew before the save ends.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(async () => settle());
+    expect(await screen.findByText("你的选择没能保存到服务器，但已在这台设备上生效。")).toBeTruthy();
+    expect(queryClient.getQueryData<Session>(["session"])?.user.locale).toBe("en");
+
+    act(() => go(`/chat?space=${PERSONAL}&app=m-notes`));
+    await waitFor(() => expect(textarea().value).toBe("修改「笔记」："));
+    await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL }));
+
+    // What the person writes stays: neither the save going through later nor another link puts the sentence over it.
+    fireEvent.change(textarea(), { target: { value: "My own words" } });
+    server.saveFails = false;
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(screen.queryByText("你的选择没能保存到服务器，但已在这台设备上生效。")).toBeNull());
+    act(() => go(`/chat?space=${PERSONAL}&app=m-notes`));
+    await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL }));
+    expect(textarea().value).toBe("My own words");
   });
 
   it("fills nothing for an app the space does not hold", async () => {

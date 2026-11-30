@@ -29,7 +29,7 @@ export function AppRoutes() {
   );
 }
 
-/** The whole app, less the router, so tests can supply an in-memory one. */
+/** The whole app, less the router, so tests can supply an in-memory one (with `ROUTER_OPTIONS`, lib/router.ts). */
 export function App({ queryClient }: { queryClient?: QueryClient }) {
   const [client] = useState(() => queryClient ?? new QueryClient());
   return (
