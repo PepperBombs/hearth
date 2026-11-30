@@ -793,6 +793,8 @@ select.input { padding-right: 6px; }
     for (const child of children.flat()) if (child !== null && child !== undefined && child !== false) node.append(child);
     return node;
   }
+  /** replaceChildren, but what el() leaves out (null, undefined, false) is left out here too, not written as text. */
+  const put = (node, ...children) => node.replaceChildren(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
   const svgEl = (tag, attributes) => {
     const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
     for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
@@ -824,7 +826,7 @@ select.input { padding-right: 6px; }
     const signature = JSON.stringify(options);
     if (select.dataset.options === signature) return;
     const value = select.value;
-    select.replaceChildren(...options.map(([key, label]) => el("option", { value: key, text: label })));
+    put(select, ...options.map(([key, label]) => el("option", { value: key, text: label })));
     select.dataset.options = signature;
     if (options.some(([key]) => key === value)) select.value = value;
   }
@@ -927,7 +929,7 @@ select.input { padding-right: 6px; }
 
   const alertSlot = el("div", { role: "alert" });
   function showNotice(text) {
-    alertSlot.replaceChildren(el("p", { class: "notice" }, el("span", { text })));
+    put(alertSlot, el("p", { class: "notice" }, el("span", { text })));
   }
   const clearNotice = () => alertSlot.replaceChildren();
 
@@ -1185,7 +1187,7 @@ select.input { padding-right: 6px; }
           el("p", { class: "amount", text: money(isNum(account.opening) ? account.opening : 0, currency) }),
         ),
       );
-      keepFocus(acHistory, () => acHistory.replaceChildren(el("h3", { class: "group-title", text: t.balanceHistory }), el("ul", { class: "rows" }, rows)));
+      keepFocus(acHistory, () => put(acHistory, el("h3", { class: "group-title", text: t.balanceHistory }), el("ul", { class: "rows" }, rows)));
     });
   }
 
@@ -1270,7 +1272,7 @@ select.input { padding-right: 6px; }
       });
       // Keep the keyboard on a box that stays.
       const active = document.activeElement;
-      ubRows.replaceChildren(...fields);
+      put(ubRows, ...fields);
       if (active && ubRows.contains(active)) active.focus({ preventScroll: true });
     }
     const day = dayOf(ubDate.value) || today();
@@ -1434,7 +1436,7 @@ select.input { padding-right: 6px; }
     const now = totals();
     const flow = monthFlow(monthOf(today()));
     once("totals", [base, rate, now.worth, now.assets, now.debts, flow.income, flow.spent], () => {
-      totalsBox.replaceChildren(
+      put(totalsBox,
         totalBox(t.netWorth, money(now.worth, base), "main"),
         totalBox(t.assets, money(now.assets, base)),
         totalBox(t.debts, money(now.debts, base)),
@@ -1472,7 +1474,7 @@ select.input { padding-right: 6px; }
       const head = el("div", { class: "history-head" }, el("h2", { text: t.history }), el("div", { class: "actions" }, accounts.length > 1 ? which : null, ranges));
       if (points.length < 2) {
         const text = points.length === 0 ? t.noHistory : t.historySoon;
-        keepFocus(historyBox, () => historyBox.replaceChildren(head, el("p", { class: "empty-chart", text })));
+        keepFocus(historyBox, () => put(historyBox, head, el("p", { class: "empty-chart", text })));
         return;
       }
       const first = points[0];
@@ -1484,14 +1486,14 @@ select.input { padding-right: 6px; }
       });
       const { box, readout } = drawChart(points, false, unit);
       const axis = el("div", { class: "axis", "aria-hidden": "true" }, el("span", { text: dayLabel(first.day, true) }), el("span", { text: dayLabel(last.day, true) }));
-      keepFocus(historyBox, () => historyBox.replaceChildren(head, readout, box, axis, change));
+      keepFocus(historyBox, () => put(historyBox, head, readout, box, axis, change));
     });
   }
 
   function drawTabs() {
     once("tabs", [tab], () => {
       keepFocus(tabsBox, () => {
-        tabsBox.replaceChildren(
+        put(tabsBox,
           ...[["accounts", t.tabAccounts], ["entries", t.tabEntries], ["budgets", t.tabBudgets]].map(([key, label]) => {
             const chip = el("button", {
               type: "button",
@@ -1554,7 +1556,7 @@ select.input { padding-right: 6px; }
         });
         parts.push(filter);
       }
-      keepFocus(monthBar, () => monthBar.replaceChildren(...parts));
+      keepFocus(monthBar, () => put(monthBar, ...parts));
     });
   }
 
@@ -1645,7 +1647,7 @@ select.input { padding-right: 6px; }
       keepFocus(entriesList, () => {
         const summary = el("p", { class: "small muted", text: say(t.monthTotals, { in: money(flow.income, base), out: money(flow.spent, base) }) });
         if (shown.length === 0) {
-          entriesList.replaceChildren(summary, el("p", { class: "empty muted", text: say(t.noEntries, { month: monthLabel(month) }) }));
+          put(entriesList, summary, el("p", { class: "empty muted", text: say(t.noEntries, { month: monthLabel(month) }) }));
           return;
         }
         const days = [];
@@ -1654,7 +1656,7 @@ select.input { padding-right: 6px; }
           if (days.length === 0 || days[days.length - 1].day !== day) days.push({ day, txs: [] });
           days[days.length - 1].txs.push(tx);
         }
-        entriesList.replaceChildren(
+        put(entriesList,
           summary,
           ...days.map((group) =>
             el("section", { "aria-label": dayLabel(group.day, true) }, el("h3", { class: "day-title", text: dayLabel(group.day, false) }), el("ul", { class: "rows" }, group.txs.map(entryRow))),
@@ -1672,7 +1674,7 @@ select.input { padding-right: 6px; }
     once("accounts", signature, () => {
       keepFocus(accountsList, () => {
         if (accounts.length === 0) {
-          accountsList.replaceChildren(el("div", { class: "empty" }, el("h2", { text: t.noAccounts }), el("p", { class: "muted", text: t.noAccountsHint })));
+          put(accountsList, el("div", { class: "empty" }, el("h2", { text: t.noAccounts }), el("p", { class: "muted", text: t.noAccountsHint })));
           return;
         }
         const groups = [
@@ -1680,7 +1682,7 @@ select.input { padding-right: 6px; }
           [t.groupDebts, accounts.filter((a) => isOpen(a) && OWED.has(typeOf(a)))],
           [t.groupClosed, accounts.filter((a) => !isOpen(a))],
         ].filter(([, list]) => list.length > 0);
-        accountsList.replaceChildren(
+        put(accountsList,
           ...groups.map(([title, list]) =>
             el(
               "section",
@@ -1738,7 +1740,7 @@ select.input { padding-right: 6px; }
     once("budgets", signature, () => {
       keepFocus(budgetsList, () => {
         if (sorted.length === 0) {
-          budgetsList.replaceChildren(el("p", { class: "empty muted", text: t.noBudgets }));
+          put(budgetsList, el("p", { class: "empty muted", text: t.noBudgets }));
           return;
         }
         let totalLimit = 0;
@@ -1751,7 +1753,7 @@ select.input { padding-right: 6px; }
           return budgetRow(categoryLabel(budget.category), spent, limit, budget);
         });
         const outside = [...flow.byCategory].filter(([key]) => !sorted.some((budget) => budget.category === key)).reduce((sum, [, value]) => sum + value, 0);
-        budgetsList.replaceChildren(
+        put(budgetsList,
           el("ul", { class: "rows" }, budgetRow(t.totalBudget, totalSpent, totalLimit, null), rows),
           outside > 0.004 ? el("p", { class: "small muted", text: say(t.unbudgeted, { amount: money(outside, base) }) }) : null,
         );
@@ -1797,14 +1799,14 @@ select.input { padding-right: 6px; }
     const limit = budgets.reduce((sum, budget) => sum + (isNum(budget.amount) ? budget.amount : 0), 0);
     once("card", [base, rate, accounts.length, now.worth, points.map((p) => p.value), flow.spent, limit], () => {
       if (accounts.length === 0) {
-        cardBox.replaceChildren(el("div", { class: "empty" }, el("h3", { text: t.cardEmpty }), el("p", { class: "muted small", text: t.cardEmptyHint })));
+        put(cardBox, el("div", { class: "empty" }, el("h3", { text: t.cardEmpty }), el("p", { class: "muted small", text: t.cardEmptyHint })));
         return;
       }
       // A change needs two days to compare.
       const first = points.length > 1 ? points[0] : null;
       const diff = first ? now.worth - first.value : 0;
       const over = limit > 0 && flow.spent - limit > 0.004;
-      cardBox.replaceChildren(
+      put(cardBox,
         el("p", { class: "label", text: t.netWorth }),
         el("p", { class: "worth", text: money(now.worth, base) }),
         points.length > 1 ? drawChart(points, true).box : null,
@@ -1829,7 +1831,7 @@ select.input { padding-right: 6px; }
     if (next !== mode) {
       mode = next;
       if (mode === "loading") {
-        root.replaceChildren(
+        put(root,
           el(
             "div",
             { class: "skeleton" },
@@ -1846,11 +1848,11 @@ select.input { padding-right: 6px; }
           draw();
           start();
         });
-        root.replaceChildren(el("div", { class: "failed", role: "alert" }, el("p", { text: t.loadFailed }), retry));
+        put(root, el("div", { class: "failed", role: "alert" }, el("p", { text: t.loadFailed }), retry));
       } else if (inCard) {
-        root.replaceChildren(cardBox);
+        put(root, cardBox);
       } else {
-        root.replaceChildren(
+        put(root,
           totalsBox,
           el("p", { class: "small faint converted" }),
           historyBox,
@@ -1916,7 +1918,7 @@ select.input { padding-right: 6px; }
     const same = parts.length === panel.childNodes.length && parts.every((part, index) => panel.childNodes[index] === part);
     if (!same) {
       const active = document.activeElement;
-      panel.replaceChildren(...parts);
+      put(panel, ...parts);
       if (active && panel.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
     }
   }
