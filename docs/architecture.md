@@ -69,7 +69,7 @@ page a person's model writes arrives in a request. Either way a page is
 kept as data, and runs only in the browser's sandbox, never on the server.
 
 The apps Hearth ships (`packages/server/catalog`) are made apps too,
-written by hand: the grocery list, Ideas and GitHub Trending. They are
+written by hand: the grocery list, Ideas, GitHub Trending and Money. They are
 checked when the server starts, and a broken one stops it before it
 listens, so the deploy's trial of a new release fails and the old release
 keeps running. Then every copy nobody changed is brought up to this

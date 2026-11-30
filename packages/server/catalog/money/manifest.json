@@ -1,0 +1,128 @@
+{
+  "name": {
+    "en": "Money",
+    "zh": "记账"
+  },
+  "description": {
+    "en": "Every account in one place, in US dollars and yuan: what you spend and earn, monthly budgets, and your net worth over time.",
+    "zh": "所有账户一处管理，美元和人民币都支持：记录收支、每月预算，以及净资产随时间的变化。"
+  },
+  "icon": "wallet",
+  "color": "teal",
+  "size": "wide",
+  "collections": {
+    "accounts": {
+      "fields": {
+        "name": {
+          "type": "text",
+          "required": true
+        },
+        "type": {
+          "type": "choice",
+          "options": ["cash", "checking", "savings", "credit", "investment", "loan", "other"],
+          "required": true
+        },
+        "currency": {
+          "type": "choice",
+          "options": ["USD", "CNY"],
+          "required": true
+        },
+        "opening": {
+          "type": "number"
+        },
+        "openedOn": {
+          "type": "date"
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      }
+    },
+    "transactions": {
+      "fields": {
+        "date": {
+          "type": "date",
+          "required": true
+        },
+        "kind": {
+          "type": "choice",
+          "options": ["expense", "income", "transfer", "adjust"],
+          "required": true
+        },
+        "amount": {
+          "type": "number",
+          "required": true
+        },
+        "account": {
+          "type": "text",
+          "required": true
+        },
+        "toAccount": {
+          "type": "text"
+        },
+        "toAmount": {
+          "type": "number"
+        },
+        "category": {
+          "type": "text"
+        },
+        "note": {
+          "type": "text"
+        }
+      }
+    },
+    "budgets": {
+      "fields": {
+        "category": {
+          "type": "text",
+          "required": true
+        },
+        "amount": {
+          "type": "number",
+          "required": true
+        }
+      }
+    }
+  },
+  "instructions": "Money in US dollars (USD) and yuan (CNY). accounts: one row per account. name: the person's own name for it. type: cash, checking, savings, credit, investment, loan or other. currency: USD or CNY. opening: the balance on openedOn (YYYY-MM-DD), negative for what is owed on a credit card or loan. archived: true once closed, kept for its history. transactions: one row per movement of money, every amount in its account's currency and rounded to cents. date: YYYY-MM-DD, the day it happened. kind: expense (amount leaves account), income (amount enters account), transfer (amount leaves account, and toAmount enters toAccount; give toAmount when the two accounts' currencies differ, else leave it out and amount enters), or adjust (a correction: amount, positive or negative, is added to account). amount is more than 0, except for adjust. account and toAccount: the id of an accounts row, never its name: read the accounts first, and ask which account when it is not clear. category: for an expense one of food, groceries, housing, utilities, transport, shopping, health, entertainment, travel, education, kids, gifts, insurance, taxes, other; for income one of salary, bonus, investment, interest, gift_received, refund, other_income; none for transfer or adjust. note: short, in the person's own words, never translated. To set an account to a balance, add an adjust of the difference on that day; never change opening once it has transactions. budgets: one row per expense category: category (as above) and amount, the most to spend on it each calendar month, in the space's main currency (the setting base). A balance counts the rows dated up to today. A space keeps at most 5000 transactions.",
+  "settings": {
+    "base": {
+      "type": "select",
+      "scope": "space",
+      "default": "USD",
+      "options": {
+        "USD": {
+          "en": "US dollar (USD)",
+          "zh": "美元 (USD)"
+        },
+        "CNY": {
+          "en": "Chinese yuan (CNY)",
+          "zh": "人民币 (CNY)"
+        }
+      },
+      "label": {
+        "en": "Main currency",
+        "zh": "主币种"
+      },
+      "help": {
+        "en": "Totals, net worth and budgets are shown in it.",
+        "zh": "合计、净资产和预算都以它显示。"
+      }
+    },
+    "rate": {
+      "type": "number",
+      "scope": "space",
+      "default": 7.2,
+      "min": 0.01,
+      "max": 1000,
+      "label": {
+        "en": "Yuan per US dollar",
+        "zh": "1 美元兑人民币"
+      },
+      "help": {
+        "en": "Used to add the two currencies together, for every date.",
+        "zh": "用于把两种货币加在一起，所有日期都用这个汇率。"
+      }
+    }
+  }
+}

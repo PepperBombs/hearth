@@ -307,7 +307,8 @@ made app (`src/made/catalog.ts`), so that a broken one stops the server
 before it serves anything. They are the grocery list, Ideas and GitHub
 Trending, rewritten to the same data from the mini-apps of those names,
 which the releases before them built in from `hearth-stones` (see "The
-mini-apps framework, removed" below).
+mini-apps framework, removed" below), and Money, which has no mini-app
+before it (see "Money" below).
 
 - **Adding one.** `GET /api/catalog` lists them, and the Apps page's Add
   dialog offers those the space does not have; every other app is made in
@@ -393,6 +394,29 @@ their own and have it changed in the chat.
   nothing.
 - **The frame guard** (see "The sandbox") takes away any app's page that
   navigates its frame away.
+
+## Money
+
+Money (`catalog/money`, November 2026) keeps a person's or a family's
+accounts in US dollars and yuan, as the owner asked: entries typed by hand
+on its page or in the chat, no import and no bank connection. Three
+collections: `accounts` (a name, a type, a currency, the balance on the
+day it was added, and closed or not), `transactions` (an expense, income,
+a transfer, or a balance update of the difference when someone corrects a
+balance, each in its account's currency; a transfer between currencies
+says what arrived) and `budgets` (one monthly amount per category of
+spending). Its settings, of the space, are the main currency and the yuan
+to a dollar.
+
+The page works out everything from the rows each time it reads them:
+balances (each account's opening and every entry dated up to today), the
+net worth and its history (the total at the end of each day, from the
+first opening on), the month's income and spending and each budget, all
+in the main currency at the one rate the settings hold, for every date.
+So it reads every entry, and a space keeps at most 5000 of them, the most
+one read gives; the page says so as it nears that. Categories are kept as
+keys (`food`, `salary`) that the page names in either language; one the
+chat wrote that is not among them is shown, and offered, as written.
 
 ## The mini-apps framework, removed
 

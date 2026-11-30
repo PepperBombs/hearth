@@ -400,7 +400,7 @@ describe("the built-in apps", () => {
   }
 
   it("are valid made apps with names in both languages", () => {
-    expect(catalog.map((template) => template.id)).toEqual(["grocery", "ideas", "trending"]);
+    expect(catalog.map((template) => template.id)).toEqual(["grocery", "ideas", "money", "trending"]);
     for (const template of catalog) expect(template.manifest.name, template.id).toEqual({ en: expect.any(String), zh: expect.any(String) });
   });
 
@@ -484,7 +484,7 @@ describe("the built-in apps", () => {
   it("are added from the Apps page as made apps of their own, once per space, and a removed one comes back with its data", async () => {
     const { db, call } = world();
     const listed = (await (await call(LIN, "/api/catalog")).json()) as { id: string; network: string[] }[];
-    expect(listed.map((app) => [app.id, app.network])).toEqual([["grocery", []], ["ideas", []], ["trending", ["api.github.com"]]]);
+    expect(listed.map((app) => [app.id, app.network])).toEqual([["grocery", []], ["ideas", []], ["money", []], ["trending", ["api.github.com"]]]);
 
     expect((await call(LIN, "/api/spaces/family/catalog/ideas", { method: "POST", body: "{}" })).status).toBe(403);
     const added = await call(SAM, "/api/spaces/family/catalog/ideas", { method: "POST", body: JSON.stringify({ memberAccess: "edit" }) });

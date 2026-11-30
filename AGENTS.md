@@ -57,7 +57,8 @@ connector, then the old framework: the SDK's server side and hooks,
 `hearth-apps`, the sample apps, the build-time registry, jobs and the
 deploy's mini-apps repositories. Then the app center (`docs/center.md`): a
 made app published to a group, the center at `/center`, and copies that
-people add and change in the chat; updates of copies come next.
+people add and change in the chat; updates of copies come next. Then Money,
+a built-in app for accounts in dollars and yuan (`docs/platform.md`, "Money").
 
 ## Layout
 
