@@ -398,25 +398,34 @@ their own and have it changed in the chat.
 ## Money
 
 Money (`catalog/money`, November 2026) keeps a person's or a family's
-accounts in US dollars and yuan, as the owner asked: entries typed by hand
-on its page or in the chat, no import and no bank connection. Three
-collections: `accounts` (a name, a type, a currency, the balance on the
-day it was added, and closed or not), `transactions` (an expense, income,
-a transfer, or a balance update of the difference when someone corrects a
-balance, each in its account's currency; a transfer between currencies
-says what arrived) and `budgets` (one monthly amount per category of
-spending). Its settings, of the space, are the main currency and the yuan
-to a dollar.
+accounts in US dollars and yuan, as the owner asked: typed by hand on its
+page or in the chat, no import and no bank connection. Four collections:
+`accounts` (a name, a type, a currency, the balance at the end of the day
+it was added, and closed or not), `balances` (what an account held at the
+end of a day, one per account and day, written for any date, past ones
+too), `transactions` (an expense, income or a transfer, each in its
+account's currency; a transfer between currencies says what arrived; the
+first release also wrote `adjust` corrections) and `budgets` (one monthly
+amount per category of spending). Its settings, of the space, are the main
+currency and the yuan to a dollar.
 
-The page works out everything from the rows each time it reads them:
-balances (each account's opening and every entry dated up to today), the
-net worth and its history (the total at the end of each day, from the
-first opening on), the month's income and spending and each budget, all
-in the main currency at the one rate the settings hold, for every date.
-So it reads every entry, and a space keeps at most 5000 of them, the most
-one read gives; the page says so as it nears that. Categories are kept as
-keys (`food`, `salary`) that the page names in either language; one the
-chat wrote that is not among them is shown, and offered, as written.
+The owner keeps balances rather than every expense, so balances come first:
+the Accounts tab opens on "Update balances", every open account on one
+form for any date, and entries are optional. An account's balance on a day
+is its last balance (or its opening) on or before that day, plus the
+entries after it: on later days, or on its own day but written after it.
+The history is drawn from the same rule, with two differences for the
+picture: between two balances with no entry between them the line goes
+straight from one to the next, and before the first day an account is
+known it is drawn at what it held then rather than at nothing. The chart
+shows the net worth, in the main currency at the one rate the settings
+hold for every date, or one account in its own currency.
+
+The page works all of it out from the rows each time it reads them, so it
+reads every entry, and a space keeps at most 5000 of them, the most one
+read gives; the page says so as it nears that. Categories are kept as keys
+(`food`, `salary`) that the page names in either language; one the chat
+wrote that is not among them is shown, and offered, as written.
 
 ## The mini-apps framework, removed
 

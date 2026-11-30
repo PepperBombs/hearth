@@ -707,7 +707,7 @@ test.describe("built-in apps, whose pages run in the sandbox", () => {
     expect((await sessionOf(request)).apps).toEqual([]);
   });
 
-  test("Money: an account in each currency, an expense and a transfer between them, kept by the server and added up in the card", async ({
+  test("Money: an account in each currency, an expense, a transfer between them and a balance of a past day, kept by the server and added up", async ({
     page,
     request,
   }) => {
@@ -761,6 +761,19 @@ test.describe("built-in apps, whose pages run in the sandbox", () => {
         expect.objectContaining({ kind: "expense", amount: 35, account: accounts[0]!.id, category: "food", note: "Lunch" }),
         expect.objectContaining({ kind: "transfer", amount: 100, account: accounts[0]!.id, toAccount: accounts[1]!.id, toAmount: 718 }),
       ]);
+
+      // A balance written down for a day a month ago, with no entries: the history starts there.
+      await money.getByRole("tab", { name: "Accounts" }).click();
+      const update = money.getByRole("form", { name: "Update balances" });
+      const monthAgo = new Date(Date.now() - 30 * 86_400_000);
+      const day = `${monthAgo.getFullYear()}-${String(monthAgo.getMonth() + 1).padStart(2, "0")}-${String(monthAgo.getDate()).padStart(2, "0")}`;
+      await update.getByLabel("On").fill(day);
+      await update.getByLabel("Checking · USD").fill("600");
+      await update.getByRole("button", { name: "Save" }).click();
+      await expect(update.getByText("1 balance saved.")).toBeVisible();
+      expect(await rowsOf(request, personalId, appId, "balances")).toEqual([expect.objectContaining({ account: accounts[0]!.id, date: day, balance: 600 })]);
+      // Checking went from 600 to 865 since then; the yuan account is drawn at what it held when added.
+      await expect(money.getByText(/^\+\$265\.00 since/)).toBeVisible();
 
       // The card adds both currencies up: 1000 − 35 − 100 dollars, and 7918 yuan at 7.2.
       await page.goto("/");

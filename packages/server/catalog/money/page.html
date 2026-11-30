@@ -100,6 +100,7 @@ select.input { padding-right: 6px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 12px; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--hearth-text-2); }
 .field.wide { grid-column: 1 / -1; }
+.field.check-field { flex-direction: row; align-items: center; }
 .check-field { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--hearth-text); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
@@ -189,6 +190,19 @@ select.input { padding-right: 6px; }
       tabAccounts: "Accounts",
       tabBudgets: "Budgets",
       tabsLabel: "Parts of Money",
+      updateBalances: "Update balances",
+      updateHint: "What each account holds at the end of that day. Only the balances you change are saved, and the lines go through each one: no need to record every expense.",
+      onDate: "On",
+      balancesSaved: "{count} balances saved.",
+      balanceSaved: "1 balance saved.",
+      nothingChanged: "Nothing changed: type a new balance first.",
+      needBalanceFor: "Enter what {name} holds, such as 1200.",
+      balanceHistory: "Past balances",
+      openingRow: "When added",
+      deleteBalance: "Delete the balance of {date}",
+      addAccount: "Add an account",
+      chartWhat: "Show",
+      owedSuffix: "{name} (owed)",
       // Entries
       newEntry: "New entry",
       editEntry: "Change entry",
@@ -246,16 +260,16 @@ select.input { padding-right: 6px; }
       asOf: "As of",
       archived: "Closed (kept for its history)",
       archivedTag: "Closed",
-      currencyLocked: "An account with entries keeps its currency.",
-      balanceHelp: "A different balance is saved as a balance update on that date.",
+      currencyLocked: "An account with entries or past balances keeps its currency.",
+      balanceHelp: "A new balance is saved as what the account held on that date.",
       deleteAccount: "Delete account",
       cannotDelete: "An account with entries cannot be deleted; mark it closed instead.",
-      confirmDeleteAccount: "Delete {name}? This cannot be undone.",
+      confirmDeleteAccount: "Delete {name} and its past balances? This cannot be undone.",
       needName: "Give the account a name.",
       needBalance: "Enter the balance, such as 1200 or 0.",
       noAccounts: "No accounts yet",
       noAccountsHint: "Add your bank accounts, cards, cash and investments, each with what it holds today.",
-      startHint: "Start with an account and what it holds today. Then add what you spend and earn.",
+      startHint: "Start with an account and what it holds today, on the Accounts tab. Entries are optional: updating balances now and then is enough for the history.",
       groupAssets: "Assets",
       groupDebts: "Credit cards and loans",
       groupClosed: "Closed",
@@ -315,6 +329,19 @@ select.input { padding-right: 6px; }
       tabAccounts: "账户",
       tabBudgets: "预算",
       tabsLabel: "记账的各部分",
+      updateBalances: "更新余额",
+      updateHint: "填写每个账户在当天结束时的余额。只保存你改过的，曲线会经过每一个余额，不用记录每一笔支出。",
+      onDate: "日期",
+      balancesSaved: "已保存 {count} 个余额。",
+      balanceSaved: "已保存 1 个余额。",
+      nothingChanged: "没有改动：请先填写新的余额。",
+      needBalanceFor: "请填写 {name} 的余额，例如 1200。",
+      balanceHistory: "历史余额",
+      openingRow: "添加时",
+      deleteBalance: "删除 {date} 的余额",
+      addAccount: "添加账户",
+      chartWhat: "显示",
+      owedSuffix: "{name}（欠款）",
       newEntry: "记一笔",
       editEntry: "修改这笔",
       kindExpense: "支出",
@@ -370,16 +397,16 @@ select.input { padding-right: 6px; }
       asOf: "截至",
       archived: "已关闭（保留历史）",
       archivedTag: "已关闭",
-      currencyLocked: "有记录的账户不能更改币种。",
-      balanceHelp: "余额不同时，会在该日期记一笔余额调整。",
+      currencyLocked: "有记录或历史余额的账户不能更改币种。",
+      balanceHelp: "新的余额会记为该账户在这一天的余额。",
       deleteAccount: "删除账户",
       cannotDelete: "有记录的账户不能删除，可以标记为已关闭。",
-      confirmDeleteAccount: "删除 {name}？此操作无法撤销。",
+      confirmDeleteAccount: "删除 {name} 及其历史余额？此操作无法撤销。",
       needName: "请给账户起个名字。",
       needBalance: "请输入余额，例如 1200 或 0。",
       noAccounts: "还没有账户",
       noAccountsHint: "添加你的银行账户、信用卡、现金和投资账户，并填入今天的余额。",
-      startHint: "先添加一个账户和它今天的余额，然后记录收支。",
+      startHint: "先在“账户”页添加账户和它今天的余额。流水可记可不记：不时更新余额，就足以画出历史曲线。",
       groupAssets: "资产",
       groupDebts: "信用卡和贷款",
       groupClosed: "已关闭",
@@ -433,6 +460,7 @@ select.input { padding-right: 6px; }
   const ACCOUNTS = "accounts";
   const TXS = "transactions";
   const BUDGETS = "budgets";
+  const BALANCES = "balances";
   // The most rows one read gives, and so the most entries a space keeps: every balance needs every entry.
   const MOST = 5000;
   const ALL = { orderBy: "createdAt", limit: MOST };
@@ -516,6 +544,8 @@ select.input { padding-right: 6px; }
   let accounts = [];
   let txs = [];
   let budgets = [];
+  // What each account held at the end of a day, as someone wrote it down.
+  let snaps = [];
   let base = "USD";
   let rate = 7.2;
   let loaded = false;
@@ -523,7 +553,9 @@ select.input { padding-right: 6px; }
   let refocus = false;
 
   // What the page shows: the tab, the history's period, the month of the entries and budgets, the account picked.
-  let tab = "entries";
+  let tab = "accounts";
+  // The line drawn: the net worth (""), or one account's own.
+  let chartAccount = "";
   let range = "1y";
   let month = monthOf(today());
   let filterAccount = "";
@@ -574,17 +606,111 @@ select.input { padding-right: 6px; }
     }
   }
 
-  /** Each account's balance in cents, of its opening and every entry dated up to `day`. */
-  function balancesOn(day) {
-    const map = new Map();
-    for (const account of accounts) map.set(account.id, openDay(account) <= day ? cents(account.opening) : 0);
+  /**
+   * What the page knows of each account, worked out once per read: its
+   * opening, its balances written down (one per day, the last written
+   * winning) and what its entries moved, sorted by day with running sums,
+   * so that a balance on any day is two binary searches.
+   */
+  let ledgers = new Map();
+  function buildLedgers() {
+    ledgers = new Map();
+    for (const account of accounts) ledgers.set(account.id, { open: openDay(account), opening: cents(account.opening), moves: [], byDay: new Map() });
     for (const tx of txs) {
-      if (txDay(tx) > day) continue;
-      for (const [id, amount] of effects(tx)) if (map.has(id)) map.set(id, map.get(id) + cents(amount));
+      for (const [id, amount] of effects(tx)) {
+        const ledger = ledgers.get(id);
+        if (ledger) ledger.moves.push([txDay(tx), cents(amount), String(tx.createdAt || "")]);
+      }
     }
-    return map;
+    // Read oldest first, so that a later balance of the same day wins.
+    for (const snap of snaps) {
+      const ledger = ledgers.get(snap.account);
+      const day = dayOf(snap.date);
+      if (ledger && day && isNum(snap.balance)) ledger.byDay.set(day, snap);
+    }
+    for (const [id, ledger] of ledgers) {
+      ledger.moves.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      ledger.days = ledger.moves.map(([day]) => day);
+      ledger.sums = [0];
+      for (const [, amount] of ledger.moves) ledger.sums.push(ledger.sums[ledger.sums.length - 1] + amount);
+      // The opening is what the account held at the end of the day it was added: a balance like the others,
+      // unless one was written down for that same day.
+      // Each balance keeps when it was written: an entry of the same day written after it came after it.
+      const written = [...ledger.byDay].map(([day, snap]) => [day, cents(snap.balance), String(snap.updatedAt || "")]);
+      const account = accountById(id);
+      if (!ledger.byDay.has(ledger.open)) written.push([ledger.open, ledger.opening, String(account.updatedAt || account.createdAt || "")]);
+      ledger.snaps = written.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      ledger.snapDays = ledger.snaps.map(([day]) => day);
+    }
+  }
+  /** How many of the sorted days are on or before `day`. */
+  function upTo(days, day) {
+    let lo = 0;
+    let hi = days.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (days[mid] <= day) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+  /**
+   * An account's balance in cents at the end of `day`: the last balance
+   * written down on or before it (its opening among them), and what entries
+   * moved after that one (later days, or written later on its own day); or,
+   * before any, what entries moved up to then.
+   */
+  function balanceOn(id, day) {
+    const ledger = ledgers.get(id);
+    if (!ledger) return 0;
+    const known = upTo(ledger.snapDays, day);
+    const moved = ledger.sums[upTo(ledger.days, day)];
+    if (known > 0) {
+      const [from, balance, at] = ledger.snaps[known - 1];
+      const end = upTo(ledger.days, from);
+      let sameDay = 0;
+      for (let i = end - 1; i >= 0 && ledger.days[i] === from; i--) if (ledger.moves[i][2] > at) sameDay += ledger.moves[i][1];
+      return balance + sameDay + moved - ledger.sums[end];
+    }
+    return moved;
+  }
+  /** The first day an account's history knows of, or null. */
+  function firstDay(id) {
+    const ledger = ledgers.get(id);
+    if (!ledger) return null;
+    const days = [ledger.days[0], ledger.snapDays[0]].filter(Boolean);
+    return days.length ? days.sort()[0] : null;
+  }
+  /**
+   * An account's line on the chart, in cents: its balance, except that
+   * between two balances written down with no entry between them the line
+   * goes straight from one to the next, as balances noted now and then
+   * would be drawn by hand; and before the first day it knows of, the
+   * account is drawn at what it held then, not at nothing, so that an
+   * account first written down today does not make the net worth leap.
+   */
+  function lineOn(id, day) {
+    const ledger = ledgers.get(id);
+    if (!ledger) return 0;
+    const first = firstDay(id);
+    const at = first && day < first ? first : day;
+    const known = upTo(ledger.snapDays, at);
+    if (known > 0 && known < ledger.snaps.length) {
+      const [fromDay, from] = ledger.snaps[known - 1];
+      const [toDay, to] = ledger.snaps[known];
+      if (fromDay !== at && upTo(ledger.days, fromDay) === upTo(ledger.days, toDay)) {
+        return Math.round(from + ((to - from) * daysBetween(fromDay, at)) / daysBetween(fromDay, toDay));
+      }
+    }
+    return balanceOn(id, at);
+  }
+  /** Each account's balance in cents at the end of `day`. */
+  function balancesOn(day) {
+    return new Map(accounts.map((account) => [account.id, balanceOn(account.id, day)]));
   }
   const hasEntries = (id) => txs.some((tx) => tx.account === id || tx.toAccount === id);
+  const hasHistory = (id) => hasEntries(id) || snaps.some((snap) => snap.account === id);
+  const snapOn = (id, day) => snaps.filter((snap) => snap.account === id && dayOf(snap.date) === day);
 
   /** The totals of today, in the main currency. */
   function totals() {
@@ -622,40 +748,37 @@ select.input { padding-right: 6px; }
   }
 
   /**
-   * The net worth at the end of each day of a period, in the main currency:
-   * every opening and entry up to then, all at today's rate. At most about
-   * 120 points, so a long period takes every few days.
+   * The net worth at the end of each day of a period, in the main currency at
+   * today's rate, or one account's balance in its own currency
+   * (`accountId`). At most about 120 points, so a long period takes every few
+   * days; every day a balance was written down on is a point too, so that
+   * the line goes through each.
    */
-  function series(period, endDay) {
-    const deltas = [];
-    for (const account of accounts) {
-      if (cents(account.opening) !== 0) deltas.push([openDay(account), toBase(account.opening, curOf(account))]);
-    }
-    for (const tx of txs) {
-      for (const [id, amount] of effects(tx)) {
-        const account = accountById(id);
-        if (account) deltas.push([txDay(tx), toBase(amount, curOf(account))]);
-      }
-    }
-    const end = endDay || today();
-    const known = deltas.filter(([day]) => day <= end).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-    if (known.length === 0) return [];
-    const first = known[0][0];
+  function series(period, accountId) {
+    const which = accountId ? accounts.filter((account) => account.id === accountId) : accounts;
+    const end = today();
+    const firsts = which.map((account) => firstDay(account.id)).filter((day) => day && day <= end);
+    if (firsts.length === 0) return [];
+    const first = firsts.sort()[0];
     let start = period === "all" ? first : addDays(end, period === "3m" ? -91 : -365);
     if (start < first) start = first;
     const span = daysBetween(start, end);
     const step = Math.max(1, Math.ceil(span / 120));
-    const days = [];
-    for (let i = 0; i <= span; i += step) days.push(addDays(start, i));
-    if (days[days.length - 1] !== end) days.push(end);
-    const points = [];
-    let at = 0;
-    let total = 0;
-    for (const day of days) {
-      while (at < known.length && known[at][0] <= day) total += known[at++][1];
-      points.push({ day, value: round2(total) });
+    const days = new Set();
+    for (let i = 0; i <= span; i += step) days.add(addDays(start, i));
+    days.add(end);
+    for (const account of which) {
+      const ledger = ledgers.get(account.id);
+      if (ledger) for (const day of ledger.snapDays) if (day >= start && day <= end) days.add(day);
     }
-    return points;
+    return [...days].sort().map((day) => {
+      let value = 0;
+      for (const account of which) {
+        const balance = lineOn(account.id, day) / 100;
+        value += accountId ? balance : toBase(balance, curOf(account));
+      }
+      return { day, value: round2(value) };
+    });
   }
 
   // ---------------------------------------------------------------- Drawing
@@ -723,7 +846,8 @@ select.input { padding-right: 6px; }
    * point under the pointer or chosen with the arrow keys; in the card it is
    * a picture alone.
    */
-  function drawChart(points, small) {
+  function drawChart(points, small, currency) {
+    const unit = currency || base;
     const W = 600;
     const H = small ? 56 : 160;
     const values = points.map((point) => point.value);
@@ -752,7 +876,7 @@ select.input { padding-right: 6px; }
     box.setAttribute("role", "img");
     box.setAttribute(
       "aria-label",
-      say(t.chartLabel, { from: dayLabel(first.day, true), to: dayLabel(last.day, true), start: money(first.value, base), end: money(last.value, base) }),
+      say(t.chartLabel, { from: dayLabel(first.day, true), to: dayLabel(last.day, true), start: money(first.value, unit), end: money(last.value, unit) }),
     );
     const guide = el("div", { class: "guide", hidden: true });
     const dot = el("div", { class: "dot", hidden: true });
@@ -768,7 +892,7 @@ select.input { padding-right: 6px; }
       guide.style.left = left;
       dot.hidden = false;
       guide.hidden = false;
-      readout.textContent = `${dayLabel(point.day, true)} · ${money(point.value, base)}`;
+      readout.textContent = `${dayLabel(point.day, true)} · ${money(point.value, unit)}`;
       readout.setAttribute("aria-live", announce ? "polite" : "off");
     };
     const rest = () => {
@@ -776,7 +900,7 @@ select.input { padding-right: 6px; }
       dot.hidden = true;
       guide.hidden = true;
       readout.setAttribute("aria-live", "off");
-      readout.textContent = `${dayLabel(last.day, true)} · ${money(last.value, base)}`;
+      readout.textContent = `${dayLabel(last.day, true)} · ${money(last.value, unit)}`;
     };
     const fromPointer = (event) => {
       const rect = box.getBoundingClientRect();
@@ -938,7 +1062,10 @@ select.input { padding-right: 6px; }
   const acHelp = el("p", { class: "small faint" });
   const acArchivedField = el("label", { class: "check-field field wide" }, acArchived, el("span", { text: t.archived }));
   const acSave = el("button", { type: "submit", class: "btn primary", text: t.save });
-  const acCancel = button(t.cancel, { class: "btn" }, () => stopEditingAccount(true));
+  const acCancel = button(t.cancel, { class: "btn" }, () => {
+    addingAccount = false;
+    stopEditingAccount(true);
+  });
   const acDelete = button(t.deleteAccount, { class: "btn danger" }, () => {
     if (!editingAccount) return;
     if (hasEntries(editingAccount)) {
@@ -949,6 +1076,8 @@ select.input { padding-right: 6px; }
     draw();
   });
   const acConfirm = el("div", { class: "row confirm", hidden: true });
+  // The balances written down for the account being changed, to see and take back.
+  const acHistory = el("div");
   const acStatus = el("p", { class: "status", role: "status", "aria-live": "polite" });
   const acTitle = el("h3", { class: "form-title", text: t.newAccount });
   const acForm = el(
@@ -969,6 +1098,7 @@ select.input { padding-right: 6px; }
     el("div", { class: "actions" }, acSave, acCancel, acDelete),
     acConfirm,
     acStatus,
+    acHistory,
   );
   setOptions(acType, ACCOUNT_TYPES.map((key) => [key, t.types[key]]));
   setOptions(acCurrency, CURRENCIES.map((key) => [key, key]));
@@ -995,9 +1125,9 @@ select.input { padding-right: 6px; }
     acForm.setAttribute("aria-label", acTitle.textContent);
     acBalanceLabel.textContent = OWED.has(acType.value) ? t.owed : t.balance;
     acArchivedField.hidden = !editing;
-    acCancel.hidden = !editing;
+    acCancel.hidden = !editing && !(addingAccount && accounts.length > 0);
     acDelete.hidden = !editing;
-    const locked = Boolean(editing && hasEntries(editing.id));
+    const locked = Boolean(editing && hasHistory(editing.id));
     acCurrency.disabled = locked;
     acHelp.textContent = editing ? (locked ? `${t.balanceHelp} ${t.currencyLocked}` : t.balanceHelp) : "";
     acSave.textContent = editing ? t.saveChanges : t.save;
@@ -1020,6 +1150,43 @@ select.input { padding-right: 6px; }
       );
       acConfirm.querySelector("button").focus({ preventScroll: true });
     } else if (!asking) acConfirm.replaceChildren();
+    drawAccountHistory(editing);
+  }
+
+  function drawAccountHistory(account) {
+    const ledger = account && ledgers.get(account.id);
+    const written = ledger ? [...ledger.byDay.values()].sort((a, b) => (dayOf(a.date) < dayOf(b.date) ? 1 : -1)) : [];
+    once("account-history", [account && account.id, curOf(account), canEdit, busy, written.map((snap) => [snap.id, snap.date, snap.balance]), account && [account.opening, account.openedOn]], () => {
+      if (!account) {
+        acHistory.replaceChildren();
+        return;
+      }
+      const currency = curOf(account);
+      const rows = written.map((snap) =>
+        el(
+          "li",
+          { class: "row" },
+          el("p", { class: "main", text: dayLabel(dayOf(snap.date), true) }),
+          el("p", { class: "amount", text: money(snap.balance, currency) }),
+          canEdit
+            ? el(
+                "div",
+                { class: "row-actions" },
+                button(t.remove, { class: "btn small danger", disabled: busy, "aria-label": say(t.deleteBalance, { date: dayLabel(dayOf(snap.date), true) }), "data-key": `snap:${snap.id}` }, () => removeBalance(snap)),
+              )
+            : null,
+        ),
+      );
+      rows.push(
+        el(
+          "li",
+          { class: "row" },
+          el("p", { class: "main" }, dayLabel(openDay(account), true), " ", el("span", { class: "tag", text: t.openingRow })),
+          el("p", { class: "amount", text: money(isNum(account.opening) ? account.opening : 0, currency) }),
+        ),
+      );
+      keepFocus(acHistory, () => acHistory.replaceChildren(el("h3", { class: "group-title", text: t.balanceHistory }), el("ul", { class: "rows" }, rows)));
+    });
   }
 
   function startEditingAccount(account) {
@@ -1052,6 +1219,122 @@ select.input { padding-right: 6px; }
       const back = id && root.querySelector(`[data-key="account:${id}"]`);
       (back || acName).focus({ preventScroll: true });
     }
+  }
+
+  // The form to write down what every account holds on a day.
+  const ubDate = el("input", { class: "input", type: "date" });
+  ubDate.value = today();
+  const ubRows = el("div", { class: "grid" });
+  const ubInputs = new Map();
+  const ubSave = el("button", { type: "submit", class: "btn primary", text: t.save });
+  const ubStatus = el("p", { class: "status", role: "status", "aria-live": "polite" });
+  const ubForm = el(
+    "form",
+    { class: "form", novalidate: true, "aria-label": t.updateBalances },
+    el("h3", { class: "form-title", text: t.updateBalances }),
+    el("p", { class: "small faint", text: t.updateHint }),
+    el("div", { class: "grid" }, field(t.onDate, ubDate)),
+    ubRows,
+    el("div", { class: "actions" }, ubSave),
+    ubStatus,
+  );
+  ubForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveBalances();
+  });
+  ubDate.addEventListener("change", () => {
+    ubStatus.textContent = "";
+    syncUpdateForm();
+  });
+  // A card or loan is written as what is owed, as in the account form.
+  const shownBalance = (account, value) => (OWED.has(typeOf(account)) ? -value : value);
+
+  function syncUpdateForm() {
+    const open = accounts.filter(isOpen);
+    const signature = JSON.stringify(open.map((account) => [account.id, nameOf(account), typeOf(account), curOf(account)]));
+    if (ubRows.dataset.accounts !== signature) {
+      ubRows.dataset.accounts = signature;
+      const fields = open.map((account) => {
+        let entry = ubInputs.get(account.id);
+        if (!entry) {
+          const input = el("input", { class: "input", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "0.00", "data-key": `balance:${account.id}` });
+          entry = { input, dirty: false };
+          input.addEventListener("input", () => {
+            entry.dirty = true;
+            ubStatus.textContent = "";
+          });
+          ubInputs.set(account.id, entry);
+        }
+        const label = `${OWED.has(typeOf(account)) ? say(t.owedSuffix, { name: nameOf(account) }) : nameOf(account)} · ${curOf(account)}`;
+        return field(label, entry.input);
+      });
+      // Keep the keyboard on a box that stays.
+      const active = document.activeElement;
+      ubRows.replaceChildren(...fields);
+      if (active && ubRows.contains(active)) active.focus({ preventScroll: true });
+    }
+    const day = dayOf(ubDate.value) || today();
+    for (const account of open) {
+      const entry = ubInputs.get(account.id);
+      if (!entry.dirty) entry.input.value = typedAmount(shownBalance(account, balanceOn(account.id, day) / 100));
+    }
+    ubSave.disabled = busy;
+  }
+
+  /**
+   * Writes down what an account held at the end of a day, one balance per
+   * day: on the day it was added that is its opening, unless a balance of that
+   * day was written down already.
+   */
+  async function setBalance(account, day, balance) {
+    const there = snapOn(account.id, day);
+    if (there.length === 0 && day === openDay(account)) {
+      await hearth.update(ACCOUNTS, account.id, { opening: balance, openedOn: day });
+      return;
+    }
+    if (there.length > 0) await hearth.update(BALANCES, there[there.length - 1].id, { balance });
+    else await hearth.add(BALANCES, { account: account.id, date: day, balance });
+  }
+
+  async function saveBalances() {
+    const day = dayOf(ubDate.value);
+    if (!day) {
+      ubStatus.textContent = t.needDate;
+      return;
+    }
+    const changes = [];
+    for (const account of accounts.filter(isOpen)) {
+      const entry = ubInputs.get(account.id);
+      if (!entry || !entry.dirty) continue;
+      const typed = parseAmount(entry.input.value, true);
+      if (typed === null) {
+        ubStatus.textContent = say(t.needBalanceFor, { name: nameOf(account) });
+        entry.input.focus({ preventScroll: true });
+        return;
+      }
+      const balance = shownBalance(account, typed);
+      if (cents(balance) !== balanceOn(account.id, day)) changes.push([account, balance]);
+    }
+    if (changes.length === 0) {
+      for (const entry of ubInputs.values()) entry.dirty = false;
+      syncUpdateForm();
+      ubStatus.textContent = t.nothingChanged;
+      return;
+    }
+    ubStatus.textContent = "";
+    const saved = await change(async () => {
+      for (const [account, balance] of changes) await setBalance(account, day, balance);
+    });
+    if (!saved) return;
+    for (const entry of ubInputs.values()) entry.dirty = false;
+    syncUpdateForm();
+    ubStatus.textContent = changes.length === 1 ? t.balanceSaved : say(t.balancesSaved, { count: changes.length });
+  }
+
+  async function removeBalance(snap) {
+    await change(() => hearth.remove(BALANCES, snap.id));
+    const next = acHistory.querySelector("[data-key^='snap:']");
+    (next || acBalance).focus({ preventScroll: true });
   }
 
   // The budget form.
@@ -1115,6 +1398,17 @@ select.input { padding-right: 6px; }
   // ---------------------------------------------------------------- The page's parts, drawn from the data
 
   const totalsBox = el("div", { class: "totals" });
+  // The account form shows when someone asks for it, changes an account, or has none yet.
+  let addingAccount = false;
+  const addAccountBox = el(
+    "div",
+    { class: "actions" },
+    button(t.addAccount, { class: "btn", "data-key": "add-account" }, () => {
+      addingAccount = true;
+      draw();
+      acName.focus({ preventScroll: true });
+    }),
+  );
   const historyBox = el("section", { class: "history", "aria-label": t.history });
   const tabsBox = el("div", { class: "tabs", role: "tablist", "aria-label": t.tabsLabel });
   const panel = el("div", { class: "panel", role: "tabpanel" });
@@ -1151,8 +1445,18 @@ select.input { padding-right: 6px; }
   }
 
   function drawHistory() {
-    const points = series(range);
-    once("history", [base, rate, range, points.map((point) => [point.day, point.value])], () => {
+    if (chartAccount && !accountById(chartAccount)) chartAccount = "";
+    const points = series(range, chartAccount);
+    const unit = chartAccount ? curOf(accountById(chartAccount)) : base;
+    const choices = [["", t.netWorth], ...accounts.map((account) => [account.id, `${nameOf(account)} (${curOf(account)})`])];
+    once("history", [base, rate, range, chartAccount, choices, points.map((point) => [point.day, point.value])], () => {
+      const which = el("select", { class: "input", "aria-label": t.chartWhat, "data-key": "chart-account", style: "width:auto;max-width:220px;height:30px" });
+      setOptions(which, choices);
+      which.value = chartAccount;
+      which.addEventListener("change", () => {
+        chartAccount = which.value;
+        draw();
+      });
       const ranges = el(
         "div",
         { class: "chips", role: "group", "aria-label": t.rangeLabel },
@@ -1165,7 +1469,7 @@ select.input { padding-right: 6px; }
           return chip;
         }),
       );
-      const head = el("div", { class: "history-head" }, el("h2", { text: t.history }), ranges);
+      const head = el("div", { class: "history-head" }, el("h2", { text: t.history }), el("div", { class: "actions" }, accounts.length > 1 ? which : null, ranges));
       if (points.length < 2) {
         const text = points.length === 0 ? t.noHistory : t.historySoon;
         keepFocus(historyBox, () => historyBox.replaceChildren(head, el("p", { class: "empty-chart", text })));
@@ -1176,9 +1480,9 @@ select.input { padding-right: 6px; }
       const diff = last.value - first.value;
       const change = el("p", {
         class: `small ${diff > 0.004 ? "in" : diff < -0.004 ? "out" : "muted"}`,
-        text: say(t.change, { sign: diff > 0.004 ? "+" : "", amount: money(diff, base), date: dayLabel(first.day, true) }),
+        text: say(t.change, { sign: diff > 0.004 ? "+" : "", amount: money(diff, unit), date: dayLabel(first.day, true) }),
       });
-      const { box, readout } = drawChart(points, false);
+      const { box, readout } = drawChart(points, false, unit);
       const axis = el("div", { class: "axis", "aria-hidden": "true" }, el("span", { text: dayLabel(first.day, true) }), el("span", { text: dayLabel(last.day, true) }));
       keepFocus(historyBox, () => historyBox.replaceChildren(head, readout, box, axis, change));
     });
@@ -1188,7 +1492,7 @@ select.input { padding-right: 6px; }
     once("tabs", [tab], () => {
       keepFocus(tabsBox, () => {
         tabsBox.replaceChildren(
-          ...[["entries", t.tabEntries], ["accounts", t.tabAccounts], ["budgets", t.tabBudgets]].map(([key, label]) => {
+          ...[["accounts", t.tabAccounts], ["entries", t.tabEntries], ["budgets", t.tabBudgets]].map(([key, label]) => {
             const chip = el("button", {
               type: "button",
               class: "chip",
@@ -1205,7 +1509,7 @@ select.input { padding-right: 6px; }
               draw();
             });
             chip.addEventListener("keydown", (event) => {
-              const order = ["entries", "accounts", "budgets"];
+              const order = ["accounts", "entries", "budgets"];
               const move = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
               if (!move) return;
               event.preventDefault();
@@ -1592,9 +1896,14 @@ select.input { padding-right: 6px; }
       parts.push(monthBar, entriesList, capacity);
       syncTxForm();
     } else if (tab === "accounts") {
-      if (canEdit) parts.push(acForm);
+      const anyOpen = accounts.some(isOpen);
+      if (canEdit && anyOpen) parts.push(ubForm);
+      const formShown = canEdit && (addingAccount || editingAccount || accounts.length === 0);
+      if (formShown) parts.push(acForm);
       drawAccounts();
       parts.push(accountsList);
+      if (canEdit && !formShown) parts.push(addAccountBox);
+      if (anyOpen) syncUpdateForm();
       syncAccountForm();
     } else {
       if (canEdit) parts.push(bdForm);
@@ -1627,10 +1936,18 @@ select.input { padding-right: 6px; }
       try {
         do {
           readAgain = false;
-          const [a, x, b, settings] = await Promise.all([hearth.list(ACCOUNTS, ALL), hearth.list(TXS, ALL), hearth.list(BUDGETS, ALL), hearth.settings()]);
+          const [a, x, b, n, settings] = await Promise.all([
+            hearth.list(ACCOUNTS, ALL),
+            hearth.list(TXS, ALL),
+            hearth.list(BUDGETS, ALL),
+            hearth.list(BALANCES, ALL),
+            hearth.settings(),
+          ]);
           accounts = Array.isArray(a) ? a : [];
           txs = Array.isArray(x) ? x : [];
           budgets = Array.isArray(b) ? b : [];
+          snaps = Array.isArray(n) ? n : [];
+          buildLedgers();
           const space = (settings && settings.space) || {};
           base = CURRENCIES.includes(space.base) ? space.base : "USD";
           rate = isNum(space.rate) && space.rate > 0 ? space.rate : 7.2;
@@ -1779,17 +2096,14 @@ select.input { padding-right: 6px; }
         return;
       }
       const patch = { name, type, archived: acArchived.checked };
-      if (!hasEntries(editing.id)) patch.currency = acCurrency.value;
+      if (!hasHistory(editing.id)) patch.currency = acCurrency.value;
       await hearth.update(ACCOUNTS, editing.id, patch);
-      // A different balance on that day is a balance update of the difference, so that the history stays.
-      const before = (balancesOn(date).get(editing.id) || 0) / 100;
-      const diff = round2(balance - before);
-      if (Math.abs(diff) >= 0.005) {
-        if (!hasEntries(editing.id) && date <= openDay(editing)) await hearth.update(ACCOUNTS, editing.id, { opening: balance, openedOn: date });
-        else await hearth.add(TXS, { date, kind: "adjust", amount: diff, account: editing.id });
-      }
+      // A different balance is written down as the account's balance of that day.
+      if (cents(balance) !== balanceOn(editing.id, date)) await setBalance(editing, date, balance);
     });
     if (!saved) return;
+    // A new account leaves the form open for the next one; Cancel closes it.
+    addingAccount = !editing;
     if (editing) stopEditingAccount(false);
     else {
       acName.value = "";
@@ -1808,7 +2122,11 @@ select.input { padding-right: 6px; }
       draw();
       return;
     }
-    const saved = await change(() => hearth.remove(ACCOUNTS, account.id));
+    const saved = await change(async () => {
+      // Its balances go with it, then the account.
+      await hearth.replace(BALANCES, { account: account.id }, []);
+      await hearth.remove(ACCOUNTS, account.id);
+    });
     if (saved) {
       stopEditingAccount(false);
       acStatus.textContent = t.removed;
