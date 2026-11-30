@@ -66,7 +66,7 @@ import {
   streamChat,
 } from "../made/api";
 import { ApiRequestError } from "../session/api";
-import { useI18n } from "../session/preferences";
+import { useI18n, usePreferences } from "../session/preferences";
 import { SESSION_QUERY_KEY, useSession } from "../session/session";
 
 /** What the page shows: the kept entries, and two of its own, which are never kept. */
@@ -309,22 +309,22 @@ export function Chat() {
   const ready = model.data?.hasKey === true && space !== undefined && space.assistant !== "none" && !needsLoad;
 
   // "Change it in the chat" on an app: the box begins the sentence, and the address forgets the app, so that
-  // nothing fills the box again. An app the space does not hold (the address made up, or the app gone) fills nothing.
-  // The sentence waits for the person's language: on a device that remembered the other one, the page is first
-  // drawn in that, and takes the session's language just after (SessionGate), so it waits until the two agree.
+  // nothing fills the box again. An app the space does not hold (the address made up, or the app gone) fills nothing,
+  // and neither does a box that holds what the person wrote. The sentence waits until the session's language is
+  // taken (`adopted`): where this browser remembered or prefers the other one, the page is first drawn in that.
   const aboutApp = search.get("app");
-  const languageSettled = locale === session.user.locale;
+  const { adopted } = usePreferences();
   useEffect(() => {
-    if (aboutApp === null || !languageSettled) return;
+    if (aboutApp === null || !adopted) return;
     const app = session.apps.find((candidate) => candidate.id === aboutApp && candidate.spaceId === spaceId);
-    if (app) {
+    if (app && draft === "") {
       setDraft(t("chat.changeApp", { app: pickLocalized(app.name, locale) }));
       focusBox.current = true;
     }
     const next = new URLSearchParams(search);
     next.delete("app");
     setSearch(next, { replace: true });
-  }, [aboutApp, languageSettled, session.apps, spaceId, search, setSearch, t, locale]);
+  }, [aboutApp, adopted, draft, session.apps, spaceId, search, setSearch, t, locale]);
   // The box is off until the model's settings are read: it takes the focus then, with the cursor after the text.
   useEffect(() => {
     const box = input.current;

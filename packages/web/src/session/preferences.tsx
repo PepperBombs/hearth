@@ -56,6 +56,12 @@ type Preferences = {
    * instead, and sent now.
    */
   adopt: (user: Pick<User, "theme" | "locale">) => void;
+  /**
+   * Whether the session's choices were taken (`adopt`) in this visit. Until then the page is drawn in what this
+   * browser remembered or prefers; `SessionGate` takes the session's just after the page is first drawn. From
+   * then on `locale` is the person's language, even while the session says otherwise after a failed save.
+   */
+  adopted: boolean;
   /** True when a theme or language change did not reach the server. */
   saveFailed: boolean;
   retrySave: () => void;
@@ -79,6 +85,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [theme, setThemeState] = useState<Theme>(() => readStoredTheme(storage()) ?? "system");
   const [locale, setLocaleState] = useState<Locale>(() => initialLocale(storage(), navigator.languages));
+  const [adopted, setAdopted] = useState(false);
   /** Choices whose save failed during this visit: what the banner is about. */
   const [unsaved, setUnsaved] = useState<UnsavedChoices | null>(null);
   /** How many theme or language saves are on their way. */
@@ -178,6 +185,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       storeTheme(storage(), theme);
       setLocaleState(locale);
       storeLocale(storage(), locale);
+      setAdopted(true);
       if (saving) return;
 
       const resend: UnsavedChoices = {};
@@ -202,13 +210,14 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       toggleLocale: () => setLocale(otherLocale(locale)),
       saveName,
       adopt,
+      adopted,
       saveFailed: unsaved !== null,
       retrySave: () => {
         if (unsaved) sendQuietly(unsaved);
       },
       dismissSaveFailure: () => setUnsaved(null),
     }),
-    [theme, resolvedTheme, locale, setTheme, setLocale, saveName, adopt, unsaved, sendQuietly],
+    [theme, resolvedTheme, locale, setTheme, setLocale, saveName, adopt, adopted, unsaved, sendQuietly],
   );
 
   return <PreferencesContext value={value}>{children}</PreferencesContext>;
