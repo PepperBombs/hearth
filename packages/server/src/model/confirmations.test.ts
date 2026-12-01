@@ -105,7 +105,7 @@ async function world(answers: ((sent: Sent) => Response)[] = []) {
   const answer = (email: string, chatId: string, confirmationId: string, decision: unknown, spaceId = people.family) =>
     call(email, "POST", `/api/spaces/${spaceId}/chats/${chatId}/confirmations/${confirmationId}`, { decision });
   const items = () =>
-    (db.prepare("SELECT json_extract(data, '$.name') AS name FROM app_rows WHERE space_id = ? AND app_id = ? ORDER BY created_at, id").all(people.family, OURS) as { name: string }[]).map(
+    (db.prepare("SELECT json_extract(data, '$.name') AS name FROM app_rows WHERE space_id = ? AND app_id = ? ORDER BY created_at, rowid").all(people.family, OURS) as { name: string }[]).map(
       (row) => row.name,
     );
   const entriesOf = async (email: string, chatId: string, spaceId = people.family) => {
