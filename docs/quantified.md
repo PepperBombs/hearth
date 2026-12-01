@@ -1,41 +1,45 @@
 # Quantified self and group
 
-Design, not built: for the owner to approve.
+Design: every decision decided by the owner on 1 December 2026; nothing
+built yet. The build starts with step 1 once this document is merged.
 
-This is the third version. On 1 December 2026 the owner decided decision 1
-(the platform of apps is deleted, and Money and GitHub Trending live on in
-new forms of Hearth's own) and decision 17 (delete first, then build).
-
-The first version made the numbers an app inside the platform of personal
-apps, and the owner turned it down:
+This is the fourth version. The first made the numbers an app inside the
+platform of personal apps, and the owner turned it down:
 "这个新的需求应该是对之前设计的颠覆，你需要全盘重新考虑，它不是里面的一个应用".
 The second made the numbers Hearth's own and froze the platform. The owner
 went further,
 "应用中心里的财富管理可以换一种形式存在，github trend也可以换，其他的可以删掉，能删掉的都删掉，这是巨大的重构",
-then agreed the order, "同意 先拆后建". So the build starts by deleting the
-platform, Money's and GitHub Trending's apps included. Money (记账) cannot
-be used from step 2 until Wealth comes in step 6, nor GitHub Trending
-(GitHub 热门) until step 8; meanwhile their data is kept untouched, and
-Hearth's own code moves it in when each new form lands. Every
-other app's data is deleted in step 2, unexported: "不用导出，直接删". For data
-from watches, Apple Health alone ("手表的数据源现在只需要支持apple health就可以了");
-GitHub's public lists are the only other outside source. Nothing here is
-built.
+and agreed the order, "同意 先拆后建", which the third version followed.
+Having read its decisions, the owner took every recommendation but the
+features of a group:
+"都按你的推荐来，群组功能可以不做，做成排行榜吧".
+So a group keeps one leaderboard, where its members put the totals they
+choose, and its Wealth, the household accounts moved from Money; GitHub
+Trending's lists stay in a group whose owners turn them on (decision 18).
 
-To decide, read "What it is", "What changes in Hearth" and "The owner's
-decisions". Each open decision gives the recommended answer first, then the
-alternatives with what each costs; the rest of the document assumes the
-recommended answers. "What the code gives today" checks the six points the
-request made about the code.
+The build starts by deleting the platform, Money's and GitHub Trending's
+apps included. Money (记账) cannot be used from step 2 until Wealth comes in
+step 6, nor GitHub Trending (GitHub 热门) until step 8; meanwhile their data
+is kept untouched, and Hearth's own code moves it in when each new form
+lands. Every other app's data is deleted in step 2, unexported:
+"不用导出，直接删". For data from watches, Apple Health alone
+("手表的数据源现在只需要支持apple health就可以了"); GitHub's public lists are
+the only other outside source.
+
+"What it is" and "What changes in Hearth" say what the family gets; "The
+owner's decisions" records each decision and what was not chosen; "What
+the code gives today" checks the six points the request made about the
+code.
 
 ## What it is
 
 Hearth keeps a family's numbers over time, or a small team's, on their own
-server: each person's own, private until they share them, and each
-group's, with short challenges. Money's accounts and net worth are among
-them, as Wealth; GitHub Trending's lists of new repositories stay, as a page
-of Hearth's own. All of it is Hearth's own tables, routes and pages: there
-is no platform of apps, and no code but Hearth's runs.
+server: each person's own, private unless they put one on the leaderboard
+of a group they are in, whose members then see its actual totals.
+Money's accounts and net worth are among them, as Wealth, a group's
+household accounts too; GitHub Trending's lists of new repositories stay,
+as a page of Hearth's own. All of it is Hearth's own tables, routes and
+pages: there is no platform of apps, and no code but Hearth's runs.
 
 The loop a family lives, with sample people: Lin in Shanghai, Sam in
 California, Kim, and their group "Family".
@@ -50,11 +54,13 @@ California, Kim, and their group "Family".
 3. **In words.** On the bus she writes "lunch 35, walked 40 minutes" in the
    chat. Her model logs 35 yuan of Spending and 40 minutes of Workout. It
    was told the names of her metrics, and nothing of their history.
-4. **Together.** In California it is still 30 November. Sam's Today shows
-   his tiles, then Family's strip: "Lin logged today" (she ticked "Show
-   today as I log it" for Steps), the electricity he reads off the meter on
-   Sundays, and "8,000 steps a day, 1 to 7 December", where each of them is
-   counted on their own days. He sends her a cheer: "Keep going".
+4. **Together.** In California it is still 30 November. Sam opens the
+   Leaderboard on Family's steps, in actual numbers: last week Lin first
+   with 61,200 and Sam second with 54,800, each counted on their own
+   dates. This week's Monday, over in Shanghai, counts for no one until it
+   is over in California too, so both are compared on the same days. Lin
+   put her Steps there herself; nobody's weight, sleep, mood or money can
+   go there.
 5. **See.** On Sunday Lin opens Sleep in Trends: 6.9 hours a night this
    month against her 7.5, and a 9-day streak that two rest days for a cold
    did not break. "This week" on Today says it in two lines, with no model;
@@ -64,24 +70,25 @@ California, Kim, and their group "Family".
    and yuan; his net worth over time shows ≈ in his currency, at his own
    space's rate. Family's household accounts, which only Sam and Lin could
    open in Money, are still seen by Sam and Lin alone.
-7. **Someone new.** Sam adds Kim to Family. Kim sees Family's own numbers at
-   once, but not its household accounts, and none of Lin's shares until Lin
-   says "Show Kim".
-8. **Take back.** Lin stops sharing Steps and leaves the challenge, or
-   leaves Family. Her steps are gone from every answer at once, from a
-   screen already open at its next read, and from the challenge.
+7. **Someone new.** Sam adds Kim to Family. Kim sees its leaderboard at
+   once, but none of the totals Lin and Sam put there before she came until
+   each says "Show Kim"; nor Family's household accounts, which only Sam
+   and Lin could open in Money.
+8. **Take back.** Lin takes her Steps off Family's leaderboard, hides from
+   every leaderboard, or leaves Family. Her total is gone from every answer
+   at once, and from a screen already open at its next read.
 
 Phase 2: Lin's iPhone sends her steps, sleep and workouts from Apple
-Health, and what she shares follows.
+Health, and her total on Family's leaderboard follows.
 
 ## What changes in Hearth
 
 In short:
 
 - **Hearth becomes** a family's numbers over time: each person's Today and
-  Trends, each group's own numbers, sharing and challenges, Wealth, GitHub
-  Trending, a chat that logs numbers and answers questions about them, and
-  in phase 2 Apple Health.
+  Trends, each group's leaderboard and Wealth, GitHub Trending, a chat that
+  logs numbers and answers questions about them, and in phase 2 Apple
+  Health.
 - **Goes, with its data, unexported:** the platform of apps, that is the
   app center, every app made in the chat, the grocery list, Ideas, the
   sandbox, the catalog, `hearth.fetch`, the chat's tools for apps and the
@@ -105,12 +112,12 @@ build steps, and "What goes" has the paths.
 | Money | Delete (2), then Wealth (6, 7) | Unusable from step 2 to step 6; its data held untouched and moved in by migration 15 (decision 12). |
 | GitHub Trending | Delete (2), then a page of Hearth's own (8) | Unusable from step 2 to step 8; its Hide list, languages and each person's range held and moved in by migration 17 (decision 18). |
 | `packages/sdk` | Delete (3) | Its UI kit moves to `packages/web/src/ui`. |
-| Spaces and groups | Keep, at the centre | A personal space holds its person's numbers; a group holds its own numbers, what members share with it, its challenges and cheers. Who may create groups and invite people stays `HEARTH_GROUP_POLICY`. Owners read members and invitations from a route of their own (2). |
+| Spaces and groups | Keep, at the centre | A personal space holds its person's numbers; a group holds its Wealth (household accounts, Spending, Income and budgets), its only numbers, and one leaderboard, where its members put the totals they choose, so it decides who compares with whom; where its owners turn them on, GitHub Trending's lists too (decision 18). Members and their roles, invitations, a group's conversations, leaving and deleting stay as they are; who may create groups and invite people stays `HEARTH_GROUP_POLICY`. Owners read members and invitations from a route of their own (2). |
 | Sign-in | Keep | Cloudflare Access, with no login page, as now. For people in mainland China the guide recommends a one-time PIN by email and a month's session (decision 6); phase 2 adds a second Access application for one path. |
-| Dashboard (`/`) | Change | A stub (2): the date, the chat, and a card for each new form as it lands. Then Today (10): the person's tiles, "Not logged yet", one strip per group, "This week", "Net worth", GitHub Trending's card. |
-| Phone tab bar | Change | Home · Search · Me (2), then Today · Trends · Groups · Me (15; decision 3). |
-| Desktop sidebar, quick switcher | Change | Today, Trends, Wealth, GitHub Trending, each group, Chat; the switcher also finds metrics, accounts and "Log Sleep". |
-| Settings, the Me tab | Change | Units, jin, currency and time zone on Appearance; Sharing with "Pause all sharing"; Rest days; Your data; a level per metric on the Assistant card. |
+| Dashboard (`/`) | Change | A stub (2): the date, the chat, and a card for each new form as it lands. Then Today (10): the person's tiles, "Not logged yet", "This week", "Net worth", GitHub Trending's card. |
+| Phone tab bar | Change | Home · Search · Me (2), then Today · Trends · Leaderboard · Me (15; decision 3). |
+| Desktop sidebar, quick switcher | Change | Today, Trends, Wealth, GitHub Trending, Leaderboard, Chat; the switcher also finds each group's leaderboard, each metric and account, and "Log Sleep". |
+| Settings, the Me tab | Change | Units, jin, currency and time zone on Appearance; Leaderboards, with "Hide me from every leaderboard"; Rest days; Your data; a level per metric on the Assistant card; each group's card, with its members and invitations, as now. |
 | The chat | Change | Only talks, with no tools, from step 2 to step 12; from step 13 it logs numbers and answers questions about them, in the person's own day. Conversations stay kept, per person and space. |
 | Each person's model and key | Keep | As now: chosen in Settings, the key sealed, used only by the chat. |
 | The assistant's switches | Keep, change | Each space's level stays; each app's switch goes (2); each metric gets Hidden, Log only or Log and read (13; decision 11). |
@@ -118,7 +125,7 @@ build steps, and "What goes" has the paths.
 | UI kit | Move (3), change | In `packages/web/src/ui`; charts, tiles and a number sheet; metric colours from the seven colours. |
 | Service worker | Keep | It still never handles `/api`. The page keeps its queue of logs, and what it needs to start offline, in IndexedDB. |
 | Deploy | Keep | Migrations 11, 15, 17 and 18 change rows, the rest only add; no new setting is required; only words change (2). |
-| `src/numbers`, `SEEN`, Today, Trends, group pages, the number tools | New | The core (sections below); in phase 2 `src/ingest`. |
+| `src/numbers`, `SEEN`, Today, Trends, the Leaderboard, the number tools | New | The core (sections below); in phase 2 `src/ingest`. |
 | `src/wealth`, `/wealth`; `src/github`, `/github` | New (6, 7; 8) | Accounts, balances and net worth, then spending, income and budgets; GitHub Trending's lists, run by the server when a member looks. |
 
 What stays is the base the numbers are built on: sign-in; spaces, groups
@@ -137,9 +144,32 @@ The documents and AGENTS.md change in the steps "What goes" names.
 
 ## The owner's decisions it needs
 
-Decisions 1 and 17 are decided, in the owner's words. Each open question
-gives the recommended answer first, then the alternatives with what each
-costs.
+The owner decided every decision on 1 December 2026: 1 and 17 first, in
+the words quoted there, then the rest, having read each with its
+recommendation:
+"都按你的推荐来，群组功能可以不做，做成排行榜吧"
+(go with all your recommendations; the group features need not be built;
+make it a leaderboard instead). Asked what that covers, the owner chose
+three answers, given here with what each option said:
+
+- "群组只剩排行榜" (groups keep only a leaderboard): groups stay, with their
+  members, invitations and conversations, and decide who compares with
+  whom; a group's own metrics, the three grains of sharing, group pages,
+  challenges and cheers are not built; each group has one leaderboard, on
+  which members choose which of their metrics go, none by default; the
+  phone's tab bar becomes 今天 · 趋势 · 排行榜 · 我 (Today · Trends ·
+  Leaderboard · Me).
+- "具体数值" (actual values), such as who walked the most steps this week:
+  the most direct, though unfair between people, and the actual numbers
+  are shown to the people in the group; whatever the method, the question
+  said, weight, sleep, mood, heart rate and money never go on one.
+- "留在群组的“财富”里" (a group's Money stays in the group's Wealth): these
+  accounts are the only data a group keeps; whoever could see and change
+  them in Money still can after the move to Wealth, and no one else.
+
+So 2, 4, 5, 6, 12, 13, 14, 16 and 18 are decided as recommended, and 3, 7,
+8, 9, 10, 11 and 15 as recommended, changed by these answers; where a
+detail is this document's, settled from them, the decision says so.
 
 1. **How far the overturn reaches. Decided by the owner on 1 December
    2026:**
@@ -147,265 +177,191 @@ costs.
    (wealth management in the app center, that is Money, can live on in
    another form; GitHub Trending can change too; the rest can be deleted,
    everything that can be deleted is deleted; this is a huge refactor).
-   The platform of apps is deleted, not frozen: the grocery list, Ideas,
-   every app made in the chat, the app center and publishing, versions,
-   the sandbox and its bridge, the store of app rows, `VISIBLE` and app
-   access, the catalog, the chat's tools for apps, and all else that
-   exists only for apps (the SDK package, its UI kit moving into the web
-   app; `hearth.fetch`; the `hearth-stones` repository), with their data.
-   Money lives on as Wealth / 财富 (decision 12), and GitHub Trending as a
-   page of Hearth's own (decision 18). The refactor is done in steps,
-   deleting first (decision 17).
-2. **The words.** Recommended: "metric" / "指标" for one thing tracked,
-   "log" / "记录", "share" / "共享", "challenge" / "挑战", "the board" /
-   "排行榜", "cheer" / "加油", "Today" / "今天", "Trends" / "趋势", and for
-   money "Wealth" / "财富", "account" / "账户" and "net worth" / "净资产".
-   Alternative: "number" / "数据" for a metric, plainer in English but
-   vaguer in Chinese.
-3. **Who comes first: Home and the phone's tab bar.** Recommended: the
-   person. Home is each person's Today: their own tiles, then one strip per
-   group. The tab bar becomes Today · Trends · Groups · Me (今天 · 趋势 ·
-   群组 · 我) in step 15; from step 2 until then it is Home · Search · Me.
-   Search stays the icon in every phone page's top bar; the chat opens from
-   Today's top bar and each metric's "Ask about this"; Wealth from Today's
-   "Net worth" tile, and GitHub Trending from its card at Today's foot, as
-   both do from the sidebar and the quick switcher. Alternatives: Today ·
-   Trends · Wealth · Me, with groups reached from Today's strips (money a
-   tab away, groups without one); the group first, a group's board as
-   Home, with Home · Log · Chat · Me (comparison moves people most, but the
-   request names the person first, and a family 16 hours apart would open
-   a quiet board each morning); five tabs (64 px each on a 320 px screen).
-4. **Where numbers live.** Recommended: in Hearth's own tables, in a
-   personal space or a group, every row with its space and its writer; one
-   entry per log, added up by SQL when read, with nothing stored beside.
-   Alternative: each day's total kept up to date on every write, which
-   makes reads of many years a little faster, but is a second copy that can
-   disagree with the entries and must be rewritten whenever how a day adds
-   up changes.
-5. **Days and units.** Recommended: a day is the writer's own local date,
-   by the time zone Hearth keeps for them (`users.time_zone`), set from
-   their first device and changed only when they say so; sleep belongs to
-   the day it ends; weeks start on Monday; units are each person's: metric
-   or US, and body weight in jin (斤) for those who want it; so is the
-   currency of totals (`users.currency`), which migration 15 sets from the
-   one their own Money showed. Alternatives: days in UTC (7 a.m. in
-   Shanghai is still the day before); the zone of whichever device spoke
-   last, which flips for a person with two; a week start chosen per person.
-6. **Logging on a phone, in China too.** Recommended: two taps and a
-   number; a log waits on the device until the server has it, and a resend
-   is the same entry; the device keeps what it needs to log from a cold
-   start offline; an expired sign-in says "Sign in again to send"; the
-   self-hosting guide recommends Cloudflare's one-time PIN by email for
-   people in mainland China (Google's sign-in is blocked there) and an
-   Access session of a month. Alternatives: logging only while online (a
-   log made on the metro is lost); Access's default session of 24 hours
-   (signing in again, across the border, every day).
-7. **Sharing.** Recommended: nothing is shared by default. A share is one
-   metric with one group, chosen by its person, at one of three grains,
-   the coarsest offered first: whether each day met the target, weekly
-   totals or averages, or each day's value, each shown once the day or week
-   is over. "Show today as I log it" and "Show my streak" are ticks of their
-   own, off at first; "From today" comes before "Everything so far"; "Pause
-   all sharing" hides every share and challenge part and keeps the choices;
-   stopping, leaving or deleting the metric takes it back at once; someone
-   who joins the group later sees none of a person's shares until that
-   person says so; an account's balance is never shared. Alternatives: each
-   day's value only (the first version: every share shows every number);
-   "Logged today" and the streak with every share (a habit shown as it
-   happens, unasked); newcomers seeing shares at once, which the dialog
-   would say (an audience that grows without the sharer doing anything).
-8. **Reading across spaces: the one new rule.** Recommended: a share is
-   read live from the sharer's personal space and never copied into the
-   group, and that crossing happens in one place only: `SEEN`, one SQL
-   fragment that says which metrics a person may see and how much of each,
-   which every read of numbers goes through, and which also holds who in a
-   group sees its money (`seen_by`). Every new row still names its space
-   and its writer (a share and a challenge part name both spaces); every
-   statement names a space or goes through `SEEN`, and a test reads the
-   source to hold it; a person's time zone, units, currency and pause sit
-   on `users` beside `locale`, as preferences, not as data of a space.
-   Alternative: copying what is shared into the group, so that no read
-   crosses spaces; but every stop, pause, departure and delete must then
-   find and delete the copies, and one that is missed stays shared.
-9. **A group's own numbers.** Recommended: yes, for what is the group's:
-   dinners together, a flat's electricity, household accounts and
-   spending, a team's study hours. Its owners define them, every member
-   sees them, members log them, an entry is changed by its writer or an
-   owner, and stays with the group when its writer leaves, shown as by "a
-   former member", who is offered to delete theirs as they go. No kind
-   about the body: a number about yourself belongs in your own space,
-   shared. A group's money says who sees it (every member, its owners, or
-   its owners and chosen members) and who logs it, and a group's Money
-   moves in with exactly the people who could open and change it.
-   Alternatives: shares only (no dinners or meter readings of the group's
-   own), but a group's money still its own, since Family's household Money
-   must move somewhere; entries that leave with their writer (a flat's
-   readings gone when someone moves out).
-10. **Challenges, the board and cheers.** Recommended: any member starts
-    one, for 3 to 31 days, on a behaviour that adds up (steps, workouts,
-    exercise, distance, mindful minutes, focus, study; never weight, mood,
-    sleep, heart, energy or money): each person against their own target
-    (points are the per cent of it, at most 200 a day), one goal for all,
-    or a total for the group that shows each part and ranks no one. Each
-    person may miss two days, which count as rest. Taking part is a consent
-    of its own; the board ranks only those who tick "Show me on the board",
-    off at first. A week after the end only the title, the dates and
-    whether the group reached its total are kept. Five preset cheers, gone
-    after a day; no messages, feed or nudges. Alternatives: raw values
-    ranked (unfair across bodies); everyone taking part ranked (a board
-    nobody chose); no board (in STEP UP, only the board's effect lasted);
-    comments (messages to read and answer).
-11. **The model.** Recommended: each metric is Hidden, Log only or Log and
-    read for the person's own model, and every metric starts at Log only,
-    health and money included: the model is told its name and unit, logs
-    what the person says, and is answered only that it was logged. So
-    health numbers are left out of reading by default, but not out of
-    logging, which is what the chat is for. Reading history needs Log and
-    read; Hidden keeps even the name away; a group's owners set the levels
-    of the group's own metrics; the space's level still applies, and every
-    space starts Off. Each app's switch goes with the apps; an account
-    moved from a Money its owners had left out for the assistant starts
-    Hidden. No tool deletes (what the model logged has Undo for 24 hours),
-    shares, or reads anyone's shares. Alternatives: every metric left out
-    until the person includes it (the first version: the chat logs nothing
-    until then); every metric readable once the space allows it (the
-    history of health and money reaches the provider with no choice per
-    metric).
-12. **Wealth.** Recommended: balances updated by hand, as Money's own hint
-    advised ("updating balances now and then is enough for the history"):
-    accounts with a type and a currency, "Update balances" on one form for
-    any day, net worth over time drawn as Money drew it, assets against
-    debts, dollars and yuan kept as they are and added up ≈ at one rate per
-    space; then, in step 7, spending, income, Money's categories and
-    budgets as numbers of their own. Logging an expense no longer moves an
-    account's balance: only "Update balances" does. Money's data moves in
-    by migration 15 as Wealth lands, seen by nobody who could not open it.
-    Alternative: Money's ledger kept whole (transfers, an account on every
-    expense, "Upcoming"), so that every expense moves its account's balance
-    as in Money; more to build, and money counted two ways that must
-    agree: by its entries and by the balances written down.
-13. **Reminders and summaries.** Recommended: nothing is sent. Today shows
-    "Not logged yet", and "This week" worked out by Hearth's own code with
-    no model; the chat writes a summary when asked. Notifications on phones
-    are a decision for later. Alternatives: Web Push from the start (a
-    timer of Hearth's own and its keys, and nothing on Android phones in
-    mainland China); summaries only in the chat, with no "This week" on
-    Today (each needs a model, a key and metrics at Log and read).
-14. **Apple Health (phase 2).** Recommended: Health Auto Export on the
-    iPhone posts each day's values to one route, which keeps them as
-    Hearth's own entries, with a token per person kept as a hash, through a
-    second Cloudflare Access application with a Service Auth policy. Each
-    iPhone user buys the app's Premium: $24.99 or ¥168 once, or $6.99 or
-    ¥48 a year. Alternatives: a free Shortcut in its place, which sends
-    only while the phone is in use and breaks easily; the Health app's
-    export file first (a file of up to gigabytes, uploaded by hand, in a
-    format Apple does not publish); a Bypass policy in place of Service
-    Auth (Hearth's token the only lock, nothing checked or logged at
-    Cloudflare).
-15. **Teams.** Recommended: a team gets everything a family gets, and the
-    self-hosting guide says that a team, unlike a family, falls under the
-    laws on personal information: health and financial accounts are
-    sensitive under PIPL (Art. 28) and need separate consent, which each
-    share is, and numbers of people in China on a server abroad may face
-    export rules Hearth cannot meet. Alternatives: a kind of group that
-    refuses shares of health and money (a second kind of group to build
-    and explain); families only (the request's teams left out).
-16. **Your data.** Recommended: "Download my numbers" (CSV) and "Delete all
-    my numbers" on Me, every delete saying what it cannot reach: kept
-    conversations, the deploy's copies of the database, backups, what
-    people saw, what a provider was sent. Leaving the server altogether is
-    later. Alternative: deleting a metric at a time only, with nothing to
-    download (less to build, but starting over means deleting metric by
-    metric, and keeping no copy). Not asked, since "直接删" settles how
-    deleting works: from step 2 a delete overwrites what it deletes in the
-    database file (SQLite's `secure_delete`, with a checkpoint of its log
-    after migrations), and step 2 writes the file anew once after deleting
-    the apps (`VACUUM`), so nothing deleted lingers in its free pages.
+   The platform of apps is deleted with its data, not frozen, as "What
+   goes" lists; Money lives on as Wealth / 财富 (decision 12), GitHub
+   Trending as a page of Hearth's own (decision 18), deleting first
+   (decision 17).
+
+   Not chosen: the platform frozen beside the numbers (the second version).
+2. **The words.** As recommended: "metric" / "指标", "log" / "记录",
+   "Today" / "今天", "Trends" / "趋势", "the board" / "排行榜", now the
+   "Leaderboard" / "排行榜", and for money "Wealth" / "财富", "account" /
+   "账户" and "net worth" / "净资产"; "share", "challenge" and "cheer" name
+   nothing built now.
+
+   Not chosen: "number" / "数据" for a metric, vaguer in Chinese.
+3. **Who comes first: Home and the phone's tab bar.** As recommended,
+   changed by the first answer: the person. Home is each person's Today,
+   with no strip for a group; the tab bar is Home · Search · Me from step
+   2 and Today · Trends · Leaderboard · Me (今天 · 趋势 · 排行榜 · 我) from
+   step 15. Search stays the icon in every phone page's top bar, the chat
+   opens from Today's, and a group's members and invitations stay in its
+   card on Me.
+
+   Not chosen: Today · Trends · Groups · Me; Wealth as a tab; five tabs.
+4. **Where numbers live.** As recommended: in Hearth's own tables, every
+   row with its space and its writer; one entry per log, added up by SQL
+   when read, with nothing stored beside.
+
+   Not chosen: each day's total kept up to date on every write.
+5. **Days and units.** As recommended: a day is the writer's own local
+   date, by `users.time_zone`, changed only when they say so; sleep
+   belongs to the day it ends; weeks start on Monday; each person has
+   their units, metric or US, jin for body weight if they like, and a
+   currency for totals (`users.currency`).
+
+   Not chosen: days in UTC; the zone of whichever device spoke last.
+6. **Logging on a phone, in China too.** As recommended: two taps and a
+   number; a log waits on the device until the server has it, a resend is
+   the same entry, a cold start offline still logs, and an expired sign-in
+   says so; for mainland China, Access's one-time PIN by email and a
+   session of a month.
+
+   Not chosen: logging only while online; Access's default 24 hours.
+7. **What goes on a leaderboard, and who sees it.** As recommended for
+   sharing, changed by the first two answers: nothing by default; a person
+   puts a metric of their own, of a kind that adds up and compares between
+   people (never weight, sleep, mood, heart rate, active energy or money),
+   on the leaderboard of a group they are in, whose members see its actual
+   totals; each choice is per metric and per group, and "Count today as I
+   log it" a consent of its own, off at first; hiding keeps the choices;
+   taking it back is at once; newcomers see none of a person's places
+   until that person says "Show {names}". The periods and when a day
+   counts are this document's ("Leaderboard").
+
+   Not chosen: the per cent of one's own target; sharing at three grains.
+8. **Reading across spaces: the one new rule.** As recommended, changed by
+   the first answer: a place on a leaderboard, as a share would have been,
+   is read live from its person's own space, never copied, and that
+   crossing happens only in `SEEN`, the SQL fragment every read of numbers
+   goes through, which also holds who in a group sees its money
+   (`seen_by`); a test reads the source to hold it.
+
+   Not chosen: totals copied into the group, which every stop must find.
+9. **A group's own numbers.** As recommended for money, changed by the
+   first and third answers: a group's only numbers are its Wealth, whose
+   accounts, Spending and Income its owners define, each saying who sees
+   it and who logs it; those moved from Money are seen by exactly whoever
+   could open it, and logged by whoever could change it. A trigger refuses
+   any other kind in a group. An entry is changed or deleted by its writer
+   or an owner, where in Money anyone who could change it could change any
+   row; it stays with the group when its writer leaves, as by "a former
+   member", who may delete theirs as they go.
+
+   Not chosen: a group's other numbers ("Later"); its Money moved to its
+   owners' personal spaces, or deleted.
+10. **The leaderboard.** As recommended for the board, changed by the
+    first two answers: one per group, of actual values, in place of
+    challenges, their points and cheers. Its details are this document's
+    ("Leaderboard"): on the Leaderboard tab; each person's totals on their
+    own dates for this week, last week and this month, a day counted once
+    it is over for everyone compared; ties sharing a rank; the viewer's own
+    total beside them, theirs alone; nothing worked out for the group.
+
+    Not chosen: challenges, their points and cheers ("Later"); deleting
+    groups for one leaderboard of the whole server; deleting only a group's
+    own numbers and keeping sharing and challenges.
+11. **The model.** As recommended, changed by the first answer: each metric
+    is Hidden, Log only or Log and read for the person's own model, all at
+    Log only at first, health and money included; a group's owners set the
+    levels of its Wealth; every space starts Off; every metric moved from
+    a Money left out for the assistant starts Hidden. No tool deletes, puts
+    a metric on a leaderboard, or reads a leaderboard or anyone else's
+    numbers.
+
+    Not chosen: every metric left out at first; all readable once allowed.
+12. **Wealth.** As recommended: balances updated by hand, as Money's hint
+    advised ("updating balances now and then is enough for the history"),
+    net worth over time drawn as Money drew it, dollars and yuan added up ≈
+    at one rate per space; then spending, income, categories and budgets
+    (step 7); an expense no longer moves a balance; Money's data moves in
+    by migration 15, seen by nobody who could not open it.
+
+    Not chosen: Money's ledger kept whole, every expense moving a balance.
+13. **Reminders and summaries.** As recommended: nothing is sent; Today
+    shows "Not logged yet" and "This week", worked out with no model; the
+    chat writes a summary when asked.
+
+    Not chosen: Web Push from the start; summaries only in the chat.
+14. **Apple Health (phase 2).** As recommended: Health Auto Export posts
+    each day's values to one route, kept as Hearth's own entries, with a
+    token per person kept as a hash, behind a second Access application
+    with a Service Auth policy; each iPhone user buys its Premium ($24.99
+    or ¥168 once, or $6.99 or ¥48 a year).
+
+    Not chosen: a free Shortcut; the Health app's export file first; Bypass.
+15. **Teams.** As recommended, changed by the first answer: a team gets a
+    leaderboard and Wealth, as a family does, and the guide says that a
+    team falls under the laws on personal information: health and
+    financial accounts are sensitive under PIPL (Art. 28) and need separate
+    consent (Art. 29), which each choice to put a metric on a leaderboard
+    is, a steps total being health data; and numbers of people in China on
+    a server abroad may face export rules Hearth cannot meet.
+
+    Not chosen: a kind of group refusing health and money; families only.
+16. **Your data.** As recommended: "Download my numbers" and "Delete all my
+    numbers" on Me, every delete saying what it cannot reach; leaving the
+    server is later. "直接删" settles how deleting works: `secure_delete`
+    from step 2, and a `VACUUM` once after the apps are deleted.
+
+    Not chosen: deleting a metric at a time only, with nothing to download.
 17. **The order. Decided by the owner on 1 December 2026:** "同意 先拆后建"
-    (delete first, then build), as in "Build steps". The platform goes
-    first, in three pull requests (steps 1 to 3), Money's and GitHub
-    Trending's apps included, so that no later step has to keep the old
-    platform's tests passing; then the numbers are built. The owner
-    accepted the gap this leaves: Money (记账) cannot be used from step 2
-    until Wealth lands in step 6, as early as the core it needs allows
-    (its spending, income and budgets in step 7), nor GitHub Trending
-    until its new form lands in step 8. Meanwhile their data stays
-    untouched, and Hearth's own code moves it in as each new form lands
-    (migrations 15 and 17); once moved, it goes with the platform's last
-    tables (migration 18). There is no export: every other app's data is
-    deleted in step 2, "不用导出，直接删", and overwritten in the database
-    file, not left in its free pages. For a while it stays in the copies
-    the deploy keeps beside the database, in backups, and in kept
-    conversations that quoted it, as "What goes" lists.
-18. **GitHub Trending's new form.** Recommended: its lists as a page of
-    Hearth's own in step 8, under the name the family knows, "GitHub
-    Trending" / "GitHub 热门": the new repositories with the most stars of
-    the past day, week and month, for every language and each one
-    followed, by the same searches, with the deny-list, the Hide list, the
-    card and the banner; its held Hide list, languages and each person's
-    range move in. What changes: Hearth's server runs the searches
-    whenever a member looks, at most once an hour, with no token, and
-    finishes a run when the page closes, where before only an editor's
-    open page did; in a group its owners alone turn it on, choose
-    languages and hide, where before anyone with edit access to it did;
-    any member may press Refresh now, once in 10 minutes; the ranges read
-    "Past day" / "近 1 天", "Past week" / "近 7 天" and "Past month" /
-    "近 30 天", since "Today" would read as the Today page. Alternatives:
-    the lists, then a repository's stars as a number (one step more; a
-    request a day for each repository followed, out of the 60 an hour
-    GitHub allows without a token; the history of its stars unconfirmed
-    without a token); a new name, "GitHub Rising" / "GitHub 新星", if
-    "Trending" sits too close to "Trends" (a name the family learns anew);
-    a repository's stars alone, or a person's own GitHub activity (a token
-    each; GitHub's days in UTC), either of which ends the lists the family
-    reads, so migration 18 drops the held Hide list and languages.
+    (delete first, then build). The platform goes first, in steps 1 to 3,
+    Money's and GitHub Trending's apps included; then the numbers are
+    built. The owner accepted the gap: Money (记账) comes back as Wealth in
+    step 6 and GitHub Trending in step 8, their data waiting untouched
+    until Hearth's own code moves it in; every other app's data is deleted
+    in step 2, "不用导出，直接删".
+
+    Not chosen: the numbers built first, beside the platform.
+18. **GitHub Trending's new form.** As recommended: its lists as a page of
+    Hearth's own in step 8, "GitHub Trending" / "GitHub 热门", with the same
+    searches, Hide list, card and banner, and what it held moved in; the
+    server searches when a member looks, at most once an hour, with no
+    token; the ranges read "Past day" / "近 1 天", "Past week" / "近 7 天"
+    and "Past month" / "近 30 天"; in a group its owners turn it on, choose
+    languages and hide. These are GitHub's public lists, about no one: the
+    first answer names them nowhere among what is not built, and as they
+    hold no number, a group's Wealth stays its only numbers (decision 9).
+
+    Not chosen: a repository's stars ("Later"); "GitHub Rising" / "GitHub 新星".
 
 ## The seven questions, answered
 
 1. **Quantified self without outside data.** Hearth's own Today and Trends,
-   not an app (decisions 1 and 4). A metric has a kind, a unit, how a day
-   adds up, a target and which way is better; it is logged in two taps or in
-   the chat and seen by day, week, month and year, with streaks. Neither row
-   shape the request offered: one entry per log, since a day may hold
-   several (two workouts, ten expenses). Several years need a read over a
-   range, added up by day on the server: one `GROUP BY` over an index, with
-   no paging and no totals kept. See "Numbers" and "Data model".
+   not an app (decisions 1 and 4); one entry per log, since a day may hold
+   several (two workouts, ten expenses), neither row shape the request
+   offered; years read as one `GROUP BY` over an index, with no paging and
+   no totals kept. See "Numbers" and "Data model".
 2. **Days and units.** Each person's own local day, by a zone no second
-   device flips; in a group each member's days stay their own; each
-   person's units, with jin for body weight (decisions 5 and 6). See "Days,
-   weeks and units".
-3. **Quantified group.** Both options, each where it fits: (b), sharing
-   from a personal space, for a person's own numbers, read live under the
-   one new rule (decision 8); (a), logging in the group, becomes a group's
-   own numbers in Hearth's tables, since group apps are gone, where "only
+   device flips; each person's units, with jin for body weight (decision
+   5). See "Days, weeks and units".
+3. **Quantified group.** By the owner's answer, a group compares rather
+   than shares: each member puts the totals they choose on its one
+   leaderboard, read live under the one new rule (decisions 7, 8 and 10).
+   Of (a), logging in the group, only a group's Wealth is left, where "only
    its writer changes it" is a `WHERE` clause (decision 9). Snapshots do
-   not fit, and the app center that copied them is deleted. Challenges,
-   "Logged today" and a board each member opts in to (decisions 7 and 10).
-   See "Sharing with a group".
-4. **Privacy.** Nothing shared by default; consent per metric and group, the
-   coarsest grain first; taken back at once; newcomers held back; never an
-   anonymous figure; only Hearth's own code runs, so no page of anyone's
-   making can send a number away. The apps that may have held health
-   numbers are deleted with their rows, under `secure_delete` and then a
-   `VACUUM`, and remain only in the deploy's newest copies, backups and the
-   conversations that quoted them. Every metric at Log only for the model,
-   health included, and Hidden for a private name (decisions 7, 11 and 16).
-   See "Privacy and safety".
+   not fit, and the app center that copied them is deleted. See
+   "Leaderboard".
+4. **Privacy.** Nothing on a leaderboard by default; consent per metric and
+   group, naming who sees; never a body measure, sleep, mood, heart, energy
+   or money; three periods of actual totals alone; taken back at once;
+   newcomers held back; only Hearth's own code runs. The deleted apps' rows
+   are overwritten, and remain only in the deploy's newest copies, backups
+   and the conversations that quoted them; every metric starts at Log only
+   for the model (decisions 7, 11 and 16). See "Privacy and safety".
 5. **Outside data.** Apple Health alone, in Hearth's own server code
-   (`src/ingest`): the phone posts, so nothing runs on a schedule; one
-   route; a token per person, kept as a hash since Hearth never sends it on;
-   a second Access application for that path; writes keyed by source,
-   metric and day; a plain request standing in for the phone in tests
-   (decision 14). "Which two first" becomes Health Auto Export first, the
-   Health app's export file second; every other source is under "Later",
-   dated.
+   (`src/ingest`): the phone posts to one route with a token per person,
+   kept as a hash, through an Access application of its own, so nothing
+   runs on a schedule (decision 14). "Which two first" becomes Health Auto
+   Export first, the Health app's export file second; every other source
+   is under "Later", dated.
 6. **Insights in the chat.** `read_numbers`, read only, for metrics at Log
    and read; a summary when asked; "This week" on Today, by Hearth itself.
    See "Chat tools".
-7. **Data Hearth already has.** Nothing is left to declare metrics: there
-   are no apps. Money's data becomes Wealth's (migration 15), GitHub
-   Trending's Hide list and languages its new page's (migration 17), and
-   every other app's data is deleted (migration 11).
+7. **Data Hearth already has.** Money's becomes Wealth's (migration 15),
+   GitHub Trending's Hide list and languages its new page's (migration 17),
+   and every other app's is deleted (migration 11).
 
 ## What the code gives today
 
@@ -460,8 +416,9 @@ means for this design.
    listings, and leaves their rows, whose `createdBy` then names someone no
    longer among `hearth.space.members` (users are never deleted). Now:
    group apps are gone. For numbers, "only its writer changes it" is a
-   `WHERE` clause, and what a person shares leaves with them, by keys to
-   `space_members`; a group's own numbers stay with the group (decision 9).
+   `WHERE` clause; what a person puts on a leaderboard leaves with them, by
+   keys to `space_members`; a group's Wealth stays with the group (decision
+   9).
 5. **"An app reads only its own rows: not Money's, and not another
    space's."** **Partly.** Right for a page: the page around the frame
    answers it for its own app and space alone. Not for the chat: its model
@@ -484,43 +441,43 @@ means for this design.
    section 6), and the server checks its token again. Now: `hearth.fetch`
    goes with the apps. GitHub Trending's searches become Hearth's own
    server code (`src/github`), started when a member looks, never on a
-   schedule (decision 13); phase 2's route is the first a device reaches,
+   schedule (decision 18); phase 2's route is the first a device reaches,
    through an Access application of its own and the person's token.
 
 ## Concepts
 
-- **Today** (`/`), **Trends** (`/trends`), **Groups** (`/groups`) and **Me**
-  (`/settings`): the four tabs. **A group's page**: `/groups/:spaceId`.
+- **Today** (`/`), **Trends** (`/trends`), **Leaderboard** (`/leaderboard`,
+  `/leaderboard/:spaceId`) and **Me** (`/settings`): the four tabs.
   **Wealth** (`/wealth`, `/wealth/:spaceId`): a space's accounts and net
   worth. **GitHub Trending** (`/github`, `/github/:spaceId`): its lists.
 - **A metric.** One thing tracked, in one space: a person's own in their
-  personal space, or a group's own in the group. It has a kind, a name (the
-  kind's, or the person's words, never translated), how a day adds up, a
-  target per day, week or month, which way is better, a colour, and what
-  the person's model may do with it.
-- **A kind** fixes the unit stored, how a day adds up and which way is
-  better at first, and whether a group may keep it as its own or a
-  challenge count it:
+  personal space, or, of Wealth's kinds alone, a group's own in the group.
+  It has a kind, a name (the kind's, or the person's words, never
+  translated), how a day adds up, a target per day, week or month, which
+  way is better, a colour, and what the person's model may do with it.
+- **A kind** fixes the unit stored and how a day adds up (for My own, as
+  chosen when it is made), which way is better at first, whether a group
+  may keep it, and whether it may go on a leaderboard:
 
-  | Kind | 中文 | Stored as | A day | Better | Group's own | Challenge |
-  |---|---|---|---|---|---|---|
-  | Sleep | 睡眠 | minutes | sum | higher | no | no |
-  | Steps | 步数 | a count | sum | higher | no | yes |
-  | Weight | 体重 | kilograms | last | neither | no | no |
-  | Workout | 运动 | minutes | sum | higher | no | yes |
-  | Mood | 心情 | 1 to 5 | mean | higher | no | no |
-  | Focus | 专注 | minutes | sum | higher | yes | yes |
-  | Study | 学习 | minutes | sum | higher | yes | yes |
-  | Active energy | 活动能量 | kilocalories | sum | higher | no | no |
-  | Exercise | 锻炼 | minutes | sum | higher | no | yes |
-  | Distance | 距离 | kilometres | sum | higher | no | yes |
-  | Resting heart rate | 静息心率 | beats a minute | mean | lower | no | no |
-  | Heart rate variability | 心率变异性 | milliseconds | mean | higher | no | no |
-  | Mindful minutes | 正念 | minutes | sum | higher | no | yes |
-  | Spending | 支出 | cents or fen | sum | lower | yes | no |
-  | Income | 收入 | cents or fen | sum | higher | yes | no |
-  | Balance (an account) | 余额（账户） | cents or fen | last | higher | yes | no |
-  | My own | 自定义 | as typed, with a label | chosen | chosen | yes | no |
+  | Kind | 中文 | Key | Stored as | A day | Better | In a group | Leaderboard |
+  |---|---|---|---|---|---|---|---|
+  | Sleep | 睡眠 | `sleep` | minutes | sum | higher | no | no |
+  | Steps | 步数 | `steps` | a count | sum | higher | no | yes |
+  | Weight | 体重 | `weight` | kilograms | last | neither | no | no |
+  | Workout | 运动 | `workout` | minutes | sum | higher | no | yes |
+  | Mood | 心情 | `mood` | 1 to 5 | mean | higher | no | no |
+  | Focus | 专注 | `focus` | minutes | sum | higher | no | yes |
+  | Study | 学习 | `study` | minutes | sum | higher | no | yes |
+  | Active energy | 活动能量 | `active_energy` | kilocalories | sum | higher | no | no |
+  | Exercise | 锻炼 | `exercise` | minutes | sum | higher | no | yes |
+  | Distance | 距离 | `distance` | kilometres | sum | higher | no | yes |
+  | Resting heart rate | 静息心率 | `resting_heart_rate` | beats a minute | mean | lower | no | no |
+  | Heart rate variability | 心率变异性 | `heart_rate_variability` | milliseconds | mean | higher | no | no |
+  | Mindful minutes | 正念 | `mindful_minutes` | minutes | sum | higher | no | yes |
+  | Spending | 支出 | `spending` | cents or fen | sum | lower | yes | no |
+  | Income | 收入 | `income` | cents or fen | sum | higher | yes | no |
+  | Balance (an account) | 余额（账户） | `balance` | cents or fen | last | higher | yes | no |
+  | My own | 自定义 | `own` | as typed, with a label | chosen | chosen | no | no |
 
 - **An entry.** One value on one day, from one source: typed (`hand`), the
   chat (`chat`), Apple Health (`apple_health`), or moved from Money
@@ -536,11 +493,10 @@ means for this design.
   at the space's **rate**, never across spaces; **who sees it** says, for a
   group's money, whether every member, its owners, or its owners and
   chosen members see it.
-- **A share** shows one of a person's metrics to one group they are in, at
-  one grain, read live and never copied; **a group's own metric** belongs
-  to the group; **a challenge** (`each` or `together`) counts the metrics
-  its takers name; **`SEEN`** is the one SQL fragment that says which
-  metrics a person may see, and how much of each.
+- **A place on a leaderboard** is one of a person's open metrics on one
+  group's leaderboard, as totals read live; **a group's own metric** is one
+  of its Wealth; **`SEEN`** is the one SQL fragment that says which metrics
+  a person may see, and how much of each.
 - **Held apps:** Money's and GitHub Trending's installs, kept untouched
   from step 2 until migrations 15 and 17 move them; migration 18 drops
   them.
@@ -560,18 +516,16 @@ means for this design.
   with "Follow this device" / "改用这台设备的时区" and "Keep" / "保留". So
   two devices never flip it, and a traveller moves their days when they
   choose. Until it is set, a day is UTC's.
-- **What uses it:** every "today" (the sheet's, the chat's, "Logged
-  today", a challenge's), when a shared day is over, and an Apple Health
-  mood's day, so the phone, the chat and the group agree.
+- **What uses it:** every "today" (the sheet's, the chat's), the days a
+  leaderboard counts, and an Apple Health mood's day, so the phone, the
+  chat and the leaderboard agree.
 - **Days are bounded.** An entry's day is at most one day after its
-  writer's today, so no one fills a streak or a challenge ahead of time.
+  writer's today, so no one fills a streak or a leaderboard ahead of time.
   Only migration 15 writes later days: Money's upcoming expenses and
   income, on the days they were planned for.
-- **In a group each day is its own person's.** When Lin's Tuesday begins in
-  Shanghai, Sam's Monday has 16 hours to go; a group's page names a
-  member's date where it differs ("Sam · Mon 30 Nov" / "Sam · 11月30日
-  周一"). A group's own entry takes its writer's day: whoever reads the
-  meter is in that flat.
+- **On a leaderboard each person's days are their own dates,** and a day
+  counts once it is over for everyone on it ("Leaderboard"). A group's
+  Wealth entry takes its writer's day.
 - **Sleep belongs to the day it ends:** "slept 6.5 hours" said at breakfast
   is today's. The sheet says "Last night" / "昨晚", and so does the chat's
   prompt.
@@ -610,16 +564,14 @@ currency, then the viewer's own marked "≈" ("≈ ¥1,920 at 7.2" / "≈
 fetches no exchange rate. Categories are Money's keys (`food`, `salary`: 15
 for spending, 7 for income), named in both languages by Hearth, an unknown
 key shown as written; a month's budget is the sum of its categories'
-budgets. Money is never ranked or counted in a challenge, a balance is
-never shared, and a group's money says who sees it and who logs it.
+budgets. Money never goes on a leaderboard, and a group's money says who
+sees it and who logs it.
 
-**A group's own numbers** (decision 9). Its owners define them, of a kind
-the table allows; every member sees all of them, entries and who wrote
-each, but a group's money, which may be seen by its owners alone or by its
-owners and chosen members; `loggers` says whether members or owners alone
-log them. An entry is changed or deleted by its writer or an owner, and one
-whose writer left shows as by "a former member" / "一位前成员". The dialog
-that makes one is under "Pages".
+**A group's numbers** (decision 9) are its Wealth alone: its accounts,
+Spending and Income, which its owners define; who sees each and who logs
+it are under "Wealth". An entry is changed or deleted by its writer or an
+owner, and one whose writer left shows as by "a former member" /
+"一位前成员".
 
 **Logging in seconds.** Today's tiles show each metric's name, today's
 value against its target, the last seven days and the streak. A tap opens
@@ -682,14 +634,14 @@ that test in both themes. "A · Clean" keeps its one accent: a metric's
 colour marks its line and icon.
 
 **Where each part runs.** Hearth's own server code:
-`packages/server/src/numbers/` (`store.ts`, `seen.ts`, `shares.ts`,
+`packages/server/src/numbers/` (`store.ts`, `seen.ts`, `leaderboard.ts`,
 `series.ts`, `routes.ts`), `src/wealth/` (`worth.ts`, `routes.ts`),
 `src/github/` (`search.ts`, `runs.ts`, `routes.ts`), `src/outbound.ts`, the
 chat's tools in `src/model`, and in phase 2 `src/ingest`. Hearth's own
 React: `packages/web/src/numbers/` (Today, Trends, the sheet, the queue),
-`src/wealth/`, `src/github/` and `src/groups/` (a group's page, the share
-dialog), drawn with the kit in `packages/web/src/ui/`. Only Hearth's own
-code runs, on the server and in the browser.
+`src/wealth/`, `src/github/` and `src/leaderboard/` (the page, its dialog
+and Me's card), drawn with the kit in `packages/web/src/ui/`. Only
+Hearth's own code runs, on the server and in the browser.
 
 ## Wealth
 
@@ -722,12 +674,12 @@ Family's are two, each at its own space's rate.
   today's rate, with "+$265.00 since", as Money drew it.
 
 **A group's money,** its accounts, Spending and Income, is the group's own
-(decision 9), with "Who sees it" / "谁能看到": "Everyone in {group}" /
-"{group} 的所有人", "Owners only" / "仅所有者" or "Owners and chosen people" /
-"所有者和选定的人" (`seen_by`, `metric_people`); and who logs it: "Everyone
-who sees it" / "所有能看到的人" or "Owners" / "所有者", with "May update
-balances" / "可以更新余额" for a chosen person. Never ranked, in no
-challenge, never shared.
+and the only numbers it keeps (decision 9), with "Who sees it" / "谁能看到":
+"Everyone in {group}" / "{group} 的所有人", "Owners only" / "仅所有者" or
+"Owners and chosen people" / "所有者和选定的人" (`seen_by`, `metric_people`);
+and who logs it: "Everyone who sees it" / "所有能看到的人" or "Owners" /
+"所有者", with "May update balances" / "可以更新余额" for a chosen person.
+Never on a leaderboard.
 
 **The page,** `/wealth` (the person's own) or `/wealth/:spaceId` (a group's
 they see money of), "Wealth" / "财富", switches at its top between "Yours"
@@ -763,6 +715,7 @@ closes it (`{names}` by `joinNames`):
 | The opening and written balances | Kept, as balances |
 | Transfers and corrections (`adjust`) | Folded into the balances of the days they moved; no longer offered; their notes not carried over |
 | Expenses and income, with category and note | Spending and Income in their account's currency (step 7); which account paid is lost |
+| Whoever could change a group's Money changed or deleted any row in it | Each still logs and updates balances; an entry is changed or deleted by its writer or an owner of the group |
 | `lineOn`, the net-worth line, "since" | Kept; each moved day's value exact |
 | "Upcoming" | Upcoming expenses and income kept on their own days, never in a balance; later balances, transfers and corrections not carried over |
 | `rate` | `spaces.cny_per_usd`: the newest in range among the space's Moneys; 7.2, what Money showed, where none was set; none where each was out of range |
@@ -864,7 +817,7 @@ contributions need a token and count UTC days.
 | C. A person's own activity | Nothing | A token each, sealed as the model key; UTC days; shared only by choice | 2 PRs |
 | D. A, then B | A, and stars as numbers | A, then B | 2 PRs |
 
-**Recommended: A** (decision 18), under the name the family knows; B is
+**Decided: A** (decision 18), under the name the family knows; B is
 under "Later". It keeps everything above, asks GitHub nothing new, and runs
 whenever any member looks, not only an editor.
 
@@ -951,7 +904,7 @@ and GitHub Trending's, held until migrations 15 and 17 move it; migration
 
 | Area | What | Fate | Step |
 |---|---|---|---|
-| App center | Server `src/center` and its routes (`app.ts:14-15, 106, 131`), `emailsAround` (`db/people.ts:133-155`); shared `index.ts:775-934`, `appSourceSchema` (111-126) and `source` (162), which `installs.ts:146-156` writes into the session; web `src/center`, `pages/center.tsx` and its test, Publish, `CopyLine`, `apps.tsx:324-327`, the links (`components/shell/sidebar.tsx:92-95`, `tab-bar.tsx:13-15, 21, 36`, `switcher/items.ts:67-72`, `apps.tsx:90-94, 393, 817, 919`, `app.tsx:7, 23`), "Change it in the chat" (`chat.tsx:315-327`, `chat.changeApp`); the untouched-copy rule of a move (`installs.ts:462-469`); their tests (`manage.test.tsx:1243-1284`, `chat.test.tsx:507-568`, `sidebar.test.tsx`, `quick-switcher.test.tsx`, `e2e/switcher.spec.ts:14`, `center.spec`, `center-page.spec`, `center/published.test.ts`); its strings; `docs/center.md` | Delete | 1 |
+| App center | Server `src/center` and its routes (`app.ts:14-15, 106, 131`), `emailsAround` (`db/people.ts:133-155`); shared `index.ts:775-934`, `appSourceSchema` (111-126) and `source` (162), which `installs.ts:146-156` writes into the session; web `src/center`, `pages/center.tsx` and its test, Publish, `CopyLine`, `apps.tsx:324-327`, the links (`components/shell/sidebar.tsx:92-95`, `tab-bar.tsx:13-15, 21, 36`, `switcher/items.ts:67-72`, `apps.tsx:90-94, 393, 817, 919`, `app.tsx:7, 23`), "Change it in the chat" (`chat.tsx:315-327`, `chat.changeApp`); the untouched-copy rule of a move (`installs.ts:462-469`); their tests (`manage.test.tsx:1243-1284`, `chat.test.tsx:507-568`, `sidebar.test.tsx`, `quick-switcher.test.tsx`, `e2e/switcher.spec.ts:14, 159`, `center.spec`, `center-page.spec`, `center/published.test.ts`); its strings; `docs/center.md` | Delete | 1 |
 | Apps in spaces | `src/apps`: `installs.ts` (`VISIBLE`), `registry.ts`, `routes.ts`, `settings.ts`, `store.ts` and their nine tests | Delete | 2 |
 | Made and built-in apps | `src/made`, `assistantMayChange` with it (nothing needs it once the chat has no tools); `catalog/`; shared `index.ts:738-774`, `WIDGET_SIZES` (56-63), `appSummarySchema` (128-164) and the app requests, installs and settings (339-436, 453-537) | Delete | 2 |
 | The chat's app tools | `model/confirmations.ts` and its test; `chat.ts:100-246, 277-400, 479-559`; `model/routes.ts:53-69, 136-147`; `chats.ts:15, 113-124, 179-201` and the notes in `historyFor` (203-233); shared `index.ts:597-645, 674-702` and the `action` variants (712, 731); the web's action and delete cards | Delete | 2 |
@@ -1121,7 +1074,7 @@ whose `family()` writes `can_add_apps` (37-41); on the web, the
 without apps into `real-server.spec`, which keeps 78-132 (line 85 takes the
 stub's words) and 869-894, its Money and Trending tests (601-787) coming
 back in steps 6 and 8; `chat.spec`, `shell.spec` (three tabs, 330-352),
-`switcher.spec:14`, `groups`, `language`, `theme`, `assistant-card`,
+`switcher.spec:14, 159`, `groups`, `language`, `theme`, `assistant-card`,
 `screenshots`, `fixtures.ts` (about 620 lines go, and it answers the
 people route), `model-stand-in.ts`
 ("Noted:" alone) and `playwright.config.ts:51` lose what is about apps.
@@ -1162,125 +1115,152 @@ numbers, teams and the law, and the second Access application. New:
 
 | Line | Becomes | Step |
 |---|---|---|
-| 10-16 | What Hearth is then: spaces, groups and the chat with each person's model, the numbers being built (`docs/quantified.md`), and "There is no platform of apps: it was deleted in December 2026." From step 5, the second version's words as each becomes true: "Hearth keeps a family's numbers over time, or a small team's, on their own server. Each person logs sleep, steps, weight, workouts, mood, focus, study and spending in seconds, sees them by day, week, month and year, and shares the ones they choose with a group they are in, which keeps numbers of its own too. The numbers are Hearth's own tables and pages." | 2, 5-15 |
+| 10-16 | What Hearth is then: spaces, groups and the chat with each person's model, the numbers being built (`docs/quantified.md`), and "There is no platform of apps: it was deleted in December 2026." From step 5, these words as each becomes true: "Hearth keeps a family's numbers over time, or a small team's, on their own server. Each person logs sleep, steps, weight, workouts, mood, focus, study and spending in seconds, sees them by day, week, month and year, and puts the totals they choose on the leaderboard of a group they are in, whose own numbers are its Wealth. The numbers are Hearth's own tables and pages." | 2, 5-15 |
 | 24-26 | A rule the owner's answer (decision 1) leaves nothing to govern, since no app is left; restated, stricter: "**Only Hearth's own code runs**, on the server and in the browser." | 2 |
 | 27-28 | Kept; it gains "A read that crosses spaces goes through `SEEN`." (decision 8) | 14 |
 | 37 | "one icon colour per metric" | 5 |
 | 39 | Deleted: no app is left to add (decision 1) | 2 |
-| 41 | "Home, Search, Me", since the Apps tab goes with the apps (decision 1), then "Today, Trends, Groups, Me" (decision 3) | 2, 15 |
+| 41 | "Home, Search, Me", since the Apps tab goes with the apps (decision 1), then "Today, Trends, Leaderboard, Me" (decision 3) | 2, 15 |
 | 45-61, 68-73, 81, 89-95 | Without `packages/sdk`, `src/apps`, `src/made`, `catalog` and `progress.md`; the notes become `chat.md`, `numbers.md` and `github.md` | 2-8 |
 | 102 | Deleted with `VISIBLE` (decision 1); step 5 adds "Who may see a number is decided in one place, `SEEN` (`src/numbers/seen.ts`). Add no second one." | 2, 5 |
 | 103 | "The held tables are named only in `db/migrations.ts` and `groups/members.ts` (`deleteGroup` and `held`); a test reads the source." until step 8; from step 5, "SQL about numbers lives in `src/numbers/*.ts` alone; a test reads the source." | 2, 5, 8 |
 | 104 | The owner's "能删掉的都删掉" overrides its last part: "…Never change one that has shipped; a table nothing needs is dropped by a new migration, children first, in the release whose code stops using it." | 2 |
 | 105 | Deleted. The owner's answer overrides it: the apps `moveLegacyInstalls` moved installs into are gone | 2 |
 
-## Sharing with a group
+## Leaderboard
 
-**Consent.** Nothing is shared by default. A share is one of a person's own
-metrics with one group they are in, chosen by them on the metric's page or
-on Me; others may ask, never choose. An owner of the group sees no more of
-it than a member, and cannot share, change or stop anyone's. An account's
-balance is never shared ("Later").
+What a group does with its members' own numbers (decisions 7 and 10): its
+leaderboard, "Leaderboard" / "排行榜", where each member puts the totals of
+the metrics they choose, so that Family sees who walked the most steps this
+week. Each total is read live from its person's own space, through
+`SEEN`'s second part, and never copied.
 
-**What a share shows,** the coarsest offered first, each period once it is
-over in the sharer's own zone: "Whether I met my target" / "是否达标" (a
-tick for each day that met it, or, with no target, that has a value; never
-a number), "Weekly" / "每周" (each week's total, or its mean), or "Each
-day's value" / "每天的数值". Two ticks of each share, off at first, each a
-consent of its own since each shows a habit as it happens: "Show today as I
-log it" / "实时显示今天" (which also lists the person under "Logged today",
-and with "Each day's value" shows today's), and "Show my streak" /
-"显示我的连续天数". "From today" / "从今天起" comes before "Everything so
-far" / "至今全部". Never an entry, a note, a time, a source, an ID, or a
-metric not shared. For a kind about the body or money the dialog adds:
-"Numbers about your body or money say a lot about you." /
-"关于身体和钱的数据很能说明你的情况。".
+**What may go on it.** An open metric of the person's own space whose kind
+adds up and compares between people: Steps, Distance, Exercise, Workout,
+Mindful minutes, Focus and Study (`LEADERBOARD_KINDS` in `packages/shared`,
+which migration 20's trigger repeats). Never weight, sleep, mood, heart
+rate, active energy or money, whatever the method; never a group's Wealth;
+never a kind of one's own, whose label nothing converts and nobody else
+shares. One metric of each kind per person on each leaderboard. Archiving
+a metric takes it off every leaderboard, as its archive dialog says.
 
-**Who sees it.** The members of that group, and nobody else: no other group,
-no model, not the server's owner unless they are in it. An owner can add
-anyone already on the server to a group at once (`addMember`), so someone
-who joins later sees none of a person's shares or challenge parts there
-until that person says so. Each sharer is told, on Today and the group's
-page: "Kim joined Family. Kim sees none of your shares until you say so." /
-"Kim 加入了 Family。在你同意之前，Kim 看不到你共享的任何数据。", with "Show
-Kim" / "让 Kim 看到", which shows them to everyone now in the group, and
-"Not now" / "暂不".
+**What it shows.** A card for each kind someone put on it, in that order:
+each person's total over the period in the viewer's units, highest first,
+ties sharing a rank (1, 1, 3). The periods are "This week" / "本周" (at
+first), "Last week" / "上周" and "This month" / "本月", by the viewer's
+today, weeks from Monday; nothing older. Each person is counted on their
+own dates (decision 5), and a day counts once it is over for everyone on
+the card: at breakfast in Shanghai Lin's Monday is over and Sam's, in
+California, is not, so Monday counts for neither yet. Counting each
+person's days as they end would put whoever lives furthest east first for
+16 hours of every day. A day the phone sent counts its value alone. Each
+line says how many days count: "{count} days" / "{count} 天", "1 day" /
+"1 天", "No day over yet" / "还没有一天过完"; with the tick below,
+"{count} days + today" / "{count} 天 + 今天", "1 day + today" /
+"1 天 + 今天", "Today so far" / "今天到目前为止". Someone on it with nothing
+counted is last, unranked: "Nothing counted yet" / "还没有计入的数据". A
+total is the actual number, over one day that day's value, as the dialog
+says. Never shown: an entry, a note, an entry's time, a source, the
+metric's own name, or anything worked out for the group, such as a total
+or an average, which in a group of two would give a number away.
 
-**Taking back** is at once, since nothing was copied: stopping a share,
-deleting the metric, leaving the group or being removed, the group deleted.
-Every answer is `no-store`, and a group's page reads afresh every 15 seconds
-while visible and keeps nothing once left, so an open screen loses it at
-its next read. "Pause all sharing" / "暂停所有共享" hides every share and
-challenge part and keeps the choices: a paused person looks the same as one
-who shares nothing. What people saw cannot be unseen; the dialog says so,
-and that the dates are the sharer's own, which hint where they live.
+**The viewer's own line.** Where they put that kind on, it is ranked with
+the rest. Where they did not, on a card someone else's place made, their
+own total as the leaderboard would count it stands in its place, unranked,
+marked "Only you see this" / "只有你能看到", with "Show mine here" /
+"在这里显示我的"; so does their line while they are hidden. A kind nobody
+put on has no card, so an empty leaderboard stays empty.
 
-**Not snapshots** (decision 8). The deleted app center copied a snapshot
-because code had to stay as its publisher checked it; numbers must vanish
-when sharing stops, and a live read is taken back by deleting one row. Its
-other patterns stay: a key to `space_members`, so leaving takes things back
-with no code; one fragment that says who sees (`SEEN`); a test that reads
-the source.
+**Consent** is per metric and per group, off by default, given in the
+dialog "Show on a leaderboard" / "在排行榜上显示", from "Show mine…" /
+"显示我的…" or "Show mine here" on the Leaderboard, "Show on a
+leaderboard…" / "在排行榜上显示…" on a metric's page, or Me. It offers only
+the metrics that may go on, says which never do, and names who will see
+it as the leaderboard's route answers, not as the session holds them,
+which another owner's changes never refresh
+(`session/session-gate.tsx:24-29`); "Show it" / "显示" sends those names
+and is refused (409) if the group's other members are no longer those. An
+owner has no more say over anyone's place than a member; others may ask,
+never choose. "Count today as I log it" / "今天的记录也立即计入", off at
+first, is a consent of its own: it counts the person's days as they log
+them, today included, without waiting for the others', so it shows a
+habit as it happens; changing it keeps who sees the place. "Stop showing"
+/ "停止显示" takes it off.
 
-**No anonymous figures.** A total counts only what members chose to show
-that group, shown only to those who can see each part. In a group of two a
-total gives the other person's number away, so Hearth never calls a figure
-anonymous, nor works one out from numbers nobody shared.
+**Newcomers.** An owner adds anyone already on the server to a group at
+once (`addMember`, `groups/members.ts:125`), so someone who joins later
+sees none of a person's places there until that person says so. The person
+is told on the Leaderboard and on Me, with "Show {names}" /
+"让 {names} 看到", which shows every place of theirs there to everyone now
+in the group, refused (409) if someone not named has joined since, and
+"Not now" / "暂不", which hides the notice on that device until someone
+else joins; Me's "Leaderboards" card still lists who is held back.
 
-**"Logged today"** / "今天已记录": each member with a share that shows
-today, or a part in a running challenge, ticked once it has a value on
-their own today; nobody else is listed, rather than shown as missing.
-Ticks, never numbers.
+**Taking back** is at once, since nothing is copied (decision 8): "Stop
+showing", archiving or deleting the metric, "Delete all my numbers",
+leaving the group or being removed (a key to `space_members`, with no
+code), the group deleted. Every answer is `no-store`; the page reads
+afresh every 15 seconds while visible and keeps nothing once left. "Hide
+me from every leaderboard" / "在所有排行榜上隐藏我", on Me, hides every
+place and keeps the choices, until "Show me again" / "重新显示我": a hidden
+person looks the same as one who put nothing on. What people saw cannot
+be unseen; the dialog says so.
 
-**Challenges.** Any member starts one: a title in their words, a kind from
-the table's "Challenge" column, 3 to 31 days, and a goal. `each` / "每人":
-each against their own target (the default, fair across bodies) or one
-daily goal for all, points being the per cent of the target reached, at
-most 200 a day, as Apple's competitions give a point per per cent of a
-ring, at most 600 a day
-([Apple](https://support.apple.com/en-us/guide/watch/apd68a69f5c7/watchos)).
-`together` / "一起": a total for the group, each part shown, no ranks, as
-Strava's Group Goal. Each person may miss two days, which count as rest,
-after BE FIT's "lifelines" (families walked 953 more steps a day, [Patel et
-al. 2017](https://pmc.ncbi.nlm.nih.gov/articles/PMC5710273)). Taking part
-names one of the person's own metrics of that kind and shows its day values
-for those dates, today's as it is logged, whatever grain that metric is
-shared at, so "Take part" says so before it counts: "Everyone in {group}
-sees your {metric} for each day of the challenge, today's as you log it. A
-week after it ends, only its title, dates and result are kept." /
-"{group} 的每个人都能看到挑战期间你每天的{metric}，今天的随记随显。挑战结束一周后，只保留标题、日期和结果。".
-The board ranks by points only those who also tick "Show me on the board"
-/ "在排行榜上显示我", off at first: in STEP UP only the leaderboard's
-effect lasted after the game ([Patel et al.
-2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6735420)), but a board is
-pressure too, so it is chosen. Each taker's days are their own, so the board
-settles when the last taker's last day ends, up to 16 hours apart in Family.
-A week later the challenge closes, at the next read of the group's numbers
-(its page, or a strip on Today) and before `SEEN` is asked, since nothing
-runs on a schedule: Hearth keeps its title, its dates and, for `together`,
-whether it was reached, deletes who took part and with what, and never
-keeps a number worked out from anyone's values.
+**Several groups.** Each leaderboard and each choice is its own: Lin may
+show her steps to Family and not to Flat. The page switches between the
+person's groups at its top and opens on the last one shown on that device;
+Me's "Leaderboards" / "排行榜" card lists each group's places. No messages,
+feed, nudges or cheers; no model sees a leaderboard, in any space.
 
-**Cheers** / "加油": on a member's tick or place in a challenge, one of
-"Well done" / "干得好", "Keep going" / "继续加油", "Proud of you" /
-"为你骄傲", "Rest well" / "好好休息", "Thinking of you" / "想着你". One from
-one person to another a day, shown for 24 hours, as Oura's reactions are.
-No messages, feed or nudges. No model sees a share, a challenge or a
-group's page, in any space.
+**Strings,** besides those above. The kinds' names and units are Trends'
+own; a group's name and a person's are never translated; `{names}` is
+joined by `joinNames` (`i18n/index.ts:70`):
+
+| English | Chinese |
+|---|---|
+| {group}'s leaderboard | {group} 的排行榜 |
+| Nothing to show on {group}'s leaderboard yet. | {group} 的排行榜上还没有可显示的内容。 |
+| You are not in a group yet. When the owner of one adds you, its leaderboard appears here. | 你还没有加入任何群组。群组的所有者添加你之后，它的排行榜会显示在这里。 |
+| You are hidden from every leaderboard. Your choices are kept. | 你已在所有排行榜上隐藏。你的选择会保留。 |
+| {names} joined {group}. What you show here stays hidden from them until you say so. | {names} 加入了 {group}。在你同意之前，你在这里显示的数据不会向对方显示。 |
+| Weight, sleep, mood, heart rate, active energy, money and metrics of your own never go on a leaderboard. | 体重、睡眠、心情、心率、活动能量、财务数据和自定义指标永远不会上排行榜。 |
+| None of your metrics can go on a leaderboard yet. | 你还没有可以放到排行榜上的指标。 |
+| {group} shows your {kind} to {names} as actual numbers: your totals for this week, last week and this month, how many of your days each counts, and your rank. | 你的{kind}会以具体数值显示给 {group} 的 {names}：本周、上周和本月的合计、各计入了你的几天，以及你的名次。 |
+| A total over one day is that day's, so someone who looks every day can tell each day's. Nothing older is shown, and never a note, the time of an entry or where a number came from. | 只计入一天时，合计就是那天的数值，所以每天都来看的人能知道你每天的数值。更早的不显示；备注、记录时间和数据来源绝不显示。 |
+| Nobody else is in {group} yet. | {group} 里还没有其他人。 |
+| {names} joined later: shown to them once you say so. | {names} 是之后加入的：要等你同意才会向对方显示。 |
+| Someone who joins later sees it once you say so. | 之后加入的人，要等你同意才能看到。 |
+| A day of yours counts once it is over for everyone you are compared with. Your days are your own dates, which hints where you live. | 你的一天要等与你比较的每个人都过完才计入。日期按你所在地计算，这会透露你大概在哪里。 |
+| With this, your days count as you log them, today included, and others see today's total grow, so roughly when you log. | 勾选后，你的每一天都随记随计入，包括今天；别人会看到你今天的合计在增长，也就大致知道你何时记录。 |
+| This is health data. | 这属于健康数据。 |
+| What people saw cannot be unseen. | 别人已经看到的，无法收回。 |
+| Archiving it takes it off every leaderboard. | 归档后，它会从所有排行榜上移除。 |
+| Not shown to {names} yet | 暂未向 {names} 显示 |
+| Nothing of yours is on a leaderboard. | 你还没有把任何数据放到排行榜上。 |
+| This kind of number cannot go on a leaderboard. | 这类数据不能放到排行榜上。 |
+| Another of your {kind} metrics is on this leaderboard. Take it off first. | 你的另一项{kind}指标已经在这个排行榜上了，请先把它移除。 |
+| Someone else has joined {group} since. Check who will see it, then try again. | 之后又有人加入了 {group}。请确认谁会看到，再试一次。 |
+
+"This is health data." shows for Steps, Distance, Exercise, Workout and
+Mindful minutes; "Nobody else is in {group} yet." stands for the sentence
+with `{names}` in a group of one; "{names} joined later…" shows on a place
+already there; "Create a group" / "创建群组" (`groups.create`) follows the
+line for someone in no group where the session's `canCreateGroups`
+allows. Then come Me's card and the 400 and two 409s of "Routes".
 
 ## Data model
 
-Twelve migrations, 11 to 22, each with the build step that needs it; 1 to
+Eleven migrations, 11 to 21, each with the build step that needs it; 1 to
 10 have shipped and never change. Each new table is `STRICT`, and every
 row names its space and its writer. All of it was tried on 2026-12-01
 through the server's own `migrate` and the bundled SQLite (3.53.4), on
 scratch databases over migrations 1 to 10 with sample rows, never on the
 development database: what 11 holds and deletes, what 15 and 17 move, that
-18 leaves a new database's schema, that the checks refuse 30 February,
-that the triggers refuse a share of a group's metric and a part in a
-challenge outside a group, that leaving a group takes its shares, parts,
-cheers and listings, and that deleting a group with its metrics still
-there is refused, as `deleteGroup` needs.
+21 leaves a new database's schema, that the checks refuse 30 February,
+what the triggers allow and refuse, that leaving a group takes its places
+and listings and archiving a metric its places, that a leaderboard counts
+a day once it is over for everyone on it, and that deleting a group with
+its metrics still there is refused, as `deleteGroup` needs.
 
 ```sql
 -- Migration 11: the platform of apps deleted (docs/quantified.md). Money's and GitHub
@@ -1346,7 +1326,7 @@ ALTER TABLE users ADD COLUMN currency TEXT CHECK (currency IS NULL OR length(cur
 ```
 
 ```sql
--- Migration 13: numbers, in a person's own space or a group's (docs/quantified.md).
+-- Migration 13: numbers, in a person's own space or, Wealth's alone, a group's (docs/quantified.md).
 -- No cascade from spaces: deleteGroup deletes a group's metrics on purpose.
 CREATE TABLE metrics (
   space_id    TEXT NOT NULL REFERENCES spaces (id),
@@ -1391,6 +1371,20 @@ CREATE TABLE entries (
 
 CREATE INDEX entries_by_day ON entries (space_id, metric_id, day);
 CREATE UNIQUE INDEX entries_once ON entries (space_id, metric_id, source, source_key);
+
+-- A group keeps Wealth's numbers alone: its accounts' balances, Spending and Income (decision 9).
+CREATE TRIGGER metrics_in_a_group BEFORE INSERT ON metrics
+  WHEN NEW.kind NOT IN ('balance', 'spending', 'income')
+   AND EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND kind = 'group')
+BEGIN
+  SELECT RAISE(ABORT, 'A group keeps Wealth''s metrics alone: balances, Spending and Income.');
+END;
+-- A place on a leaderboard names its metric's kind and counts its days by their sum (migration 20).
+CREATE TRIGGER metrics_keep_kind BEFORE UPDATE OF space_id, kind, daily ON metrics
+  WHEN NEW.space_id IS NOT OLD.space_id OR NEW.kind IS NOT OLD.kind OR NEW.daily IS NOT OLD.daily
+BEGIN
+  SELECT RAISE(ABORT, 'A metric keeps its space, its kind and how its day adds up.');
+END;
 ```
 
 ```sql
@@ -1545,101 +1539,56 @@ CREATE TABLE rest_days (
 ```
 
 ```sql
--- Migration 20: one of a person's metrics shown to a group, read live (docs/quantified.md).
-ALTER TABLE users ADD COLUMN sharing_paused INTEGER NOT NULL DEFAULT 0 CHECK (sharing_paused IN (0, 1));
+-- Migration 20: a person's metric on a group's leaderboard, read live (docs/quantified.md).
+-- "Hide me from every leaderboard" keeps the choices.
+ALTER TABLE users ADD COLUMN leaderboards_hidden INTEGER NOT NULL DEFAULT 0 CHECK (leaderboards_hidden IN (0, 1));
 
-CREATE TABLE shares (
+CREATE TABLE leaderboard_metrics (
   space_id        TEXT NOT NULL,                   -- the group
-  created_by      TEXT NOT NULL,                   -- the sharer
-  source_space_id TEXT NOT NULL,                   -- the sharer's personal space
+  created_by      TEXT NOT NULL,                   -- whose metric it is
+  kind            TEXT NOT NULL CHECK (length(kind) BETWEEN 1 AND 24),  -- the metric's; one of each
+  source_space_id TEXT NOT NULL,                   -- their personal space
   metric_id       TEXT NOT NULL,
-  detail          TEXT NOT NULL CHECK (detail IN ('goal', 'week', 'day')),
-  live            INTEGER NOT NULL DEFAULT 0 CHECK (live IN (0, 1)),     -- today as it is logged
-  streak          INTEGER NOT NULL DEFAULT 0 CHECK (streak IN (0, 1)),
-  since           TEXT CHECK (since IS NULL OR date(since) IS since),     -- first day shown; NULL: all
+  today           INTEGER NOT NULL DEFAULT 0 CHECK (today IN (0, 1)),  -- "Count today as I log it"
   confirmed_at    TEXT NOT NULL,                   -- members who joined by then see it
   created_at      TEXT NOT NULL,
-  PRIMARY KEY (space_id, created_by, metric_id),
+  PRIMARY KEY (space_id, created_by, kind),
   FOREIGN KEY (space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE,
   FOREIGN KEY (source_space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE,
   FOREIGN KEY (source_space_id, metric_id) REFERENCES metrics (space_id, id) ON DELETE CASCADE
 ) STRICT;
 
-CREATE INDEX shares_of_metric ON shares (source_space_id, metric_id);
+CREATE INDEX leaderboard_metrics_of_metric ON leaderboard_metrics (source_space_id, metric_id);
 
--- A key can say "a member of both spaces", not "from their own personal space into a group".
-CREATE TRIGGER shares_own_metric BEFORE INSERT ON shares
-  WHEN NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.source_space_id AND kind = 'personal' AND created_by = NEW.created_by)
+-- Keys say "a member of both spaces"; this says the rest: an open metric of the person's own
+-- personal space, of a kind whose days add up and compare between people (LEADERBOARD_KINDS).
+CREATE TRIGGER leaderboard_metrics_allowed BEFORE INSERT ON leaderboard_metrics
+  WHEN NEW.kind NOT IN ('steps', 'distance', 'exercise', 'workout', 'mindful_minutes', 'focus', 'study')
+    OR NOT EXISTS (SELECT 1 FROM metrics WHERE space_id = NEW.source_space_id AND id = NEW.metric_id
+                     AND kind = NEW.kind AND daily = 'sum' AND archived_at IS NULL)
+    OR NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.source_space_id AND kind = 'personal' AND created_by = NEW.created_by)
     OR NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND kind = 'group')
 BEGIN
-  SELECT RAISE(ABORT, 'A share comes from its sharer''s own personal space and goes to a group.');
+  SELECT RAISE(ABORT, 'A leaderboard shows an open metric of its person''s own space, of a kind that adds up, in a group.');
 END;
-CREATE TRIGGER shares_keep_source BEFORE UPDATE OF space_id, created_by, source_space_id, metric_id ON shares
+-- Only the tick and confirmed_at change; anything else is taken off and put on again.
+CREATE TRIGGER leaderboard_metrics_keep_source
+  BEFORE UPDATE OF space_id, created_by, kind, source_space_id, metric_id ON leaderboard_metrics
+  WHEN NEW.space_id IS NOT OLD.space_id OR NEW.created_by IS NOT OLD.created_by OR NEW.kind IS NOT OLD.kind
+    OR NEW.source_space_id IS NOT OLD.source_space_id OR NEW.metric_id IS NOT OLD.metric_id
 BEGIN
-  SELECT RAISE(ABORT, 'A share is stopped and made again, never moved.');
+  SELECT RAISE(ABORT, 'A metric is taken off a leaderboard and put on again, never moved.');
+END;
+-- Archiving a metric takes it off every leaderboard, as the archive dialog says.
+CREATE TRIGGER leaderboard_metrics_off_when_archived AFTER UPDATE OF archived_at ON metrics
+  WHEN NEW.archived_at IS NOT NULL
+BEGIN
+  DELETE FROM leaderboard_metrics WHERE source_space_id = NEW.space_id AND metric_id = NEW.id;
 END;
 ```
 
 ```sql
--- Migration 21: challenges in a group, who takes part, and cheers (docs/quantified.md).
-CREATE TABLE challenges (
-  space_id   TEXT NOT NULL REFERENCES spaces (id) ON DELETE CASCADE,    -- the group
-  id         TEXT NOT NULL,
-  created_by TEXT NOT NULL REFERENCES users (id),  -- who started it; it stays if they leave
-  title      TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 80),      -- their words
-  kind       TEXT NOT NULL CHECK (length(kind) BETWEEN 1 AND 24),
-  mode       TEXT NOT NULL CHECK (mode IN ('each', 'together')),
-  goal       REAL CHECK (goal IS NULL OR goal > 0),   -- each: NULL for everyone's own target
-  starts_on  TEXT NOT NULL CHECK (date(starts_on) IS starts_on),
-  ends_on    TEXT NOT NULL CHECK (date(ends_on) IS ends_on AND ends_on >= starts_on),
-  rest_days  INTEGER NOT NULL DEFAULT 2 CHECK (rest_days BETWEEN 0 AND 7),
-  reached    INTEGER CHECK (reached IS NULL OR reached IN (0, 1)),     -- together: kept when it closes
-  closed_at  TEXT,                                 -- then only its title, dates and 'reached' are left
-  created_at TEXT NOT NULL,
-  PRIMARY KEY (space_id, id),
-  CHECK (mode = 'each' OR goal IS NOT NULL)
-) STRICT;
-
-CREATE TABLE challenge_takers (
-  space_id        TEXT NOT NULL,                   -- the challenge's group
-  challenge_id    TEXT NOT NULL,
-  created_by      TEXT NOT NULL,                   -- who takes part
-  source_space_id TEXT NOT NULL,                   -- their personal space
-  metric_id       TEXT NOT NULL,                   -- the metric of theirs that counts
-  on_board        INTEGER NOT NULL DEFAULT 0 CHECK (on_board IN (0, 1)),
-  confirmed_at    TEXT NOT NULL,                   -- as a share's
-  created_at      TEXT NOT NULL,
-  PRIMARY KEY (space_id, challenge_id, created_by),
-  FOREIGN KEY (space_id, challenge_id) REFERENCES challenges (space_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE,
-  FOREIGN KEY (source_space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE,
-  FOREIGN KEY (source_space_id, metric_id) REFERENCES metrics (space_id, id) ON DELETE CASCADE
-) STRICT;
-
-CREATE INDEX challenge_takers_of_metric ON challenge_takers (source_space_id, metric_id);
-
-CREATE TRIGGER challenge_takers_own_metric BEFORE INSERT ON challenge_takers
-  WHEN NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.source_space_id AND kind = 'personal' AND created_by = NEW.created_by)
-    OR NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND kind = 'group')
-BEGIN
-  SELECT RAISE(ABORT, 'A challenge counts a metric of the taker''s own personal space, in a group.');
-END;
-
-CREATE TABLE cheers (
-  space_id   TEXT NOT NULL,
-  id         TEXT NOT NULL,
-  created_by TEXT NOT NULL,                        -- who cheers
-  to_user    TEXT NOT NULL,                        -- whom
-  cheer      TEXT NOT NULL CHECK (cheer IN ('well_done', 'keep_going', 'proud', 'rest_well', 'thinking_of_you')),
-  created_at TEXT NOT NULL,                        -- shown for 24 hours
-  PRIMARY KEY (space_id, id),
-  FOREIGN KEY (space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE,
-  FOREIGN KEY (space_id, to_user) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE
-) STRICT;
-```
-
-```sql
--- Migration 22, phase 2: the token a person's phone sends with Apple Health values (docs/quantified.md).
+-- Migration 21, phase 2: the token a person's phone sends with Apple Health values (docs/quantified.md).
 -- Only in their personal space; "New token" replaces it and "Disconnect" deletes it.
 CREATE TABLE ingest_tokens (
   space_id     TEXT NOT NULL,                      -- their personal space, named by the token
@@ -1657,44 +1606,38 @@ CREATE TABLE ingest_tokens (
 
 **`SEEN`**, in `src/numbers/seen.ts`: what one person (`@viewer`) may see of
 which metric, and how much. Every read of numbers for a person goes
-through it, and takes the widest grain each day is covered by. Its first
-part comes in step 5, `seen_by` in step 6, the second in step 14, the third
-in step 17.
+through it. Its first part comes in step 5, `seen_by` in step 6, the
+second in step 14.
 
 ```sql
 -- 1. Every metric of a space they are in, as its audience allows: all of it, entries included.
-SELECT x.space_id, x.id AS metric_id, 'all' AS detail, NULL AS since, NULL AS until,
-       1 AS live, 1 AS streak, NULL AS via
+SELECT x.space_id, x.id AS metric_id, 'all' AS detail, NULL AS via
   FROM metrics x
   JOIN space_members m ON m.space_id = x.space_id AND m.user_id = @viewer
  WHERE x.seen_by = 'members' OR m.role = 'owner'
     OR (x.seen_by = 'listed' AND EXISTS (SELECT 1 FROM metric_people p
           WHERE p.space_id = x.space_id AND p.metric_id = x.id AND p.user_id = @viewer))
 UNION ALL
--- 2. A share into a group they are in, if they joined by the time its sharer last confirmed
---    it, from the sharer's own personal space, while the sharer has not paused.
-SELECT sh.source_space_id, sh.metric_id, sh.detail, sh.since, NULL, sh.live, sh.streak, sh.space_id
-  FROM shares sh
-  JOIN space_members m ON m.space_id = sh.space_id AND m.user_id = @viewer AND m.created_at <= sh.confirmed_at
-  JOIN spaces p ON p.id = sh.source_space_id AND p.kind = 'personal' AND p.created_by = sh.created_by
-  JOIN users u ON u.id = sh.created_by AND u.sharing_paused = 0
- WHERE sh.created_by <> @viewer
-UNION ALL
--- 3. A part in a challenge of a group they are in, not yet closed: its days, for its dates.
-SELECT t.source_space_id, t.metric_id, 'day', c.starts_on, c.ends_on, 1, 0, t.space_id
-  FROM challenge_takers t
-  JOIN challenges c ON c.space_id = t.space_id AND c.id = t.challenge_id AND c.closed_at IS NULL
-  JOIN space_members m ON m.space_id = t.space_id AND m.user_id = @viewer AND m.created_at <= t.confirmed_at
-  JOIN spaces p ON p.id = t.source_space_id AND p.kind = 'personal' AND p.created_by = t.created_by
-  JOIN users u ON u.id = t.created_by AND u.sharing_paused = 0
- WHERE t.created_by <> @viewer
+-- 2. Another member's metric on the leaderboard of a group they are in, if they joined by the time
+--    its person last confirmed it, from that person's own personal space, while that person is not
+--    hidden: its totals on that leaderboard, and nothing else.
+SELECT l.source_space_id, l.metric_id, 'leaderboard', l.space_id
+  FROM leaderboard_metrics l
+  JOIN space_members m ON m.space_id = l.space_id AND m.user_id = @viewer AND m.created_at <= l.confirmed_at
+  JOIN spaces p ON p.id = l.source_space_id AND p.kind = 'personal' AND p.created_by = l.created_by
+  JOIN users u ON u.id = l.created_by AND u.leaderboards_hidden = 0
+ WHERE l.created_by <> @viewer
 ```
 
-Only the first part gives entries; the others give day values, through
-`series.ts`, at their grain, never an entry, a note, a time or a source.
-"Show Kim" sets `confirmed_at` to now on all of a person's shares and parts
-in that group. Tried with Family's two moved Moneys: Kim sees the one every
-member could open, Lin both, Sam both.
+Only the first part gives entries and day values: every `${SEEN}` but
+`leaderboard.ts`'s is read with `detail = 'all'`, from step 5, so that the
+second part, added in step 14, reaches no earlier reader; the test that
+reads the source holds it. The second gives a place's totals on its
+leaderboard, never an entry, a list of days or the metric's own name.
+"Show Kim" sets `confirmed_at` to now on all of a person's places in that
+group; changing the tick keeps it. Tried with Family's two moved Moneys:
+Kim sees the one every member could open, Lin and Sam both; and Sam,
+reading Lin's entries through `SEEN` with `detail = 'all'`, gets none.
 
 **A day's values**, in `series.ts`: the source rule and the last value by a
 window, since a bare column beside `min()` and `max()` takes an arbitrary
@@ -1719,37 +1662,107 @@ SELECT metric_id, day, count(*) AS n, sum(value) AS total, avg(value) AS mean,
 Tried with a day of 70.0, 71.5 and 69.0 kg written in that order: `last`
 is 69.0. Five years of one metric is about 1,830 groups from one index.
 
-- **Every row names its space and its writer.** A share and a challenge
-  part name the group and the sharer's personal space; a rest day and a
-  token, the personal space; a listed person, the owner who chose them.
-  The columns on `users` are preferences, beside `locale` and `theme`;
+**A leaderboard's totals,** in `leaderboard.ts`, one statement a period:
+`@from` and `@to` are the period's days by the viewer's today; `@todays`
+holds each member's today, worked out by `Intl` in their own zone, since
+SQLite knows no zones; `@kinds` is `LEADERBOARD_KINDS`. Totals are rounded
+to a thousandth, so that 0.1 + 0.2 km and 0.3 km tie.
+
+```sql
+-- shown: 'all', the viewer's own place or one SEEN lets them see; 'hidden', the viewer's own while
+-- hidden; 'yours', the viewer's first open metric of a kind they did not put on, beside another's place.
+WITH seen AS (${SEEN}),
+places AS (
+  SELECT l.created_by, l.kind, l.source_space_id, l.metric_id, l.today,
+         CASE WHEN l.created_by = @viewer AND u.leaderboards_hidden = 1 THEN 'hidden' ELSE 'all' END AS shown
+    FROM leaderboard_metrics l JOIN users u ON u.id = l.created_by
+   WHERE l.space_id = @spaceId AND l.kind IN (SELECT value FROM json_each(@kinds))
+     AND (l.created_by = @viewer OR EXISTS (SELECT 1 FROM seen s WHERE s.detail = 'leaderboard'
+          AND s.via = l.space_id AND s.space_id = l.source_space_id AND s.metric_id = l.metric_id))
+  UNION ALL
+  SELECT x.created_by, x.kind, x.space_id, x.id, 0, 'yours'
+    FROM seen s JOIN metrics x ON x.space_id = s.space_id AND x.id = s.metric_id
+    JOIN spaces p ON p.id = x.space_id AND p.kind = 'personal' AND p.created_by = @viewer
+   WHERE s.detail = 'all' AND x.kind IN (SELECT value FROM json_each(@kinds))
+     AND x.id = (SELECT y.id FROM metrics y WHERE y.space_id = x.space_id AND y.kind = x.kind
+                    AND y.daily = 'sum' AND y.archived_at IS NULL ORDER BY y.position, y.id LIMIT 1)
+     AND NOT EXISTS (SELECT 1 FROM leaderboard_metrics l
+                      WHERE l.space_id = @spaceId AND l.created_by = @viewer AND l.kind = x.kind)
+),
+-- A card is a kind someone put on; its cut is the first day not yet over for everyone on it.
+cards AS (
+  SELECT c.*, min(c.person_today) OVER (PARTITION BY c.kind) AS cut
+    FROM (SELECT p.*, t.value AS person_today FROM places p JOIN json_each(@todays) t ON t.key = p.created_by
+           WHERE p.shown <> 'yours' OR EXISTS (SELECT 1 FROM places o WHERE o.kind = p.kind AND o.shown <> 'yours')) c
+),
+kept AS (
+  SELECT c.source_space_id, c.metric_id, e.value, e.source,
+         max(e.source = 'apple_health') OVER (PARTITION BY c.source_space_id, c.metric_id, e.day) AS from_phone
+    FROM cards c
+    JOIN entries e ON e.space_id = c.source_space_id AND e.metric_id = c.metric_id AND e.day BETWEEN @from AND @to
+     AND (e.day < c.cut OR (c.today = 1 AND e.day <= c.person_today))
+),
+totals AS (
+  SELECT source_space_id, metric_id, round(sum(value), 3) AS total FROM kept
+   WHERE from_phone = 0 OR source = 'apple_health' GROUP BY source_space_id, metric_id
+)
+SELECT c.kind, c.created_by AS user_id, u.name, c.shown, c.today,
+       CASE WHEN c.created_by = @viewer THEN c.metric_id END AS metric_id, coalesce(t.total, 0) AS total,
+       CAST(max(0, julianday(min(@to, date(CASE c.today WHEN 1 THEN c.person_today ELSE c.cut END, '-1 day')))
+                   - julianday(@from) + 1) AS INTEGER) AS days,
+       c.today = 1 AND c.person_today BETWEEN @from AND @to AS with_today,
+       CASE WHEN c.shown = 'all' AND t.total > 0
+            THEN rank() OVER (PARTITION BY c.kind, c.shown = 'all' AND t.total > 0 ORDER BY t.total DESC) END AS rank
+  FROM cards c JOIN users u ON u.id = c.created_by
+  LEFT JOIN totals t ON t.source_space_id = c.source_space_id AND t.metric_id = c.metric_id
+ ORDER BY (SELECT k.key FROM json_each(@kinds) k WHERE k.value = c.kind), total DESC, u.name, c.created_by
+```
+
+Tried with Lin in Asia/Shanghai, Sam in America/Los_Angeles and Kim in UTC:
+at 03:00 UTC on 1 December, Sam's November counts 29 days for each, Lin's
+58,100 steps first and his 49,000 second, until his ticked Monday makes
+his 55,000; at 20:00 UTC on 6 December the week of 30 November counts six
+days for all three, Lin's 55,500 first and Sam's and Kim's 37,500 sharing
+second, until Sam's ticked Sunday makes his 44,100. With Sam at 10,000
+steps a day and Lin at 9,000, Sam is first at every hour of that week.
+Its plan reads entries by `entries_by_day`.
+
+- **Every row names its space and its writer.** A place on a leaderboard
+  names the group and its person's personal space; a rest day and a token,
+  the personal space; a listed person, the owner who chose them. The
+  columns on `users` are preferences, beside `locale` and `theme`;
   `cny_per_usd` is a space's own setting.
-- **Keys to `space_members`** take back what a person shared with a group
-  when they leave it or are removed: shares, challenge parts, cheers to and
-  from them, their place on a list of who sees a group's money, their own
-  GitHub range. Deleting a metric takes its entries, shares, parts,
-  budgets, listings and the rest days set for it alone. A group's own
-  entries have no such key (decision 9).
+- **Keys to `space_members`** take back what a person put on a group's
+  leaderboard when they leave it or are removed, and their place on a list
+  of who sees a group's money and their own GitHub range. Deleting a metric
+  takes its entries, places, budgets, listings and the rest days set for it
+  alone; archiving it, by a trigger, its places. A group's own entries have
+  no such key (decision 9).
 - **No cascade from `spaces`** for metrics: a group holding numbers is
   never deleted by accident. `deleteGroup` deletes the group's metrics
   before the space, in its transaction, through `src/numbers/store.ts`;
   their entries, budgets and listings go with them, the rest by the space's
-  own cascades: `moves` and GitHub's tables, which hold nothing personal.
+  own cascades: its members, and with them their places on its
+  leaderboard; `moves` and GitHub's tables, which hold nothing personal.
 - **Closed lists in `CHECK`, open ones in code.** How a day adds up, which
-  way is better, a share's grain, who sees: a `CHECK`, in the shipped
-  tables' style. Kinds, sources, currencies and colours will grow, and
-  SQLite changes a `CHECK` only by rebuilding the table.
+  way is better, who sees: a `CHECK`, in the shipped tables' style. Kinds,
+  sources, currencies and colours will grow, and SQLite changes a `CHECK`
+  only by rebuilding the table; which kinds a group keeps and which go on a
+  leaderboard are triggers, which a later migration replaces without one,
+  deleting the places a narrower `LEADERBOARD_KINDS` no longer allows.
 - **Where the SQL lives.** `src/numbers/store.ts` (metrics, entries, rest
   days, budgets, listings, and `moves` for the owners' notice), `seen.ts`,
-  `shares.ts` (shares, challenges, takers, cheers), `src/github/store.ts`
-  and, in phase 2, `src/ingest/tokens.ts`; `db/migrations.ts` beside them,
-  as before. A test reads them, as `apps/store-boundary.test.ts` read
-  `store.ts`: no other file has a statement about these tables, and
+  `leaderboard.ts` (places and their totals), `src/github/store.ts` and, in
+  phase 2, `src/ingest/tokens.ts`; `db/migrations.ts` beside them, as
+  before. A test reads them, as `apps/store-boundary.test.ts` read
+  `store.ts` (`:59-60`): no other file has a statement about these tables;
   every statement holds `space_id = @spaceId`, `source_space_id = @spaceId`
-  or `${SEEN}`. It looks for `FROM`, `JOIN`, `INTO` or `UPDATE` before a
-  table's name: `entries` and `shares` are ordinary words in the code
-  (`model/chats.ts` says `entries` throughout). `src/wealth` reads through
-  `SEEN` and `series.ts` and writes through `store.ts`.
+  or `${SEEN}`, or, an `INSERT`, names `space_id` in its columns with
+  `@spaceId` bound to it; and every `${SEEN}` outside `leaderboard.ts` is
+  read with `detail = 'all'`. It looks for `FROM`, `JOIN`, `INTO` or
+  `UPDATE` before a table's name: `entries` is an ordinary word in the code
+  (`model/chats.ts` says `entries` throughout). `src/wealth` and the chat's
+  tools read through `SEEN` and `series.ts` and write through `store.ts`.
 - **Who writes.** In a personal space, its person. In a group, owners define
   its metrics; members log where `loggers` is `members`, owners always, and
   a listed person with `may_log`; an entry is changed or deleted by its
@@ -1763,11 +1776,11 @@ The types and schemas go in `packages/shared` first. Every answer is
 | Route | Who | Does |
 |---|---|---|
 | `GET /api/spaces/:spaceId/people` | an owner of the group | `{ members, invitations, held, metrics }`: members with their addresses, pending invitations, how much of Money's and GitHub Trending's not yet moved the group holds (steps 2 to 8), and how many metrics it holds (from step 6), for the dialog that deletes it. 403 for a member, 404 for anyone else (step 2). |
-| `PATCH /api/me` | anyone | Also takes `timeZone`, `units`, `jin`, `currency` and `sharingPaused`; all are in the session's user. |
-| `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; each group's strip ("Logged today", the latest of its own metrics, the running challenge, cheers to them, newcomers held back from their shares); "This week". |
+| `PATCH /api/me` | anyone | Also takes `timeZone`, `units`, `jin`, `currency` and `leaderboardsHidden`; all are in the session's user. |
+| `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; "This week". |
 | `GET /api/spaces/:spaceId/metrics` | a member | The space's metrics, through `SEEN`. |
-| `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`. Returns `{ id }`. |
-| `PATCH /api/spaces/:spaceId/metrics/:metricId` | as above | Its name, target, colour, model level, place, who sees and logs it; archived or not. |
+| `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them. Returns `{ id }`. |
+| `PATCH /api/spaces/:spaceId/metrics/:metricId` | as above | Its name, target, colour, model level, position, who sees and logs it; archived or not (archiving takes it off every leaderboard). |
 | `DELETE /api/spaces/:spaceId/metrics/:metricId` | as above | With its whole history; `{ confirm }` is its name. |
 | `POST /api/spaces/:spaceId/metrics/:metricId/entries` | who may log it | `{ key, day, at?, value, currency?, tag?, note? }`. 201 with the entry; the same `key` again answers 200 with the entry kept; a `key` another person used, 409. |
 | `GET /api/spaces/:spaceId/metrics/:metricId/entries` | who sees it | `from`, `to`: at most 1000 entries, newest first. |
@@ -1783,56 +1796,50 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `PUT`, `DELETE /api/spaces/:spaceId/github/hidden/:githubId` | as above | Hides a repository (`{ fullName }`), or shows it again. |
 | `PATCH /api/spaces/:spaceId/github/me` | a member | `{ range, hideDescriptions }`. |
 | `GET`, `POST`, `DELETE /api/me/rest-days` | anyone | Their rest days: `{ from, to, metricId? }`. |
-| `GET /api/me/shares` | anyone | Their shares by group, and who in each is held back. |
-| `PUT /api/spaces/:groupId/shares/:metricId` | a member, for a metric of their own | `{ detail, from: "today" \| "all", live, streak }`: makes or changes the share. A balance is refused. |
-| `DELETE /api/spaces/:groupId/shares/:metricId` | its sharer | Stops it. |
-| `POST /api/spaces/:groupId/shares/confirm` | a member | Shows their shares and challenge parts there to everyone now in it. |
-| `GET /api/spaces/:groupId/numbers` | a member | The group's page, through `SEEN`: its own metrics, members' shares at their grains, "Logged today", challenges with the board, cheers; `days`, 1 to 366, 30 at first. With `share` (a member and a metric), that one share by `day`, `week` or `month` over `from` and `to`, at its grain. |
-| `POST /api/spaces/:groupId/challenges` | a member | `{ title, kind, mode, goal?, startsOn, endsOn }`. Returns `{ id }`. |
-| `PUT`, `DELETE /api/spaces/:groupId/challenges/:id/me` | a member | Takes part `{ metricId, onBoard }`, or stops. |
-| `DELETE /api/spaces/:groupId/challenges/:id` | its starter, or an owner | Deletes it. |
-| `POST /api/spaces/:groupId/cheers` | a member | `{ to, cheer }`. |
-| `DELETE /api/spaces/:spaceId/members/:memberId` | as now | Also takes `{ deleteMyEntries }` when a person leaves: their entries in the group's own numbers go too. |
+| `GET /api/me/leaderboards` | anyone | Their places by group, with "Count today as I log it", and who in each is held back. |
+| `GET /api/spaces/:groupId/leaderboard` | a member | `period`: `this_week` (at first), `last_week` or `this_month`, by the viewer's today. Through `SEEN`, a card for each kind someone put on it: each line a person's name, total in stored units, the days over, whether today counts, and the rank, and the viewer's own lines; who is held back from the viewer's places; and the group's members now, for the dialog. Never anyone else's metric, entry or list of days; 404 for a personal space. |
+| `PUT /api/spaces/:groupId/leaderboard/:metricId` | a member, for an open metric of their own space | `{ today, members }`: puts it on, `members` being the other members the dialog named, 409 when the group's are not those; or, on one already there, changes "Count today as I log it" alone (`ON CONFLICT … DO UPDATE SET today`), so `confirmed_at` stays. 400 for a kind that may not go on one or an archived metric; 409 while another of theirs of that kind is on it. |
+| `DELETE /api/spaces/:groupId/leaderboard/:metricId` | its person | Takes it off. |
+| `POST /api/spaces/:groupId/leaderboard/confirm` | a member | `{ members }`, "Show {names}": their places there to everyone now in it; 409 when someone not named is held back. |
+| `DELETE /api/spaces/:spaceId/members/:memberId` | as now | Also takes `{ deleteMyEntries }` when a person leaves: their entries in the group's Wealth go too. |
 | `GET /api/me/numbers.csv` | anyone | "Download my numbers": every entry of their personal space, one line each, streamed. |
-| `DELETE /api/me/numbers` | anyone | `{ confirm: true }`: every metric of their personal space, with its history, shares and parts, and their rest days. Not what they logged in a group's own numbers, which stays with the group (decision 9). |
+| `DELETE /api/me/numbers` | anyone | `{ confirm: true }`: every metric of their personal space, with its history and places, and their rest days. Not what they logged in a group's Wealth, which stays with the group (decision 9). |
 
 Anything outside the person's reach (a space they are not in, a metric
-`SEEN` does not give them, someone else's entry or share) is 404, as one
-that does not exist; a member doing an owner's act, 403. 400: a day more
-than one day after the writer's today, a value outside its kind's range
-(steps up to 200,000 a day, weight 2 to 400 kg, sleep up to 24 hours, money
-under 10^12), a zone the server's `Intl` does not know, a body kind as a
-group's own, a kind a challenge may not count, a language GitHub Trending
-does not offer. 409: an eleventh challenge not yet over, a second cheer in
-a day, Refresh now within 10 minutes. Refusals are codes with a place,
-worded by the pages in both languages, since a `Refusal`'s message is
-English. Values travel in stored units, converted by the web app for the
-viewer. Phase 2 adds the `/api/me/apple-health` routes and
+`SEEN` does not give them whole, someone else's entry or place) is 404, as
+one that does not exist; a member doing an owner's act, 403. 400: a day
+more than one day after the writer's today, a value outside its kind's
+range (steps up to 200,000 a day, weight 2 to 400 kg, sleep up to 24 hours,
+money under 10^12), a zone the server's `Intl` does not know, a kind other
+than Wealth's in a group, a `daily` other than its kind's, a kind that may
+not go on a leaderboard or an archived metric on one, a language GitHub
+Trending does not offer. 409: a second metric of one kind on one
+leaderboard, putting one on or "Show {names}" when the group's members are
+not those named, Refresh now within 10 minutes. Refusals are codes with a
+place, worded by the pages in both languages, since a `Refusal`'s message
+is English. Values travel in stored units, converted by the web app for
+the viewer. Phase 2 adds the `/api/me/apple-health` routes and
 `POST /api/ingest/apple-health`.
 
 ## Pages
 
 Every string below is in `en.ts` and `zh.ts`; what people type (a metric's
-name, a note, a challenge's title, a group's name) is never translated.
-Wealth's strings are under "Wealth", GitHub Trending's under its section,
-and the stub's of steps 2 to 9 under "What goes".
+name, a note, a group's name) is never translated. Wealth's strings are
+under "Wealth", GitHub Trending's and the Leaderboard's under their
+sections, and the stub's of steps 2 to 9 under "What goes".
 
 - **Today** (`/`), "Today" / "今天", with the date as its note. Top bar:
   "Ask" / "问问", which opens the chat in the personal space, and Search on
   phones. Then:
   - "Not logged yet" / "还没记录", the person's tiles not yet logged today;
     then the rest. A first visit offers kinds to start with: "Start
-    tracking" / "开始记录", "Only you see your numbers until you share
-    them." / "在你共享之前，只有你能看到自己的数据。".
+    tracking" / "开始记录", "Only you see your numbers, unless you put one
+    on a leaderboard." / "只有你能看到自己的数据，除非你把某项放到排行榜上。".
   - The sheet ("Numbers") above, with "Last night" / "昨晚" for sleep and
     the five faces: "Awful" / "很差", "Low" / "低落", "Okay" / "一般",
     "Good" / "不错", "Great" / "很好".
   - "Net worth" / "净资产": the person's own, ≈ in their currency, with a
     line of three months, opening Wealth.
-  - One strip per group: its name, "Logged today" / "今天已记录" with a tick
-    per member, the latest of its own metrics, the running challenge ("Day
-    3 of 7" / "第 3 天，共 7 天"), cheers to the person, newcomers held
-    back, "Open" / "打开".
   - "This week" / "本周": at most three lines from `series.ts`, such as
     "Sleep: 6.9 h a night, 0.4 h less than last week" /
     "睡眠：每晚 6.9 小时，比上周少 0.4 小时", and "On target 5 of 7 days" /
@@ -1846,55 +1853,27 @@ and the stub's of steps 2 to 9 under "What goes".
   target band; "Average" / "平均", "On target" / "达标", "Current streak" /
   "当前连续", "Best streak" / "最长连续"; a year of dots; the entries,
   each with "Change" / "修改" and "Delete" / "删除"; "Ask about this" /
-  "问问这个"; "Share…" / "共享…"; settings: name, target, "a day" / "每天",
-  "a week" / "每周", "a month" / "每月", "Higher is better" / "越高越好",
+  "问问这个"; "Show on a leaderboard…" / "在排行榜上显示…", for a kind that
+  may go on one; settings: name, target, "a day" / "每天", "a week" /
+  "每周", "a month" / "每月", "Higher is better" / "越高越好",
   "Lower is better" / "越低越好", colour, "Your model" / "你的模型" with
   "Hidden" / "隐藏", "Log only" / "仅记录", "Log and read" / "记录和读取",
-  "Archive" / "归档", "Delete with its history" / "连同历史删除". Spending
-  adds "By category" / "按类别" against "Budget" / "预算".
-- **Wealth** (`/wealth`, `/wealth/:spaceId`) and **GitHub Trending**
-  (`/github`, `/github/:spaceId`), as their sections say.
-- **Groups** (`/groups`), "Groups" / "群组": each group with its strip; with
-  one group, its page at once. In none: "You are in no group yet." /
-  "你还没有加入任何群组。", with "Start a group" / "创建群组" where allowed,
-  else "Whoever runs this Hearth can add you to one." /
-  "这台 Hearth 的管理者可以把你加入群组。".
-- **A group's page** (`/groups/:spaceId`), read afresh every 15 seconds
-  while visible: "Logged today"; "Ours" / "我们的" (its own metrics, to log
-  where allowed, its money as its audience allows); "Shared here" /
-  "在这里共享的" (each member's shares at their grain); "Challenges" /
-  "挑战" with "Start a challenge" / "发起挑战", "Take part" / "参加", "Show
-  me on the board" / "在排行榜上显示我", "Reached" / "已达成", "Not
-  reached" / "未达成"; "Cheer" / "加油" beside each member; "Share…" /
-  "共享…"; "A former member" / "一位前成员".
-- **The share dialog,** "Share with a group" / "与群组共享": the group; the
-  three grains; "From today" / "从今天起" or "Everything so far" /
-  "至今全部"; the two ticks; what the group will see, and never sees:
-  "Never shown: notes, times, where a number came from, your other
-  metrics." / "绝不显示：备注、时间、数据来源、你的其他指标。"; "Everyone in
-  Family sees it, and someone who joins later once you say so. Dates are
-  your own, which hints where you live. What people saw cannot be
-  unseen." /
-  "Family 的每个人都能看到；之后加入的人，要等你同意才能看到。日期按你所在地计算，会透露你大概在哪里。别人已经看到的，无法收回。";
-  "Share" / "共享"; and each share now, with "Stop sharing" / "停止共享".
-  The group's name is its own, never translated.
-- **A group's own metric,** for owners: the kinds allowed, "Who logs it"
-  / "谁来记录" ("Everyone" / "所有人", "Owners" / "所有者"), for money "Who
-  sees it" ("Wealth"), and "Everyone in Family sees it and its entries.
-  Entries stay with Family when their writer leaves. A number about
-  yourself belongs in your own space, shared." /
-  "Family 的每个人都能看到它和每条记录。记录者离开后，记录仍留在 Family。关于你自己的数据，应放在你自己的空间里再共享。".
+  "Archive" / "归档" (on a leaderboard, its dialog says "Archiving it takes
+  it off every leaderboard."), "Delete with its history" / "连同历史删除".
+  Spending adds "By category" / "按类别" against "Budget" / "预算".
+- **Wealth** (`/wealth`, `/wealth/:spaceId`), **GitHub Trending**
+  (`/github`, `/github/:spaceId`) and the **Leaderboard** (`/leaderboard`,
+  `/leaderboard/:spaceId`), as their sections say.
 - **Leaving a group** adds a tick: "Also delete the 12 entries I logged in
-  Family's numbers" / "同时删除我在 Family 的数据中记录的 12 条", off.
+  Family's Wealth" / "同时删除我在 Family 的“财富”中记录的 12 条", off.
 - **Me** (`/settings`), its cards as now, and:
   - Appearance: "Units" / "单位", "Metric (kg, km)" / "公制（千克、千米）",
     "US (lb, mi)" / "英美制（磅、英里）"; "Body weight in jin (斤)" /
     "体重用斤"; "Currency for totals" / "合计用的币种", "US dollar" / "美元",
     "Chinese yuan" / "人民币"; "Time zone" / "时区": "Asia/Shanghai, from
     this device" / "Asia/Shanghai，来自这台设备".
-  - "Sharing" / "共享": what is shared with each group; "Pause all
-    sharing" / "暂停所有共享"; "Paused: no group sees your numbers. Your
-    choices are kept." / "已暂停：没有群组能看到你的数据。你的设置会保留。".
+  - "Leaderboards" / "排行榜", as the Leaderboard's section says, with
+    "Hide me from every leaderboard" / "在所有排行榜上隐藏我".
   - "Rest days" / "休息日": "Add rest days" / "添加休息日", "Streaks skip
     these days." / "连续天数会跳过这些天。".
   - "Your data" / "你的数据": "Download my numbers" / "下载我的数据",
@@ -1912,10 +1891,11 @@ and the stub's of steps 2 to 9 under "What goes".
   小时", "Lunch 35" / "午饭 35", "Weight 70.2" / "体重 140.4 斤", "How was
   my week?" / "我这一周怎么样？".
 - **Ways in.** The sidebar: Today, Trends, Wealth, GitHub Trending (where it
-  is on), each group, Chat, Settings at the foot. The quick switcher: Today,
-  Trends, Wealth, GitHub Trending, Groups, each group, Settings, each
-  metric and account, and "Log Sleep" / "记录睡眠" for each, with keywords in
-  both languages through `both()`.
+  is on), Leaderboard, Chat, Settings at the foot. The quick switcher:
+  Today, Trends, Wealth, GitHub Trending, Leaderboard and each group's
+  ("{group}'s leaderboard" / "{group} 的排行榜"), Settings, each metric and
+  account, and "Log Sleep" / "记录睡眠" for each, with keywords in both
+  languages through `both()`.
 
 ## Chat tools
 
@@ -1946,7 +1926,7 @@ step 13 gives it what follows.
 
 | Tool | Input | Does | Needs |
 |---|---|---|---|
-| `define_metric` | `{ kind, name?, unit?, daily?, target?, per? }` | A metric in this space; in a group, only for its owners. Kept as `metric_added`. | Read and change |
+| `define_metric` | `{ kind, name?, unit?, daily?, target?, per? }` | A metric in this space; in a group, only its owners, of Wealth's kinds. Kept as `metric_added`. | Read and change |
 | `log` | `{ metric, value, unit?, day?, note?, tag?, currency?, again? }` | One entry with source `chat` and an ID the server makes, on the person's today unless `day` is given, converted from the unit said (kg, lb, 斤, km, mi, hours) or the person's own. The same value to the same metric within two minutes is refused unless `again` is set: two messages saying "slept 7.5" make one entry. Answers "logged"; at Log and read, also the day's other entries, so the model can ask "replace or add?". Kept as `number_logged`. | Read and change; the metric at Log only or Log and read |
 | `change_entry` | `{ entry, value?, day?, note? }` | Changes an entry this conversation logged, within 24 hours ("no, 6.5"). Kept as `number_changed`. | as `log` |
 | `read_numbers` | `{ metrics, from, to, by }` | For each metric, by day, week or month: values, days with a value, days on target, the current and best streak; worked out by `series.ts`; at most 400 periods. Kept as `numbers_read`. | Read only; each metric at Log and read |
@@ -1961,9 +1941,9 @@ step 13 gives it what follows.
   entry, through the ordinary route, by its writer, the person, for 24
   hours; on `number_changed` it puts the value back. Older entries are
   changed or deleted on the metric's page.
-- **No tool** shares, takes part, starts a challenge, cheers, or reads
-  anything but the person's own numbers. A group's chat reaches the group's
-  own numbers that the person sees, at the levels its owners set; a
+- **No tool** puts a metric on a leaderboard or takes one off, or reads a
+  leaderboard or anything of anyone else's. A group's chat reaches the
+  group's Wealth that the person sees, at the levels its owners set; a
   person's own numbers are reached from their personal space's chat alone.
   Logging needs the space at Read and change and the metric at Log only or
   more; reading, the space at Read only or more and the metric at Log and
@@ -2143,9 +2123,9 @@ paths](https://developers.cloudflare.com/cloudflare-one/access-controls/policies
   stay. A service token made through the API lasts a year unless told
   otherwise, and Hearth cannot see it run out: the card's "Last received"
   is how a stopped phone shows.
-- **Bypass,** the alternative: no check and no log at Cloudflare, Hearth's
-  token the only lock, and Cloudflare advises against it for a lasting
-  service ([Access
+- **Bypass,** not chosen (decision 14): no check and no log at Cloudflare,
+  Hearth's token the only lock, and Cloudflare advises against it for a
+  lasting service ([Access
   policies](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/)).
 - Either way the route skips `requireMember`, reads no cookie and no
   person's Access token, and checks its own; every other route keeps
@@ -2168,9 +2148,10 @@ Health Auto Export that fills in an automation (the address, the headers,
 JSON, version 2, by day), switched off until the person checks it, and the
 same values to type by hand, with how to send past days a month at a time.
 Then: "Last received" / "上次收到" with what was kept and skipped, in words;
-the shares its values feed ("Feeds your share of Steps with Family" /
-"用于你与 Family 共享的步数"); "New token" / "换新令牌", "Disconnect" /
-"断开", and "Delete what the phone sent…" / "删除手机发送的数据…" between
+the leaderboards its values feed ("Feeds your Steps on Family's
+leaderboard" / "用于你在 Family 排行榜上的步数"); "New token" / "换新令牌",
+"Disconnect" / "断开", and "Delete what the phone sent…" /
+"删除手机发送的数据…" between
 two dates. The links hold the token: shown once, on the person's own
 device, never in an address Hearth loads, never logged.
 
@@ -2206,13 +2187,20 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
 
 ## Privacy and safety
 
-- **Sharing** ("Sharing with a group"): nothing by default; one metric,
-  one group, the coarsest grain first; today and the streak only by their
-  own ticks; never an entry, a note, a time, a source or an ID, which a
-  marker test checks; no audience growing behind a sharer's back; taken
-  back at once; no figure ever called anonymous; a balance never shared.
-- **Only Hearth's code runs.** Today, Trends, Wealth, GitHub Trending and a
-  group's page are Hearth's React under its own self-only
+- **Leaderboards** ("Leaderboard"): nothing by default; one metric, one
+  group, a kind that adds up, never a body measure, sleep, mood, heart,
+  energy or money; actual totals, as the owner chose, for three periods,
+  which the dialog says tell a day's value to someone who looks every day;
+  today only by its own tick; never an entry, a note, an entry's time, a
+  source, an ID or the metric's own name (a marker test); who sees it
+  named as the server knows them, so no audience grows behind anyone's
+  back; taken back at once; nothing worked out for a group. Bodies and
+  money are never ranked, and a place is chosen, never imposed: parents
+  asking why steps fell is the documented cost of WeChat Sports' board
+  ([Jiemian](https://www.jiemian.com/article/12140300.html), checked
+  2026-12-01).
+- **Only Hearth's code runs.** Today, Trends, Wealth, GitHub Trending and
+  the Leaderboard are Hearth's React under its own self-only
   Content-Security-Policy. No page of anyone else's making is left, so none
   can send a number away, as `docs/platform.md` warned a made app's page
   could ("What the sandbox does not stop").
@@ -2224,20 +2212,15 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
   made before step 2, and kept conversations that quoted them, which are
   sent to the person's provider again with each later message until
   deleted. `docs/self-hosting.md` and the step-2 pull request say so.
-- **A group's own numbers** are seen by every member, teenagers included,
-  and stay when their writer leaves: so no kind about the body may be one,
-  a group's money is seen by exactly whom its owners choose and moved in
-  with exactly who could open Money, the dialog says who sees, and a
-  person leaving may take their entries with them.
-- **Bodies and money are never ranked,** and the board is chosen, never
-  imposed: parents asking why steps fell is the documented cost of WeChat
-  Sports' board ([Jiemian](https://www.jiemian.com/article/12140300.html),
-  checked 2026-12-01).
+- **A group's Wealth** is its only numbers, since a trigger refuses any
+  other kind in a group; it is seen by exactly whom its owners choose,
+  moved in with exactly who could open Money, the dialog says who sees,
+  and a person leaving may take their entries with them.
 - **The model.** Every metric at Log only until the person chooses Log and
-  read; Hidden for a name too private to send, and for every account moved
+  read; Hidden for a name too private to send, and for every metric moved
   from a Money its space's owners had left out for the assistant; no zone's
-  name sent; no share ever. A group's own numbers reach a member's model
-  only as `SEEN` lets that member see them and at the levels the group's
+  name sent; no leaderboard ever. A group's Wealth reaches a member's model
+  only as `SEEN` lets that member see it and at the levels the group's
   owners set, under the group's level. What it reads is shown in the
   conversation and goes to the person's provider under its API terms:
   Anthropic does not train on API data by default
@@ -2253,16 +2236,17 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
 - **The server's owner** holds the database file and its backups and can
   read every number in them; only model keys are sealed, and "Your data"
   says so. Sealing numbers from the server's owner was weighed and set
-  aside: the server adds up days, checks targets and draws shares, which
-  each browser would have to do instead, with keys exchanged between
-  members for every share ("Later"). Within Hearth the server's owner sees
-  no personal space but their own, and no group they are not in.
+  aside: the server adds up days, checks targets and totals leaderboards,
+  which each browser would have to do instead, with keys exchanged
+  between members for every leaderboard ("Later"). Within Hearth the
+  server's owner sees no personal space but their own, and no group they
+  are not in.
 - **Deleting, and what it does not reach.** With `secure_delete` on from
   step 2 (`db/database.ts` sets no such pragma today), SQLite overwrites
   what it deletes rather than leaving it in free pages, and a checkpoint
   after migrations moves the overwritten pages out of the write-ahead log
   into the file; between checkpoints the log keeps older copies of a page.
-  A delete does not reach what the person logged in a group's own numbers,
+  A delete does not reach what the person logged in a group's Wealth,
   which stays with the group (decision 9) unless they delete it there or
   as they leave, the person's conversations with their model (deleted in
   the chat), what people saw, what a provider was sent, the copies the
@@ -2279,14 +2263,15 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
   person, sent only under their session, cleared at sign-out.
 - **The phone's token** (phase 2) writes and never reads, and is kept as a
   hash. A leaked one can write false Apple Health values for its person
-  until "New token" ends it, which a group they share with would see; "Last
-  received" shows it, and "Delete what the phone sent…" takes it back.
+  until "New token" ends it, which a leaderboard they are on would show;
+  "Last received" shows it, and "Delete what the phone sent…" takes it back.
 - **The law** (not legal advice; checked 2026-12-01). A family's own
   numbers are outside PIPL (Art. 72), China's 2024 network-data
   regulations (Art. 63) and the GDPR (Art. 2(2)(c), read narrowly by the
   EU's court in Ryneš), and HIPAA binds no family. A team is not a family:
   health and financial accounts are sensitive under PIPL Art. 28 and need
-  separate consent (Art. 29), which a share is, and numbers of people in
+  separate consent (Art. 29), which each choice to put a metric on a
+  leaderboard is (a steps total is health data), and numbers of people in
   China on a server abroad meet Arts. 38 and 39
   ([PIPL](https://zh.wikisource.org/wiki/%E4%B8%AD%E5%8D%8E%E4%BA%BA%E6%B0%91%E5%85%B1%E5%92%8C%E5%9B%BD%E4%B8%AA%E4%BA%BA%E4%BF%A1%E6%81%AF%E4%BF%9D%E6%8A%A4%E6%B3%95),
   [translation](https://digichina.stanford.edu/work/translation-personal-information-protection-law-of-the-peoples-republic-of-china-effective-nov-1-2021/),
@@ -2303,11 +2288,10 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
   range, money under 10^12 in its currency; an entry's day at most one day
   after its writer's today.
 - 1000 entries a read; 3,700 periods of day values a read; 400 periods a
-  call of `read_numbers`; a group's page 30 days at first, 366 at most;
-  "Update balances" at most 100 accounts at once.
-- One share per metric and group; 10 challenges not yet over per group,
-  each 3 to 31 days, a title of 80 characters; one cheer from one person to
-  another a day; 50 runs of rest days per person, each at most 366 days.
+  call of `read_numbers`; "Update balances" at most 100 accounts at once.
+- One metric of each kind per person on each leaderboard, so at most
+  seven; three periods, nothing older; 50 runs of rest days per person,
+  each at most 366 days.
 - GitHub Trending: 10 languages, 25 repositories a list, one run an hour
   from looks and one per 10 minutes from Refresh now, 1000 hidden,
   searches 6.5 seconds apart across the server, 20 seconds and 2 MiB an
@@ -2333,31 +2317,45 @@ is a plain request. Sample people and numbers only.
   file; on a file whose rows were written before `secure_delete`, enough to
   split pages, no marker of a deleted row left in it or its log after the
   `VACUUM` and the checkpoint, the server still open. With it
-  `db/held-boundary.test.ts`
-  (steps 2 to 8), and `src/model/chat.test.ts`'s request bodies with no
-  tools.
+  `db/held-boundary.test.ts` (steps 2 to 8), and `src/model/chat.test.ts`'s
+  request bodies with no tools.
 - **`src/numbers/store.test.ts`** and **`series.test.ts`.** Who writes, by
-  space and role; a body kind refused as a group's own; one entry for a
+  space and role; any kind but Wealth's refused in a group, by the route
+  and by the trigger, and a metric's kind never changed; one entry for a
   `key` sent twice, 409 for another person's; 30 February, a day too far
   ahead and a value out of range refused; sum, mean and the last written
   (70.0, 71.5, 69.0 kg give 69.0); the source rule; weeks from Monday and
   months; targets; streaks, with rest days, a today that breaks nothing and
   a missed day mended; five years of sample entries in one read.
-- **`src/numbers/seen.test.ts`.** A member sees; a newcomer only once the
-  sharer confirms; another group's member, someone in no group and the
-  server's owner outside the group get 404. A group's money by `seen_by`:
-  Kim, unlisted, gets 404 for Family's listed accounts; Lin, listed, sees
-  them until she leaves. Only what is shared, from `since`, at its grain,
-  each period once over in the sharer's zone; no today without `live`, no
-  streak without `streak`; a marker in Lin's notes, and her times and entry
-  IDs, in no answer Sam gets. Stopping, pausing, deleting the metric,
-  leaving, being removed and the group deleted each take it back at once.
-  The triggers refuse a share or part of a group's metric, into a personal
-  space, or of someone else's. Lin in Asia/Shanghai and Sam in
-  America/Los_Angeles at an hour when their dates differ. And a test that
-  reads `src/numbers/*.ts` and `src/github/store.ts`: no other file has a
-  statement about the tables, and every statement holds
-  `space_id = @spaceId`, `source_space_id = @spaceId` or `${SEEN}`.
+- **`src/numbers/seen.test.ts`.** A member sees another's place; one who
+  joined after it was chosen, only once its person says "Show", not after
+  a change of its tick; another group's member, someone in no group and
+  the server's owner outside the group get 404; a place put on, or
+  "Show {names}" sent, naming members who are no longer the group's: 409.
+  A group's money by `seen_by`: Kim, unlisted, gets 404 for Family's
+  listed accounts; Lin, listed, sees them until she leaves. A place gives
+  its totals alone: every other route, `GET /api/today`, the CSV, and the
+  chat's `read_numbers` and `log` from Sam's chats give Sam and his model
+  nothing of Lin's, and a marker in her notes, her metric's own name, her
+  times and entry IDs are in no answer he gets. Taking it off, archiving,
+  hiding, deleting the metric, "Delete all my numbers", leaving, being
+  removed and the group deleted each take it back at once. The triggers
+  refuse a group's metric of any kind but Wealth's, a metric's kind or
+  `daily` changed (unchanged passes), and a place of anything but an open,
+  summed metric of its person's own, of a kind in `LEADERBOARD_KINDS`, in
+  a group. And a test that reads `src/numbers/*.ts` and
+  `src/github/store.ts`, as "Where the SQL lives" says.
+- **`src/numbers/leaderboard.test.ts`.** The cases tried under "A
+  leaderboard's totals", with Lin in Asia/Shanghai, Sam in
+  America/Los_Angeles and Kim in UTC, at 03:00 UTC on 1 December (a
+  month's end inside a week) and at 20:00 UTC on 6 December (a week's
+  end): the days over for everyone on a card, and with a tick the
+  person's own days and today; like with like at every hour; the phone's
+  value alone on a day it sent; ties, 0.1 + 0.2 km against 0.3 km among
+  them; nothing counted, unranked; the viewer's own line, only on a card
+  someone else made and only from their personal space; a kind taken out
+  of `LEADERBOARD_KINDS` left off; the periods by the viewer's today; and
+  `LEADERBOARD_KINDS` equal to the trigger's list.
 - **`db/money-moved.test.ts`** (step 6), every balance worked out by hand,
   on ledgers written as Money wrote them: entries before and after a
   same-day balance, a transfer across currencies, `adjust`, a rename, a
@@ -2369,9 +2367,7 @@ is a plain request. Sample people and numbers only.
   worth carried, ≈ at the space's rate, assets and debts by sign, never
   across spaces.
 - **GitHub** (step 8): under its section.
-- **`challenges.test.ts`**: points and their cap, rests, the board, a group
-  of two, closing, an eleventh challenge refused.
-- **`src/db/numbers-schema.test.ts`**: migrations 11 to 22, each on a
+- **`src/db/numbers-schema.test.ts`**: migrations 11 to 21, each on a
   database the one before made, with rows in it; `database.test.ts` and the
   group-delete test's `fill` list every new table.
 - **`src/model/chat.test.ts`** (step 13). "Today" and the time in the
@@ -2398,10 +2394,11 @@ is a plain request. Sample people and numbers only.
   keypad, the last value selected), the queue (one entry for a resend, 401
   as "Sign in again to send", another person's entries never sent, sign-out
   clearing), the charts (a title and a table of values), Update balances,
-  the share dialog (nothing ticked, the coarsest grain and "From today"
-  first), "Take part" saying what the group will see, the action cards. A
-  missing string is a type error, and the i18n test wants Chinese in every
-  Chinese string.
+  the leaderboard's dialog (nothing chosen, the tick off, no kind that may
+  not go on one, the names of who sees it as the route gave them, a 409
+  read again), its units, days and ranks, the action cards. A missing
+  string is a type error, and the i18n test wants Chinese in every Chinese
+  string.
 - **End to end.** `real-server.spec` updates two accounts, in dollars and
   yuan, and sees net worth ≈ at the rate (step 6), and Lin logs spending in
   yuan (step 7). `e2e/numbers.spec.ts` runs on the real server, so it joins
@@ -2412,8 +2409,16 @@ is a plain request. Sample people and numbers only.
   America/Los_Angeles) over the config's UTC; each first sets its person's
   zone with `PATCH /api/me`, since the other real-server tests, in UTC,
   set it from their browsers the first time, and puts it back. Lin logs in
-  two taps at 390 px and in the chat, and shares Steps; the owner, in US
-  units, sees her tick; a challenge; stopping a share; leaving the group.
+  two taps at 390 px and in the chat, and puts Steps and Distance on the
+  family's leaderboard. The spec works out each person's today with `Intl`
+  at its start, as the server does, and logs on days over for both: the
+  owner, in US units, sees her total and its days in a period that holds
+  them, the distance in miles, and her today's steps once she ticks "Count
+  today as I log it", from a period of his that holds her today, else from
+  her own view; no outcome depends on the weekday or the hour it runs at.
+  The owner puts his steps on a new group's leaderboard, then adds Lin,
+  who sees none of them until he says "Show Lin"; Lin hides, takes
+  Distance off, and leaves the group.
   With service workers allowed, a test loads Hearth, goes offline, starts
   it again, logs, and finds the entry kept once back online.
   `e2e/fixtures.ts` answers the new routes for the web project's specs.
@@ -2426,7 +2431,7 @@ first started on a `VACUUM INTO` copy of the real database
 backed up before the switch. Migrations 11, 15, 17 and 18 change rows: 11
 deletes every app's data but what it holds, 15 and 17 read the held rows
 once and write Hearth's own, 18 drops the last of the platform's tables;
-the rest only add tables, and columns that are nullable or have defaults.
+the rest only add tables, columns (nullable or with defaults) and triggers.
 None needs a new setting, so the trial's start under `env -i` passes, and
 nothing about numbers or GitHub runs at start-up, so the trial reaches no
 outside host. Two merges close together make one release, whose
@@ -2449,7 +2454,7 @@ What the family sees after each step of "Build steps":
 | 3 | Nothing. |
 | 4 | Units, jin, currency and time zone on Appearance; the chat dates "today" by their own day. |
 | 5 | Nothing. |
-| 6 | Wealth: Money's accounts and balances back, net worth over time, Update balances; its card on the stub, whose note now names GitHub Trending alone; the owners' notice of what was not carried over. |
+| 6 | Wealth: Money's accounts and balances back, net worth over time, Update balances; a group's accounts seen by exactly whoever could open its Money; its card on the stub, whose note now names GitHub Trending alone; the owners' notice of what was not carried over. |
 | 7 | Spending, income and budgets in Wealth, with Money's entries and budgets. |
 | 8 | GitHub Trending back, as Hearth's own page, with its Hide list, languages and each person's range; its card on the stub, and the stub's note gone. |
 | 9 | Nothing. |
@@ -2457,10 +2462,9 @@ What the family sees after each step of "Build steps":
 | 11 | Logging without the network. |
 | 12 | "Your data" in Settings. |
 | 13 | Logging and questions in the chat, whose examples are about numbers. |
-| 14 | "Share…", each group's strip and page. Nothing is shared until someone shares. |
-| 15 | The tab bar Today, Trends, Groups, Me. |
-| 16, 17 | A group's own numbers beyond money; challenges and cheers. |
-| 18, 19 | The Apple Health card, once the owner adds the second Access application. |
+| 14 | Each group's leaderboard of actual totals, from the sidebar, Search and Me, and "Show on a leaderboard…" on a metric of a kind that may go on one. Nothing is on it until someone puts it there. |
+| 15 | The tab bar Today, Trends, Leaderboard, Me. |
+| 16, 17 | The Apple Health card, once the owner adds the second Access application. |
 
 ## Build steps
 
@@ -2503,20 +2507,23 @@ to `app.test.ts`, which reads the session strictly.
    part) and `series.ts`'s day values; the routes for metrics, entries and
    day values, in a personal space, for every kind but money's three, which
    come with Wealth; `deleteGroup` deleting a group's metrics; the test that
-   reads the source; AGENTS.md's lines on `SEEN` and numbers' SQL. Rest
-   days, streaks and `GET /api/today` wait for Today. Done when five years
-   of sample entries read in one request.
+   reads the source, `detail = 'all'` on every `SEEN` among its rules;
+   AGENTS.md's lines on `SEEN` and numbers' SQL. Rest days, streaks and
+   `GET /api/today` wait for Today. Done when five years of sample entries
+   read in one request.
 6. **Wealth.** Migrations 14 and 15; `src/wealth/`; `/wealth` with Update
    balances and its line chart, drawn to step 9's standard (a titled image
    with a table of its values) for step 9 to reuse; `seen_by` and
-   `metric_people` in `SEEN`; the rules of a group's own metrics that its
-   accounts need (who logs, who changes, "a former member"), ahead of step
-   16; the rate; the stub's card, and `dashboard.comingBack` naming GitHub
-   Trending alone; the people route's `metrics`; the owners' notice. Done
-   when `db/money-moved.test.ts` and `worth.test.ts` pass, a group's Money that
-   not everyone could open is seen by exactly those who could, and
-   `real-server.spec` updates two accounts, in dollars and yuan, and sees
-   net worth ≈ at the rate.
+   `metric_people` in `SEEN`; the rules of a group's metrics (who logs, who
+   changes, "a former member", and leaving with one's entries deleted at
+   one's choice); the rate; the stub's card, and `dashboard.comingBack`
+   naming GitHub Trending alone; the people route's `metrics`; the owners'
+   notice. Done when `db/money-moved.test.ts` and `worth.test.ts` pass, a
+   group's Money that not everyone could open is seen by exactly those who
+   could, Lin leaving Family with the tick takes her entries in its Wealth
+   with her and without it leaves them as a former member's
+   (`groups/routes.test.ts`), and `real-server.spec` updates two accounts,
+   in dollars and yuan, and sees net worth ≈ at the rate.
 7. **Spending, income and budgets,** the sheet's first form (step 9 adds
    the rest). Done when Lin logs spending in yuan with a category, and sees
    the month against its budget and what was spent outside budgets, in both
@@ -2537,13 +2544,13 @@ to `app.test.ts`, which reads the session strictly.
    passes.
 10. **Today and Trends.** `/` becomes Today and the stub goes; Today gains
     "Net worth" and GitHub Trending's card; `/trends` and a metric's page;
-    rest days (migration 19), streaks and `GET /api/today`, whose groups'
-    strips come with steps 14, 16 and 17. The tests that find the dashboard
-    by its heading, title, empty state or cards change with it: the
-    `shell`, `session`, `switcher`, `groups`, `install`, `language` and
-    `real-server` specs, and `assistant-card.test.tsx` (the tab bar's
-    "Home" and the sidebar's "Dashboard" stay until step 15). Done when an
-    end-to-end test logs a number in two taps at 390 px in both languages.
+    rest days (migration 19), streaks and `GET /api/today`. The tests that
+    find the dashboard by its heading, title, empty state or cards change
+    with it: the `shell`, `session`, `switcher`, `groups`, `install`,
+    `language` and `real-server` specs, and `assistant-card.test.tsx` (the
+    tab bar's "Home" and the sidebar's "Dashboard" stay until step 15).
+    Done when an end-to-end test logs a number in two taps at 390 px in
+    both languages.
 11. **Offline and signing in.** The queue and the kept copy, the header that
     makes an expired sign-in 401, sign-out clearing the device, the guide on
     mainland China. Done when an entry logged offline arrives once, and a
@@ -2557,27 +2564,32 @@ to `app.test.ts`, which reads the session strictly.
     balances and spending among them, the chat's intro and examples, the
     stand-in's two requests. Done when the stand-in logs "slept 7.5 hours"
     end to end.
-14. **Sharing.** Migration 20; `SEEN`'s second part; the share routes and
-    dialog, a balance refused; a group's page and Today's strips; pausing;
-    newcomers held back. Done when `seen.test.ts` passes, marker included.
-15. **The new shell.** Today · Trends · Groups · Me, the sidebar, the
-    switcher, Chat from Today's top bar; the `shell`, `switcher`,
-    `session`, `groups`, `language`, `theme`, `install` and `real-server`
-    specs, the hand-written sessions and the web unit tests of the old
-    shell; `README.md` and AGENTS.md's "What this is". Done when `pnpm e2e`
-    passes at phone and desktop width in both languages.
-16. **A group's own numbers,** beyond money. Done when Lin, a member, logs
-    Family's dinners, cannot change Sam's entry, and leaves with hers
-    deleted at her choice.
-17. **Challenges, the board and cheers.** Migration 21; `SEEN`'s third
-    part; closing. Done when Lin and the owner, in two zones, run a
-    challenge in `e2e/numbers.spec.ts`, and it closes keeping only its
-    title, dates and result.
-18. **Apple Health: the route.** Phase 2, brought forward because steps are
-    hard to type by hand and challenges count them. Migration 22;
+14. **The leaderboard.** Migration 20; `SEEN`'s second part;
+    `src/numbers/leaderboard.ts` and its routes; `LEADERBOARD_KINDS` in
+    `packages/shared`; the Leaderboard at `/leaderboard`, reached from the
+    sidebar, the switcher and Me until step 15 gives it a tab; the dialog,
+    from the Leaderboard, a metric's page and Me; "Count today as I log
+    it"; newcomers held back and "Show {names}"; "Hide me from every
+    leaderboard" and `leaderboardsHidden` in the session's user; Me's
+    "Leaderboards" card; archiving taking a metric off; the sidebar's and
+    the switcher's tests, `e2e/switcher.spec.ts`'s two lists of options
+    (`:14`, `:159`) among them, and `e2e/fixtures.ts` answering the new
+    routes. Done when `seen.test.ts` and `leaderboard.test.ts` pass, marker
+    included, and `e2e/numbers.spec.ts` shows Lin's steps to the owner in
+    two zones, on days over for both, and today's only once she ticks it.
+15. **The new shell.** Today · Trends · Leaderboard · Me, the sidebar, the
+    switcher, Chat from Today's top bar; a group's members and invitations
+    stay in its card on Me (`pages/settings.tsx:34`,
+    `groups/groups.tsx:134-177`); the `shell`, `switcher`, `session`,
+    `groups`, `language`, `theme`, `install` and `real-server` specs, the
+    hand-written sessions and the web unit tests of the old shell;
+    `README.md` and AGENTS.md's "What this is". Done when `pnpm e2e` passes
+    at phone and desktop width in both languages.
+16. **Apple Health: the route.** Phase 2, brought forward because steps are
+    hard to type by hand and the leaderboard counts them. Migration 21;
     `src/ingest`; the three settings in `config.ts`; the second Access
     application in the guide. Done when `apple-health.test.ts` passes.
-19. **Apple Health: the card.** Done when the end-to-end test, as Lin's
+17. **Apple Health: the card.** Done when the end-to-end test, as Lin's
     phone, posts a sample payload twice and finds it kept once.
 
 ## Later
@@ -2601,31 +2613,40 @@ In order of value, each a decision of its own:
    [RFC 8291](https://www.rfc-editor.org/rfc/rfc8291), checked 2026-12-01).
 2. **The Health app's export file,** and **other sources,** below.
 3. **Leaving the server:** deleting a person, their space and conversations.
-4. **Hiding from one member** of a group, as Apple's "Hide My Activity"
-   does; until then, a group of two.
-5. **Challenges on a metric of one's own,** and a group's own time zone.
-6. **Insights:** a note when a metric changes a lot; two metrics that "went
+4. **Insights:** a note when a metric changes a lot; two metrics that "went
    together" after three weeks of both, never called a cause.
-7. **A repository's stars as a number** (decision 18's first alternative):
+5. **A repository's stars as a number** (not chosen in decision 18):
    following a repository adds a metric of kind "GitHub stars" / "GitHub
-   星标" (a count, the last value, higher is better; never in a challenge),
-   written with source `github` as the member who followed it, from
-   `github_follows` (`space_id`, `metric_id`, `github_id`, `full_name`,
-   `checked_at`, `created_by` keyed to `space_members`). A request a day for
-   each, on a look, comes from the 60 an hour per address: at most 50
-   follows on the server, a fixed number a hour, none after
-   `x-ratelimit-remaining: 0` until `x-ratelimit-reset` or `retry-after`,
-   tried over stand-ins; history from `stargazers/history`, unconfirmed
-   without a token.
-8. **A token for GitHub,** one for the server, never each member's in turn
+   星标" (a count, the last value, higher is better; never on a
+   leaderboard), written with source `github` as the member who followed
+   it, from `github_follows` (`space_id`, `metric_id`, `github_id`,
+   `full_name`, `checked_at`, `created_by` keyed to `space_members`). A
+   request a day for each, on a look, comes from the 60 an hour per
+   address: at most 50 follows on the server, a fixed number a hour, none
+   after `x-ratelimit-remaining: 0` until `x-ratelimit-reset` or
+   `retry-after`, tried over stand-ins; history from `stargazers/history`,
+   unconfirmed without a token.
+6. **A token for GitHub,** one for the server, never each member's in turn
    (GitHub's terms, section H): 30 searches a minute, public repositories
-   only with a fine-grained token of no permissions. **A person's own GitHub
-   activity:** a token each, sealed as the model key, in UTC days.
-9. **Sharing a balance or a net worth** with a group.
-10. **A model that may read shares,** with each sharer's consent; **numbers
-    sealed from the server's owner,** with keys per person and keys
-    exchanged for shares; **a week from Sunday**; a "Log" shortcut for the
-    Home Screen.
+   only with a fine-grained token of no permissions. **A person's own
+   GitHub activity:** a token each, sealed as the model key, in UTC days.
+7. **Hiding from one member** of a group's leaderboard, as Apple's "Hide My
+   Activity" does; until then, a group of two.
+8. **A leaderboard of a metric of one's own,** in a unit a group agrees on,
+   and a group's own time zone for its periods.
+9. **A model that may read a leaderboard,** with each person's consent;
+   **numbers sealed from the server's owner,** with keys per person and
+   keys exchanged for leaderboards; **a week from Sunday**; a "Log"
+   shortcut for the Home Screen.
+
+Not built, by the owner's choice (decisions 7, 9 and 10):
+
+10. **A group's own numbers** beyond Wealth: dinners, a flat's electricity,
+    a team's study hours, with a group's page and a strip on Today.
+11. **Sharing with a group** beyond a leaderboard's totals: whether each day
+    met its target, weekly totals, each day's value, a streak, a balance.
+12. **Challenges and cheers:** a goal for 3 to 31 days, against one's own
+    target in points or together, with rest days as a rule; preset cheers.
 
 **Other sources,** for the owner to choose from later. Each line was
 checked on 2026-11-30; "not confirmed" where sources disagreed or only a
