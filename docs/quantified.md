@@ -15,13 +15,14 @@ features of a group:
 "都按你的推荐来，群组功能可以不做，做成排行榜吧".
 So a group keeps one leaderboard, where its members put the totals they
 choose, and its Wealth, the household accounts moved from Money; GitHub
-Trending's lists stay in a group whose owners turn them on (decision 18).
+Trending's lists are each person's own, as the owner chose (decision 18).
 
 The build starts by deleting the platform, Money's and GitHub Trending's
 apps included. Money (记账) cannot be used from step 2 until Wealth comes in
 step 6, nor GitHub Trending (GitHub 热门) until step 8; meanwhile their data
 is kept untouched, and Hearth's own code moves it in when each new form
-lands. Every other app's data is deleted in step 2, unexported:
+lands, except a group's GitHub Trending, which step 8 deletes. Every other
+app's data is deleted in step 2, unexported:
 "不用导出，直接删". For data from watches, Apple Health alone
 ("手表的数据源现在只需要支持apple health就可以了"); GitHub's public lists are
 the only other outside source.
@@ -38,8 +39,8 @@ server: each person's own, private unless they put one on the leaderboard
 of a group they are in, whose members then see its actual totals.
 Money's accounts and net worth are among them, as Wealth, a group's
 household accounts too; GitHub Trending's lists of new repositories stay,
-as a page of Hearth's own. All of it is Hearth's own tables, routes and
-pages: there is no platform of apps, and no code but Hearth's runs.
+for each person, as Hearth's own page. All of it is Hearth's own tables,
+routes and pages: there is no platform of apps, and no code but Hearth's runs.
 
 The loop a family lives, with sample people: Lin in Shanghai, Sam in
 California, Kim, and their group "Family".
@@ -85,15 +86,15 @@ Health, and her total on Family's leaderboard follows.
 
 In short:
 
-- **Hearth becomes** a family's numbers over time: each person's Today and
-  Trends, each group's leaderboard and Wealth, GitHub Trending, a chat that
-  logs numbers and answers questions about them, and in phase 2 Apple
+- **Hearth becomes** a family's numbers over time: each person's Today,
+  Trends and GitHub Trending, each group's leaderboard and Wealth, a chat
+  that logs numbers and answers questions about them, and in phase 2 Apple
   Health.
 - **Goes, with its data, unexported:** the platform of apps, that is the
   app center, every app made in the chat, the grocery list, Ideas, the
   sandbox, the catalog, `hearth.fetch`, the chat's tools for apps and the
-  SDK package (its UI kit moves into the web app); and the `hearth-stones`
-  repository.
+  SDK package (its UI kit moves into the web app); a group's GitHub
+  Trending, in step 8; and the `hearth-stones` repository.
 - **Comes back in a new form:** Money as Wealth in step 6, GitHub Trending
   as a page of Hearth's own in step 8. Until then neither can be used, and
   their data waits untouched. From step 2 to step 12 the chat only talks.
@@ -110,9 +111,9 @@ build steps, and "What goes" has the paths.
 | App center: publishing, copies, `/center` | Delete (1) | Its routes, pages, dialogs, strings, tests and `docs/center.md`. |
 | Apps: made apps, the sandbox and its bridge, the store of rows, `VISIBLE` and app access, versions, the catalog, `hearth.fetch`, the Apps page, the grocery list, Ideas | Delete (2) | With their data, unexported (migration 11), and the chat's tools for apps. |
 | Money | Delete (2), then Wealth (6, 7) | Unusable from step 2 to step 6; its data held untouched and moved in by migration 15 (decision 12). |
-| GitHub Trending | Delete (2), then a page of Hearth's own (8) | Unusable from step 2 to step 8; its Hide list, languages and each person's range held and moved in by migration 17 (decision 18). |
+| GitHub Trending | Delete (2), then a page of Hearth's own, in personal spaces alone (8) | Unusable from step 2 to step 8; a personal space's Hide list, languages and range held and moved in by migration 17, a group's held and deleted in step 8 (decision 18). |
 | `packages/sdk` | Delete (3) | Its UI kit moves to `packages/web/src/ui`. |
-| Spaces and groups | Keep, at the centre | A personal space holds its person's numbers; a group holds its Wealth (household accounts, Spending, Income and budgets), its only numbers, and one leaderboard, where its members put the totals they choose, so it decides who compares with whom; where its owners turn them on, GitHub Trending's lists too (decision 18). Members and their roles, invitations, a group's conversations, leaving and deleting stay as they are; who may create groups and invite people stays `HEARTH_GROUP_POLICY`. Owners read members and invitations from a route of their own (2). |
+| Spaces and groups | Keep, at the centre | A personal space holds its person's numbers, and GitHub Trending's lists once they turn them on; a group holds its Wealth (household accounts, Spending, Income and budgets), its only numbers, and one leaderboard, where its members put the totals they choose, so it decides who compares with whom, and nothing else (decision 18). Members and their roles, invitations, a group's conversations, leaving and deleting stay as they are; who may create groups and invite people stays `HEARTH_GROUP_POLICY`. Owners read members and invitations from a route of their own (2). |
 | Sign-in | Keep | Cloudflare Access, with no login page, as now. For people in mainland China the guide recommends a one-time PIN by email and a month's session (decision 6); phase 2 adds a second Access application for one path. |
 | Dashboard (`/`) | Change | A stub (2): the date, the chat, and a card for each new form as it lands. Then Today (10): the person's tiles, "Not logged yet", "This week", "Net worth", GitHub Trending's card. |
 | Phone tab bar | Change | Home · Search · Me (2), then Today · Trends · Leaderboard · Me (15; decision 3). |
@@ -126,7 +127,7 @@ build steps, and "What goes" has the paths.
 | Service worker | Keep | It still never handles `/api`. The page keeps its queue of logs, and what it needs to start offline, in IndexedDB. |
 | Deploy | Keep | Migrations 11, 15, 17 and 18 change rows, the rest only add; no new setting is required; only words change (2). |
 | `src/numbers`, `SEEN`, Today, Trends, the Leaderboard, the number tools | New | The core (sections below); in phase 2 `src/ingest`. |
-| `src/wealth`, `/wealth`; `src/github`, `/github` | New (6, 7; 8) | Accounts, balances and net worth, then spending, income and budgets; GitHub Trending's lists, run by the server when a member looks. |
+| `src/wealth`, `/wealth`; `src/github`, `/github` | New (6, 7; 8) | Accounts, balances and net worth, then spending, income and budgets; GitHub Trending's lists, run by the server when the person looks. |
 
 What stays is the base the numbers are built on: sign-in; spaces, groups
 and invitations; the chat, kept conversations, each person's model and
@@ -167,8 +168,16 @@ three answers, given here with what each option said:
   accounts are the only data a group keeps; whoever could see and change
   them in Money still can after the move to Wealth, and no one else.
 
-So 2, 4, 5, 6, 12, 13, 14, 16 and 18 are decided as recommended, and 3, 7,
-8, 9, 10, 11 and 15 as recommended, changed by these answers; where a
+Asked last whether "the only data a group keeps" left GitHub Trending's
+lists in a group, as decision 18 had read it, the owner answered "A", that is:
+"GitHub 热门只放在个人空间。这样群组只有排行榜和财富，和你选的原话一致，第 8 步也不用做群组那部分。代价是群组里现有的 GitHub 热门设置（关注的语言和隐藏列表）会在第 8 步删掉，想用的人在自己的空间里重新打开。"
+(GitHub Trending in personal spaces alone: a group has only its leaderboard
+and Wealth, as the words chosen say, and step 8 has no part for groups; the
+cost: a group's GitHub Trending settings (languages, Hide list) are deleted
+in step 8, and whoever wants the lists turns them on in their own space).
+
+So 2, 4, 5, 6, 12, 13, 14 and 16 are decided as recommended, and 3, 7, 8,
+9, 10, 11, 15 and 18 as recommended, changed by these answers; where a
 detail is this document's, settled from them, the decision says so.
 
 1. **How far the overturn reaches. Decided by the owner on 1 December
@@ -310,21 +319,25 @@ detail is this document's, settled from them, the decision says so.
     Money's and GitHub Trending's apps included; then the numbers are
     built. The owner accepted the gap: Money (记账) comes back as Wealth in
     step 6 and GitHub Trending in step 8, their data waiting untouched
-    until Hearth's own code moves it in; every other app's data is deleted
-    in step 2, "不用导出，直接删".
+    until Hearth's own code moves it in (a group's GitHub Trending, until
+    step 8 deletes it); every other app's data is deleted in step 2,
+    "不用导出，直接删".
 
     Not chosen: the numbers built first, beside the platform.
 18. **GitHub Trending's new form.** As recommended: its lists as a page of
     Hearth's own in step 8, "GitHub Trending" / "GitHub 热门", with the same
-    searches, Hide list, card and banner, and what it held moved in; the
-    server searches when a member looks, at most once an hour, with no
-    token; the ranges read "Past day" / "近 1 天", "Past week" / "近 7 天"
-    and "Past month" / "近 30 天"; in a group its owners turn it on, choose
-    languages and hide. These are GitHub's public lists, about no one: the
-    first answer names them nowhere among what is not built, and as they
-    hold no number, a group's Wealth stays its only numbers (decision 9).
+    searches, Hide list, card and banner; the server searches when the
+    person looks, at most once an hour, with no token; the ranges read
+    "Past day" / "近 1 天", "Past week" / "近 7 天" and "Past month" /
+    "近 30 天". **Where, decided by the owner on 1 December 2026** ("A",
+    above): each person's own space alone, where they turn it on, choose
+    its languages, hide repositories and keep their own range and
+    descriptions, and what it held moves in; a group's GitHub Trending (its
+    languages, its Hide list, and its members' ranges and descriptions in
+    it) is deleted in step 8, unmoved and unexported.
 
-    Not chosen: a repository's stars ("Later"); "GitHub Rising" / "GitHub 新星".
+    Not chosen: GitHub Trending in a group, its owners turning it on; a
+    repository's stars ("Later"); "GitHub Rising" / "GitHub 新星".
 
 ## The seven questions, answered
 
@@ -361,7 +374,8 @@ detail is this document's, settled from them, the decision says so.
    See "Chat tools".
 7. **Data Hearth already has.** Money's becomes Wealth's (migration 15),
    GitHub Trending's Hide list and languages its new page's (migration 17),
-   and every other app's is deleted (migration 11).
+   and every other app's is deleted (migration 11), as is a group's GitHub
+   Trending (migration 18).
 
 ## What the code gives today
 
@@ -440,7 +454,7 @@ means for this design.
    most. Access is in front by the deployment (`docs/self-hosting.md`,
    section 6), and the server checks its token again. Now: `hearth.fetch`
    goes with the apps. GitHub Trending's searches become Hearth's own
-   server code (`src/github`), started when a member looks, never on a
+   server code (`src/github`), started when the person looks, never on a
    schedule (decision 18); phase 2's route is the first a device reaches,
    through an Access application of its own and the person's token.
 
@@ -449,7 +463,7 @@ means for this design.
 - **Today** (`/`), **Trends** (`/trends`), **Leaderboard** (`/leaderboard`,
   `/leaderboard/:spaceId`) and **Me** (`/settings`): the four tabs.
   **Wealth** (`/wealth`, `/wealth/:spaceId`): a space's accounts and net
-  worth. **GitHub Trending** (`/github`, `/github/:spaceId`): its lists.
+  worth. **GitHub Trending** (`/github`): a person's own lists.
 - **A metric.** One thing tracked, in one space: a person's own in their
   personal space, or, of Wealth's kinds alone, a group's own in the group.
   It has a kind, a name (the kind's, or the person's words, never
@@ -498,8 +512,8 @@ means for this design.
   of its Wealth; **`SEEN`** is the one SQL fragment that says which metrics
   a person may see, and how much of each.
 - **Held apps:** Money's and GitHub Trending's installs, kept untouched
-  from step 2 until migrations 15 and 17 move them; migration 18 drops
-  them.
+  from step 2 until migrations 15 and 17 move them (17 moves no group's
+  GitHub Trending); migration 18 drops them.
 
 ## Days, weeks and units
 
@@ -818,8 +832,8 @@ contributions need a token and count UTC days.
 | D. A, then B | A, and stars as numbers | A, then B | 2 PRs |
 
 **Decided: A** (decision 18), under the name the family knows; B is
-under "Later". It keeps everything above, asks GitHub nothing new, and runs
-whenever any member looks, not only an editor.
+under "Later". It keeps everything above, in personal spaces alone, and
+asks GitHub nothing new.
 
 **How it runs,** in `src/github`:
 
@@ -847,12 +861,10 @@ whenever any member looks, not only an editor.
   Requests send `accept: application/vnd.github+json`,
   `x-github-api-version: 2022-11-28` and `User-Agent: Hearth`, and carry the
   languages and the server's address, never who looked.
-- **Who.** In a personal space its person, in a group its owners, turn it
-  on, choose languages and hide; every member reads it, asks for runs and
-  may press Refresh now, and keeps their own range and descriptions
-  (`github_prefs`). Before, whoever Trending gave edit access chose and
-  hid, and only their look refreshed; with app access deleted, a group's
-  owners take that part.
+- **Who.** Each person, in their own space alone (decision 18): they turn
+  it on, choose languages, hide, ask for runs and press Refresh now, and
+  keep their range and descriptions (`github_prefs`). A group has none:
+  its GitHub routes answer 404, and migration 16 refuses its rows.
 
 **Strings.** Trending's own stay, in both languages, but for its ranges,
 whose "Today" would read as the Today page:
@@ -862,45 +874,47 @@ whose "Today" would read as the Today page:
 | Past day | 近 1 天 |
 | Past week | 近 7 天 |
 | Past month | 近 30 天 |
-| When someone looks, at most once an hour, this server searches api.github.com: three searches, and three more for each language followed. | 有人查看时，这台服务器最多每小时搜索一次 api.github.com：三次搜索，每关注一种语言再加三次。 |
-| Everyone in {group} sees these lists. | {group} 的所有人都能看到这些列表。 |
+| When you look, at most once an hour, this server searches api.github.com: three searches, and three more for each language followed. | 你查看时，这台服务器最多每小时搜索一次 api.github.com：三次搜索，每关注一种语言再加三次。 |
 | Turn on | 打开 |
 | Turn off | 关闭 |
 | Turned off. Its Hide list and languages are kept. | 已关闭。隐藏列表和关注的语言都会保留。 |
 | Refreshed less than 10 minutes ago. Try again later. | 10 分钟内刚刷新过，请稍后再试。 |
 
-The long sentence shows when it is turned on, the group's line in a group,
-and the last is the 409.
+The long sentence shows when it is turned on, and the last is the 409.
 
 **The move: migration 17,** `trending-moved`, in step 8's release. A space
 may hold two Trendings: an old install the start-up move could not move,
 with a built-in added beside it, which the catalog allowed
 (`made/routes.ts:78-81`), or a copy moved in from another space
-(`installs.ts:471` checks only the ID). So it writes one row per space,
-from the newest install not removed (turned off at its removal when all
-were): the languages of every install in use, Trending's ten keys alone,
-at most 10; every Hide list merged, a row that is not a positive ID and an
-`owner/name` skipped, the newest 1000; each member's range and descriptions
-from the kept install, else the next that has them. Lists and refreshes
-are not moved: the next look fills them. It never fails on a stored value,
-and counts what it moved in `moves`.
+(`installs.ts:471` checks only the ID). So it writes one row per personal
+space, from the newest install not removed (turned off at its removal when
+all were): the languages of every install in use, Trending's ten keys
+alone, at most 10; every Hide list merged, a row that is not a positive ID
+and an `owner/name` skipped, the newest 1000; the person's range and
+descriptions from the kept install, else the next that has them. Lists and
+refreshes are not moved: the next look fills them; nor is a group's
+Trending, which goes with the tables migration 18 drops. It never fails on
+a stored value, and counts what it moved in `moves`.
 
 **Tests.** In `src/github`, over a stand-in transport: the query text, the
 deny-list, `incomplete_results`, 403, 429, no network, a run kept whole or
 not at all, the hour and the 10 minutes, one run per space across two
-processes, a run cut off by a restart, hiding and Undo.
+processes, a run cut off by a restart, hiding and Undo, turning it off and
+on again with its Hide list kept, 404 for a group.
 `db/trending-moved.test.ts`: two installs in one space, a removed one, bad
-Hide rows, an unknown language, each person's range. `e2e/github.spec.ts`
-joins `REAL_SERVER_TESTS` (`playwright.config.ts:51`), since
+Hide rows, an unknown language, the person's range, a group's rows refused
+and its Trending left unmoved. `e2e/github.spec.ts` joins
+`REAL_SERVER_TESTS` (`playwright.config.ts:51`), since
 `HEARTH_FETCH_STANDINS` is the real server's, and answers by query text
-from `writeStandIns`, for a family following TypeScript and Rust.
+from `writeStandIns`, for a person following TypeScript and Rust.
 
 ## What goes
 
 The platform goes in three pull requests (steps 1 to 3), so that no later
 step keeps its tests passing; its data goes in migration 11, but Money's
 and GitHub Trending's, held until migrations 15 and 17 move it; migration
-18 drops the last of its tables. Inventory taken at 7d7b046 on 2026-12-01:
+18 drops the last of its tables, and a group's GitHub Trending with them.
+Inventory taken at 7d7b046 on 2026-12-01:
 
 | Area | What | Fate | Step |
 |---|---|---|---|
@@ -973,20 +987,21 @@ with each later message (`historyFor`, up to 40,000 characters,
 the before-copy.
 
 **Held until moved.** Money's and GitHub Trending's rows, settings and
-exceptions stay untouched until migrations 15 and 17. Through the gap
+exceptions stay untouched until migrations 15 and 17, and a group's GitHub
+Trending, which 17 does not move, until 18 drops it. Through the gap
 `deleteGroup` deletes a group's held rows, settings and installs before its
 space, and the dialog that deletes a group says so, from the people route's
-`held`: "Money's data, kept for Wealth" / "为“财富”保留的“记账”数据" and
-"GitHub Trending's Hide list, kept for its new page" /
-"为新页面保留的 GitHub 热门隐藏列表"; from step 6 the route also counts the
-group's metrics, and the dialog says "its metric, with its history" /
-"它的 1 个指标及其全部记录" or "its {count} metrics, with their history" /
-"它的 {count} 个指标及其全部记录". A plain member cannot read the people
-route, so the session marks each space that holds what is not moved yet
-(`held`, optional on each space: `["money"]`, `["trending"]` or both), and
-the stub shows `dashboard.comingBack` by it. The SQL of both is in
-`groups/members.ts`, beside `deleteGroup`. Migration 18, after 17 in
-step 8's release, drops the held tables, children first; step 8 also
+`held`: "Money's data, kept for Wealth" / "为“财富”保留的“记账”数据"; from
+step 6 the route also counts the group's metrics, and the dialog says
+"its metric, with its history" / "它的 1 个指标及其全部记录" or
+"its {count} metrics, with their history" / "它的 {count} 个指标及其全部记录".
+A plain member cannot read the people route, so the session marks each
+space that holds what is not moved yet (`held`, optional on each space:
+`["money"]`, and in a personal space `["trending"]` or both; a group's
+GitHub Trending, which does not come back, is never marked), and the stub
+shows `dashboard.moneyBack` and `dashboard.comingBack` by it. The SQL of
+both is in `groups/members.ts`, beside `deleteGroup`. Migration 18, after
+17 in step 8's release, drops the held tables, children first; step 8 also
 deletes the three statements in `deleteGroup`, the people route's and the
 session's `held`, and the held boundary test.
 
@@ -1024,14 +1039,12 @@ step 13. Strings (step 2):
 | `switcher.placeholder` | Search pages and actions | 搜索页面和操作 |
 | `dashboard.emptyTitle` | Nothing here yet | 这里还没有内容 |
 | `dashboard.emptyBody` | Your numbers will show here. Until then, you can talk with your model in the chat. | 你的数据将显示在这里。在那之前，可以在对话里和你的模型聊天。 |
-| `dashboard.comingBack` | Money comes back as Wealth, and GitHub Trending as a page of its own. What they held is kept until then. | “记账”将以“财富”的形式回来，GitHub 热门也会以单独页面的形式回来。在那之前，它们的数据都保留着。 |
+| `dashboard.moneyBack` | Money comes back as Wealth. What it held is kept until then. | “记账”将以“财富”的形式回来。在那之前，它的数据都保留着。 |
+| `dashboard.comingBack` | GitHub Trending comes back as a page of its own, in your personal space. What it held there is kept until then. | GitHub 热门会以单独页面的形式回到你的个人空间。在那之前，它在那里的数据都保留着。 |
 
-`dashboard.comingBack` shows to whoever is in a space that holds Money or
-GitHub Trending, until each is back (the session's `held`, under "Held
-until moved"). From step 6 it names GitHub Trending alone: "GitHub
-Trending comes back as a page of its own. What it held is kept until
-then." / "GitHub 热门会以单独页面的形式回来。在那之前，它的数据都保留着。";
-step 8 deletes it.
+`dashboard.moneyBack` shows to whoever is in a space that holds Money, until
+step 6 deletes it, and `dashboard.comingBack` to whoever's own space holds
+GitHub Trending, until step 8 does (the session's `held`).
 
 Other strings speak of apps too, and change in step 2 with those above:
 
@@ -1264,7 +1277,8 @@ its metrics still there is refused, as `deleteGroup` needs.
 
 ```sql
 -- Migration 11: the platform of apps deleted (docs/quantified.md). Money's and GitHub
--- Trending's installs are held, untouched, until migrations 15 and 17 move them.
+-- Trending's installs are held, untouched, until migrations 15 and 17 move them; a group's
+-- Trending is never moved, and goes when migration 18 drops the held tables.
 CREATE TABLE held_apps (
   space_id   TEXT NOT NULL REFERENCES spaces (id) ON DELETE CASCADE,
   app_id     TEXT NOT NULL,
@@ -1474,9 +1488,21 @@ CREATE TABLE github_spaces (
   good_at    TEXT,                                         -- when the lists were last replaced whole
   created_at TEXT NOT NULL
 ) STRICT;
+-- In a person's own space alone (decision 18), and never moved out of it. The other GitHub
+-- tables' rows need this one and go with it: write it by upsert, never INSERT OR REPLACE.
+CREATE TRIGGER github_spaces_personal BEFORE INSERT ON github_spaces
+  WHEN EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND kind = 'group')
+BEGIN
+  SELECT RAISE(ABORT, 'GitHub Trending is in personal spaces alone.');
+END;
+CREATE TRIGGER github_spaces_keep_space BEFORE UPDATE OF space_id ON github_spaces
+  WHEN NEW.space_id IS NOT OLD.space_id
+BEGIN
+  SELECT RAISE(ABORT, 'GitHub Trending keeps its space.');
+END;
 
 CREATE TABLE github_repos (
-  space_id        TEXT NOT NULL REFERENCES spaces (id) ON DELETE CASCADE,
+  space_id        TEXT NOT NULL REFERENCES github_spaces (space_id) ON DELETE CASCADE,
   range           TEXT NOT NULL CHECK (range IN ('day', 'week', 'month')),
   language        TEXT NOT NULL CHECK (length(language) <= 16),   -- '' for every language
   position        INTEGER NOT NULL CHECK (position BETWEEN 1 AND 25),
@@ -1492,7 +1518,7 @@ CREATE TABLE github_repos (
 ) STRICT;
 
 CREATE TABLE github_hidden (
-  space_id   TEXT NOT NULL REFERENCES spaces (id) ON DELETE CASCADE,
+  space_id   TEXT NOT NULL REFERENCES github_spaces (space_id) ON DELETE CASCADE,
   github_id  INTEGER NOT NULL CHECK (github_id > 0),
   full_name  TEXT NOT NULL CHECK (length(full_name) BETWEEN 3 AND 140),
   created_by TEXT NOT NULL REFERENCES users (id),
@@ -1501,7 +1527,7 @@ CREATE TABLE github_hidden (
 ) STRICT;
 
 CREATE TABLE github_prefs (
-  space_id          TEXT NOT NULL,
+  space_id          TEXT NOT NULL REFERENCES github_spaces (space_id) ON DELETE CASCADE,
   created_by        TEXT NOT NULL,                          -- whose
   range             TEXT NOT NULL DEFAULT 'week' CHECK (range IN ('day', 'week', 'month')),
   hide_descriptions INTEGER NOT NULL DEFAULT 0 CHECK (hide_descriptions IN (0, 1)),
@@ -1514,7 +1540,7 @@ CREATE TABLE github_prefs (
 Hearth's own" says. Then:
 
 ```sql
--- Migration 18: the last of the platform's tables, once Money and GitHub Trending moved.
+-- Migration 18: the last of the platform's tables, once Money and GitHub Trending moved (a group's is not).
 DROP TABLE app_access;
 DROP TABLE app_rows;
 DROP TABLE app_settings;
@@ -1734,16 +1760,15 @@ Its plan reads entries by `entries_by_day`.
   `cny_per_usd` is a space's own setting.
 - **Keys to `space_members`** take back what a person put on a group's
   leaderboard when they leave it or are removed, and their place on a list
-  of who sees a group's money and their own GitHub range. Deleting a metric
-  takes its entries, places, budgets, listings and the rest days set for it
-  alone; archiving it, by a trigger, its places. A group's own entries have
-  no such key (decision 9).
+  of who sees a group's money. Deleting a metric takes its entries, places,
+  budgets, listings and the rest days set for it alone; archiving it, by a
+  trigger, its places. A group's own entries have no such key (decision 9).
 - **No cascade from `spaces`** for metrics: a group holding numbers is
   never deleted by accident. `deleteGroup` deletes the group's metrics
   before the space, in its transaction, through `src/numbers/store.ts`;
   their entries, budgets and listings go with them, the rest by the space's
   own cascades: its members, and with them their places on its
-  leaderboard; `moves` and GitHub's tables, which hold nothing personal.
+  leaderboard; `moves`, which holds nothing personal.
 - **Closed lists in `CHECK`, open ones in code.** How a day adds up, which
   way is better, who sees: a `CHECK`, in the shipped tables' style. Kinds,
   sources, currencies and colours will grow, and SQLite changes a `CHECK`
@@ -1775,7 +1800,7 @@ The types and schemas go in `packages/shared` first. Every answer is
 
 | Route | Who | Does |
 |---|---|---|
-| `GET /api/spaces/:spaceId/people` | an owner of the group | `{ members, invitations, held, metrics }`: members with their addresses, pending invitations, how much of Money's and GitHub Trending's not yet moved the group holds (steps 2 to 8), and how many metrics it holds (from step 6), for the dialog that deletes it. 403 for a member, 404 for anyone else (step 2). |
+| `GET /api/spaces/:spaceId/people` | an owner of the group | `{ members, invitations, held, metrics }`: members with their addresses, pending invitations, how much of Money's not yet moved the group holds (steps 2 to 8), and how many metrics it holds (from step 6), for the dialog that deletes it. 403 for a member, 404 for anyone else (step 2). |
 | `PATCH /api/me` | anyone | Also takes `timeZone`, `units`, `jin`, `currency` and `leaderboardsHidden`; all are in the session's user. |
 | `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; "This week". |
 | `GET /api/spaces/:spaceId/metrics` | a member | The space's metrics, through `SEEN`. |
@@ -1790,11 +1815,11 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `POST /api/spaces/:spaceId/balances` | who may log each account | `{ day, balances: [{ metricId, value, key }] }`: "Update balances", one entry per account, all or none. |
 | `PUT /api/spaces/:spaceId/rate` | an owner | `{ cnyPerUsd }`. |
 | `PUT`, `DELETE /api/spaces/:spaceId/metrics/:metricId/budgets/:category` | who may change the metric | `{ amount, currency }`. |
-| `GET /api/spaces/:spaceId/github` | a member | Read only: the lists, the Hide list, the run's state, the person's range and descriptions. |
-| `POST /api/spaces/:spaceId/github/run` | a member | Starts a run if none runs and the last started an hour ago or more; `{ now: true }` is Refresh now: 409 within 10 minutes of the last start. |
-| `PUT /api/spaces/:spaceId/github` | the person, in their own space; an owner, in a group | `{ on, languages }`. |
+| `GET /api/spaces/:spaceId/github` | the person, in their own space | Read only: the lists, the Hide list, the run's state, their range and descriptions. Every GitHub route is 404 for a group. |
+| `POST /api/spaces/:spaceId/github/run` | as above | Starts a run if none runs and the last started an hour ago or more; `{ now: true }` is Refresh now: 409 within 10 minutes of the last start. |
+| `PUT /api/spaces/:spaceId/github` | as above | `{ on, languages }`, an upsert (`ON CONFLICT (space_id) DO UPDATE`): `INSERT OR REPLACE` would delete the row, and the Hide list and range with it. |
 | `PUT`, `DELETE /api/spaces/:spaceId/github/hidden/:githubId` | as above | Hides a repository (`{ fullName }`), or shows it again. |
-| `PATCH /api/spaces/:spaceId/github/me` | a member | `{ range, hideDescriptions }`. |
+| `PATCH /api/spaces/:spaceId/github/me` | as above | `{ range, hideDescriptions }`. |
 | `GET`, `POST`, `DELETE /api/me/rest-days` | anyone | Their rest days: `{ from, to, metricId? }`. |
 | `GET /api/me/leaderboards` | anyone | Their places by group, with "Count today as I log it", and who in each is held back. |
 | `GET /api/spaces/:groupId/leaderboard` | a member | `period`: `this_week` (at first), `last_week` or `this_month`, by the viewer's today. Through `SEEN`, a card for each kind someone put on it: each line a person's name, total in stored units, the days over, whether today counts, and the rank, and the viewer's own lines; who is held back from the viewer's places; and the group's members now, for the dialog. Never anyone else's metric, entry or list of days; 404 for a personal space. |
@@ -1844,8 +1869,8 @@ sections, and the stub's of steps 2 to 9 under "What goes".
     "Sleep: 6.9 h a night, 0.4 h less than last week" /
     "睡眠：每晚 6.9 小时，比上周少 0.4 小时", and "On target 5 of 7 days" /
     "7 天中有 5 天达标".
-  - At its foot, GitHub Trending's card for each space that has it on: the
-    first five of the person's range, "Updated…" or the failure.
+  - At its foot, GitHub Trending's card, once the person turns it on: the
+    first five of their range, "Updated…" or the failure.
 - **Trends** (`/trends`), "Trends" / "趋势": every metric with a line of
   its last 30 days, "Add a metric" / "添加指标", archived ones under
   "Archived" / "已归档". A metric (`/trends/:spaceId/:metricId`): "Week" /
@@ -1862,7 +1887,7 @@ sections, and the stub's of steps 2 to 9 under "What goes".
   it off every leaderboard."), "Delete with its history" / "连同历史删除".
   Spending adds "By category" / "按类别" against "Budget" / "预算".
 - **Wealth** (`/wealth`, `/wealth/:spaceId`), **GitHub Trending**
-  (`/github`, `/github/:spaceId`) and the **Leaderboard** (`/leaderboard`,
+  (`/github`, the person's own) and the **Leaderboard** (`/leaderboard`,
   `/leaderboard/:spaceId`), as their sections say.
 - **Leaving a group** adds a tick: "Also delete the 12 entries I logged in
   Family's Wealth" / "同时删除我在 Family 的“财富”中记录的 12 条", off.
@@ -2230,9 +2255,8 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
   checked 2026-12-01. Kept conversations repeat numbers to the provider
   until they are deleted ("Chat tools").
 - **GitHub.** Hearth's searches carry the languages a space follows and the
-  server's address, never who looked; repositories' owners' logins are
-  kept only for the lists they are on (AUP §8). Nothing personal is sent or
-  kept, so a group's lists are every member's.
+  server's address, never who looked; repositories' owners' logins are kept
+  only for the lists they are on (AUP §8). Nothing personal is sent or kept.
 - **The server's owner** holds the database file and its backups and can
   read every number in them; only model keys are sealed, and "Your data"
   says so. Sealing numbers from the server's owner was weighed and set
@@ -2450,13 +2474,13 @@ What the family sees after each step of "Build steps":
 | After | The family sees |
 |---|---|
 | 1 | The app center is gone from the sidebar and the switcher. |
-| 2 | The grocery list, Ideas and every app made in the chat are gone, with their data. Home is a stub: the chat, and "Money comes back as Wealth, and GitHub Trending as a page of its own". Money and GitHub Trending cannot be used. The chat only talks. The tab bar is Home · Search · Me. Deleting a group says what held data goes with it. |
+| 2 | The grocery list, Ideas and every app made in the chat are gone, with their data. Home is a stub: the chat, and "Money comes back as Wealth" and "GitHub Trending comes back as a page of its own, in your personal space" where their spaces held them. Money and GitHub Trending cannot be used. The chat only talks. The tab bar is Home · Search · Me. Deleting a group says what of Money's data goes with it. |
 | 3 | Nothing. |
 | 4 | Units, jin, currency and time zone on Appearance; the chat dates "today" by their own day. |
 | 5 | Nothing. |
-| 6 | Wealth: Money's accounts and balances back, net worth over time, Update balances; a group's accounts seen by exactly whoever could open its Money; its card on the stub, whose note now names GitHub Trending alone; the owners' notice of what was not carried over. |
+| 6 | Wealth: Money's accounts and balances back, net worth over time, Update balances; a group's accounts seen by exactly whoever could open its Money; its card on the stub, in place of Money's note; the owners' notice of what was not carried over. |
 | 7 | Spending, income and budgets in Wealth, with Money's entries and budgets. |
-| 8 | GitHub Trending back, as Hearth's own page, with its Hide list, languages and each person's range; its card on the stub, and the stub's note gone. |
+| 8 | GitHub Trending back, as Hearth's own page in each person's own space, with the Hide list, languages and range it held there; a group's languages and Hide list deleted; its card on the stub, and the stub's note gone. |
 | 9 | Nothing. |
 | 10 | Home becomes Today, with "Net worth" and GitHub Trending's card; Trends; rest days. |
 | 11 | Logging without the network. |
@@ -2474,12 +2498,12 @@ documents and notes it makes true. A step whose migration adds a table with
 a `space_id` adds it, in the same pull request, to `deleteGroup` where
 needed, to the group-delete test's `fill` and to `database.test.ts`; that
 test wants rows in the group in every table with a `space_id`, so a table
-only a personal space holds (`rest_days`, and in phase 2 `ingest_tokens`)
-is named there as one a group never has. A step that adds a field to the
-session's user (steps 4 and 14) adds it to the hand-written sessions of
-`e2e/fixtures.ts` and the web's unit tests, which `sessionSchema` checks,
-with a zone of UTC, so that no test is asked about its device's zone, and
-to `app.test.ts`, which reads the session strictly.
+only a personal space holds (`rest_days`, GitHub's four, and in phase 2
+`ingest_tokens`) is named there as one a group never has. A step that
+adds a field to the session's user (steps 4 and 14) adds it to the
+hand-written sessions of `e2e/fixtures.ts` and the web's unit tests, which
+`sessionSchema` checks, with a zone of UTC, so that no test is asked about
+its device's zone, and to `app.test.ts`, which reads the session strictly.
 
 1. **The app center goes,** as "What goes" lists it. Done when no route,
    page, string, test or document of it is left but `db/migrations.ts` and
@@ -2516,8 +2540,8 @@ to `app.test.ts`, which reads the session strictly.
    with a table of its values) for step 9 to reuse; `seen_by` and
    `metric_people` in `SEEN`; the rules of a group's metrics (who logs, who
    changes, "a former member", and leaving with one's entries deleted at
-   one's choice); the rate; the stub's card, and `dashboard.comingBack`
-   naming GitHub Trending alone; the people route's `metrics`; the owners'
+   one's choice); the rate; the stub's card, in place of
+   `dashboard.moneyBack`; the people route's `metrics`; the owners'
    notice. Done when `db/money-moved.test.ts` and `worth.test.ts` pass, a
    group's Money that not everyone could open is seen by exactly those who
    could, Lin leaving Family with the tick takes her entries in its Wealth
@@ -2538,7 +2562,7 @@ to `app.test.ts`, which reads the session strictly.
    Trending's gap short; and because it is one pull request. Done when
    `github.spec` sees the lists, the banner in both languages, and Hide and
    Undo, over stand-ins; `trending-moved.test.ts` moves two installs of one
-   space; and no table of the platform is left.
+   space and nothing of a group's; and no table of the platform is left.
 9. **Charts and the sheet.** Done when each draws as a titled image with a
    table of its values, in both languages and themes, and the contrast test
    passes.
@@ -2618,7 +2642,7 @@ In order of value, each a decision of its own:
 5. **A repository's stars as a number** (not chosen in decision 18):
    following a repository adds a metric of kind "GitHub stars" / "GitHub
    星标" (a count, the last value, higher is better; never on a
-   leaderboard), written with source `github` as the member who followed
+   leaderboard), written with source `github` as the person who followed
    it, from `github_follows` (`space_id`, `metric_id`, `github_id`,
    `full_name`, `checked_at`, `created_by` keyed to `space_members`). A
    request a day for each, on a look, comes from the 60 an hour per
