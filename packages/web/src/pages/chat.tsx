@@ -45,7 +45,7 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { Card } from "../components/card";
 import { Markdown } from "../components/markdown";
 import { Page } from "../components/shell/page";
@@ -149,8 +149,13 @@ function retryOnce(failures: number, error: unknown): boolean {
  * The entries on screen, and which conversation they are of (`<spaceId>/<chatId>`, the ID left out for a new one).
  * The first `heard` were read when it was opened: they are drawn outside the live region, so that a screen
  * reader announces only what this visit adds, not the whole conversation each time it is opened.
+ *
+ * `became`: a new conversation that got its ID, with the address it had as a new one (that address's `location.key`).
+ * While the page is still at that address, it is the conversation with that ID. The address with the ID follows, but
+ * the router may draw it a render later or more: until then the conversation must neither leave the screen nor take
+ * the next message as a new one.
  */
-type Shown = { key: string; entries: Entry[]; heard: number };
+type Shown = { key: string; entries: Entry[]; heard: number; became?: { at: string; chatId: string } };
 const NOTHING_SHOWN: Shown = { key: "", entries: [], heard: 0 };
 
 const isGone = (error: unknown) => error instanceof ApiRequestError && error.status === 404;
@@ -160,16 +165,18 @@ export function Chat() {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const [search, setSearch] = useSearchParams();
+  const location = useLocation();
   const model = useQuery({ queryKey: MODEL_QUERY_KEY, queryFn: ({ signal }) => fetchModelSettings(signal) });
   const personal = session.spaces.find((candidate) => candidate.kind === "personal");
   // The space of the address, or the personal one when it names none the person is in.
   const space = session.spaces.find((candidate) => candidate.id === search.get("space")) ?? personal ?? session.spaces[0];
   const spaceId = space?.id ?? "";
-  const chatId = search.get("chat") || undefined;
+  const [shown, setShown] = useState<Shown>(NOTHING_SHOWN);
+  // The conversation the address names; a new one that got its ID is that conversation before the address names it.
+  const chatId = search.get("chat") || (shown.became?.at === location.key ? shown.became.chatId : undefined);
   /** Which conversation is open: a new one in a space has no ID yet. */
   const openKey = `${spaceId}/${chatId ?? ""}`;
 
-  const [shown, setShown] = useState<Shown>(NOTHING_SHOWN);
   const [notice, setNotice] = useState<{ key: string; notice: Notice } | null>(null);
   const [draft, setDraft] = useState("");
   const [running, setRunning] = useState<AbortController | null>(null);
@@ -338,15 +345,17 @@ export function Chat() {
     if (!space || !ready || text.trim() === "" || running) return;
     const sentSpace = space.id;
     const sentChat = chatId;
+    /** The address it was sent from: there, a new conversation is the one it becomes once it has its ID. */
+    const sentAt = location.key;
     // What a new conversation shows before its first message is of a turn that never got its ID: it is not of this one.
     const before = sentChat === undefined ? [] : entries;
+    const said: Entry[] = [...before, { kind: "user", text }];
     const current = { key: openKey, stop: new AbortController() };
     turn.current = current;
-    setShown((now) => ({
-      key: openKey,
-      entries: [...before, { kind: "user", text }],
-      heard: now.key === openKey ? Math.min(now.heard, before.length) : 0,
-    }));
+    // The conversation on screen stays as it is, `became` included; otherwise this one takes the screen.
+    setShown((now) =>
+      now.key === openKey ? { ...now, entries: said, heard: Math.min(now.heard, before.length) } : { key: openKey, entries: said, heard: 0 },
+    );
     setDraft("");
     setNotice(null);
     setRunning(current.stop);
@@ -358,9 +367,8 @@ export function Chat() {
         const was = current.key;
         const key = `${sentSpace}/${event.chatId}`;
         current.key = key;
-        // In the same render as the address, which the router changes at once (ROUTER_OPTIONS, lib/router.ts):
-        // re-keyed alone, the entries would leave the screen for a render.
-        setShown((now) => (now.key === was ? { ...now, key } : now));
+        // The page is that conversation from now on, also before the router draws the address with the ID (`became`).
+        setShown((now) => (now.key === was ? { ...now, key, became: { at: sentAt, chatId: event.chatId } } : now));
         open(chatSearch(sentSpace, event.chatId), true);
         void queryClient.invalidateQueries({ queryKey: chatsQueryKey(sentSpace) });
       } else if (event.type === "text") add({ kind: "model", text: event.text });

@@ -8,7 +8,8 @@
 import type { AppSummary, ChatEntry, ChatEvent, ChatSummary, ConfirmationResult, Session } from "@hearth/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, useLocation, useNavigate } from "react-router";
+import { useLayoutEffect, useState, type ReactNode } from "react";
+import { MemoryRouter, Router, UNSAFE_createMemoryHistory as createMemoryHistory, useLocation, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
 import { ROUTER_OPTIONS } from "../lib/router";
@@ -211,8 +212,39 @@ function Address() {
 /** The app's query client, as the last `start` made it. */
 let queryClient: QueryClient;
 
-/** Draws the app at `at`, or at the last of several addresses, the ones before it in the history. */
-function start(server: FakeServer, at: string | string[] = "/chat") {
+/** While set, `SlowRouter` keeps the addresses the page goes to from the page, until `drawAddress()`. */
+let holdAddress = false;
+let drawAddress = () => {};
+
+/**
+ * A MemoryRouter whose address the test can hold back (`holdAddress`): the history takes each navigation at once,
+ * as the browser's does, but the page is drawn with the address it had until `drawAddress()`. So the page's own
+ * state can change a render or many before the address that goes with it, as with a router that draws a
+ * navigation in a transition (lib/router.ts).
+ */
+function SlowRouter({ entries, children }: { entries: string[]; children: ReactNode }) {
+  const [history] = useState(() => createMemoryHistory({ initialEntries: entries, initialIndex: entries.length - 1, v5Compat: true }));
+  const [drawn, setDrawn] = useState({ action: history.action, location: history.location });
+  useLayoutEffect(() => {
+    const held: (typeof drawn)[] = [];
+    drawAddress = () => {
+      holdAddress = false;
+      for (const next of held.splice(0)) setDrawn(next);
+    };
+    return history.listen((next) => {
+      if (holdAddress) held.push(next);
+      else setDrawn(next);
+    });
+  }, [history]);
+  return (
+    <Router {...ROUTER_OPTIONS} location={drawn.location} navigationType={drawn.action} navigator={history}>
+      {children}
+    </Router>
+  );
+}
+
+/** Draws the app at `at`, or at the last of several addresses, the ones before it in the history; with `slow`, in a `SlowRouter`. */
+function start(server: FakeServer, at: string | string[] = "/chat", { slow = false } = {}) {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
     if (server.gate && String(input) === "/api/chat") await server.gate;
     if (server.answerGate && String(input).includes("/confirmations/")) await server.answerGate;
@@ -220,11 +252,20 @@ function start(server: FakeServer, at: string | string[] = "/chat") {
     return server.answer(String(input), init);
   });
   const entries = Array.isArray(at) ? at : [at];
-  render(
-    <MemoryRouter {...ROUTER_OPTIONS} initialEntries={entries} initialIndex={entries.length - 1}>
+  const app = (
+    <>
       <App queryClient={(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }))} />
       <Address />
-    </MemoryRouter>,
+    </>
+  );
+  render(
+    slow ? (
+      <SlowRouter entries={entries}>{app}</SlowRouter>
+    ) : (
+      <MemoryRouter {...ROUTER_OPTIONS} initialEntries={entries} initialIndex={entries.length - 1}>
+        {app}
+      </MemoryRouter>
+    ),
   );
 }
 
@@ -242,6 +283,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   notified.length = 0;
+  holdAddress = false;
 });
 
 describe("the list of conversations", () => {
@@ -439,6 +481,62 @@ describe("a new conversation", () => {
     expect(await screen.findByText("Noted: Hello there")).toBeTruthy();
     expect(server.bodies).toEqual([{ spaceId: PERSONAL, message: "Hello there" }]);
     await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL, chat: "c-new" }));
+  });
+});
+
+describe("a new conversation whose address is drawn after its ID", () => {
+  // The stand-in sends a turn's events in one piece, so its ID ("chat") and its answer ("text") reach the page
+  // together; the router draws the address with the ID only when the test says.
+  it("is that conversation from its ID on: its answer stays, and the next message goes to it", async () => {
+    const server = new FakeServer();
+    start(server, `/chat?space=${PERSONAL}`, { slow: true });
+    await within(await listed()).findByRole("link", { name: /Plan the week/ });
+    holdAddress = true;
+    send("Hello there");
+
+    expect(await screen.findByText("Noted: Hello there")).toBeTruthy();
+    expect(screen.getByText("Hello there", { selector: "div" })).toBeTruthy();
+    expect(searchOf()).toEqual({ space: PERSONAL });
+    // The list marks it as the open one, as the address will.
+    await waitFor(() => expect(within(conversations()).getByRole("link", { name: /Hello there/ }).getAttribute("aria-current")).toBe("page"));
+
+    // What the person says next goes to it, not into another new one, and what was said stays.
+    server.events = [{ type: "text", text: "Noted: again" }, { type: "done" }];
+    await screen.findByRole("button", { name: "Send" });
+    send("again");
+    expect(await screen.findByText("Noted: again")).toBeTruthy();
+    expect(server.bodies).toEqual([
+      { spaceId: PERSONAL, message: "Hello there" },
+      { spaceId: PERSONAL, chatId: "c-new", message: "again" },
+    ]);
+    expect(screen.getByText("Noted: Hello there")).toBeTruthy();
+
+    // The address follows: nothing leaves the screen, and nothing is read back, since the page drew what the turns sent.
+    act(() => drawAddress());
+    await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL, chat: "c-new" }));
+    expect(screen.getByText("Noted: Hello there")).toBeTruthy();
+    expect(screen.getByText("Noted: again")).toBeTruthy();
+    expect(server.requests).not.toContain(`GET /api/spaces/${PERSONAL}/chats/c-new`);
+
+    // New conversation then starts afresh.
+    fireEvent.click(within(conversations()).getByRole("button", { name: "New conversation" }));
+    await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL }));
+    expect(screen.queryByText("Noted: Hello there")).toBeNull();
+  });
+
+  it("is left for a new one chosen before the address names it", async () => {
+    const server = new FakeServer();
+    start(server, `/chat?space=${PERSONAL}`, { slow: true });
+    await within(await listed()).findByRole("link", { name: /Plan the week/ });
+    holdAddress = true;
+    send("Hello there");
+    expect(await screen.findByText("Noted: Hello there")).toBeTruthy();
+
+    fireEvent.click(within(conversations()).getByRole("button", { name: "New conversation" }));
+    act(() => drawAddress());
+    await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL }));
+    expect(screen.queryByText("Noted: Hello there")).toBeNull();
+    expect(screen.queryByText("Hello there", { selector: "div" })).toBeNull();
   });
 });
 
