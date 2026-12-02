@@ -7,9 +7,10 @@
  * "Spent outside budgets"; and the month's entries, each deleted by its
  * writer or a group's owner. Money in both currencies shows each one's own,
  * then ≈ in the person's at the space's rate. In a group, its owners add
- * Spending and Income, saying who sees and logs each.
+ * Spending and Income, saying who sees and logs each. A closed one is out
+ * of the month, and listed as closed for whoever may open it again.
  */
-import { SPENDING_CATEGORIES, type Budget, type Entry, type FlowKind, type Metric, type Money, type MonthFlow, type Space, type Wealth } from "@hearth/shared";
+import { FLOW_KINDS, SPENDING_CATEGORIES, type Budget, type Entry, type FlowKind, type Metric, type Money, type MonthFlow, type Space, type Wealth } from "@hearth/shared";
 import { Pencil, Plus, ReceiptText, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Card, CardHeader } from "../components/card";
@@ -22,8 +23,11 @@ import { deleteBudget, deleteEntry } from "./api";
 import { BudgetDialog, freeCategories } from "./budget-dialog";
 import { FlowDialog } from "./flow-dialog";
 import { formatMoney, formatMoneyShort, formatMonthOf, formatRate, formatShortDay } from "./money";
-import { useEntries, useWealthChange } from "./queries";
+import { useEntries, useMetrics, useWealthChange } from "./queries";
 import { categoryName, flowName, mayChange, mayLog } from "./rules";
+
+/** Spending or Income. */
+const isFlowKind = (kind: Metric["kind"]): kind is FlowKind => (FLOW_KINDS as readonly string[]).includes(kind);
 
 type Open =
   | { kind: "log"; flow: FlowKind }
@@ -44,6 +48,9 @@ export function MonthCard({ space, wealth, onSaved }: { space: Space; wealth: We
   // In one's own space the first log defines Spending or Income; in a group, its owners do.
   const canLog = (kind: FlowKind) => loggable(kind).length > 0 || space.kind === "personal";
   const canAdd = (kind: FlowKind) => space.kind === "group" && changes && !flows.some((flow) => flow.metric.kind === kind);
+  // Closed ones are out of the month, but kept for their history: listed for whoever may open them again.
+  const metrics = useMetrics(space.id, changes);
+  const closed = changes ? (metrics.data ?? []).filter((metric) => isFlowKind(metric.kind) && metric.archivedAt !== null) : [];
   const close = () => setOpen(null);
   const label =
     open === null
@@ -97,6 +104,28 @@ export function MonthCard({ space, wealth, onSaved }: { space: Space; wealth: We
             />
           ))
         )}
+        {closed.length > 0 ? (
+          <section aria-label={t("wealth.groupClosed")} className="flex flex-col border-t border-line pt-3">
+            <h3 className="text-xs font-medium text-fg-3">{t("wealth.groupClosed")}</h3>
+            <Rows>
+              {closed.map((metric) => {
+                const name = flowName(metric, t);
+                return (
+                  <Row key={metric.id} data-closed={metric.id}>
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{name}</span>
+                    <IconButton
+                      label={t("wealth.changeNamed", { name })}
+                      aria-haspopup="dialog"
+                      onClick={() => setOpen({ kind: "flow", flow: metric.kind === "income" ? "income" : "spending", metric })}
+                    >
+                      <Pencil size={14} aria-hidden="true" />
+                    </IconButton>
+                  </Row>
+                );
+              })}
+            </Rows>
+          </section>
+        ) : null}
         {canAdd("spending") || canAdd("income") ? (
           <div className="flex flex-wrap gap-2">
             {(["spending", "income"] as const).filter(canAdd).map((kind) => (
@@ -133,12 +162,24 @@ function LogSheet(props: {
 }) {
   const { user } = useSession();
   const { space, metrics, range } = props;
-  // Read for the month's list already: the newest first.
+  // Read for the month's list already.
   const first = useEntries(space.id, metrics[0]?.id ?? "", range, metrics.length > 0);
-  const lastCategory = (metricId: string | null) =>
-    metricId !== null && metricId === metrics[0]?.id ? (first.data?.find((entry) => entry.createdBy === user.id && entry.tag !== null)?.tag ?? null) : null;
-  // Drawn once what was chosen last is known, so that the form starts at it.
-  if (metrics.length > 0 && first.isPending) return null;
+  // What the person chose last is the category of the entry they logged last, whatever its day.
+  const lastCategory = (metricId: string | null) => {
+    if (metricId === null || metricId !== metrics[0]?.id) return null;
+    let last: Entry | null = null;
+    for (const entry of first.data ?? []) {
+      if (entry.createdBy === user.id && entry.tag !== null && (last === null || entry.createdAt > last.createdAt)) last = entry;
+    }
+    return last?.tag ?? null;
+  };
+  // Drawn once what was chosen last is known, so that the form starts at it. Once drawn it stays, also when the
+  // page then loads the Spending or Income its first log defined, so that what was typed, and the key it was
+  // sent with, are kept for sending it again.
+  const waiting = metrics.length > 0 && first.isPending;
+  const [drawn, setDrawn] = useState(!waiting);
+  if (!drawn && !waiting) setDrawn(true);
+  if (!drawn) return null;
   return <MoneySheet {...props} lastCategory={lastCategory} />;
 }
 

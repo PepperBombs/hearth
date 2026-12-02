@@ -70,7 +70,9 @@ export function MoneySheet({ space, kind, metrics, today, lastCategory, onClose,
   useEffect(() => amountRef.current?.focus(), []);
 
   const save = useWealthChange(space.id, async (log: Log): Promise<void> => {
-    let id = log.metricId ?? defined.current;
+    // In the person's own space, the one this sheet defined, or one the page has loaded since: a log sent
+    // again after the answer to defining it was lost goes to that one, not to a second.
+    let id = log.metricId ?? defined.current ?? metrics[0]?.id ?? null;
     if (id === null) {
       id = await createMetric(space.id, { kind });
       defined.current = id;

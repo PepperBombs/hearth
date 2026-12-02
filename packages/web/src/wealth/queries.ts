@@ -1,7 +1,8 @@
 /**
  * What Wealth reads and how it changes things. A space's Wealth is one
  * query per period of its line; the balances of a day, an account's
- * balances and a month's entries of Spending and Income are read for their
+ * balances, a month's entries of Spending and Income, and the space's
+ * metrics (the closed Spending and Income among them) are read for their
  * dialogs and lists. After every change, whether the
  * server made it or turned it down, all of the space's are loaded again, so
  * that the page shows what is saved.
@@ -46,6 +47,17 @@ export function useEntries(spaceId: string, metricId: string, range: { from: str
   return useQuery({
     queryKey: [...wealthKey(spaceId), "entries", metricId, range?.from ?? null, range?.to ?? null],
     queryFn: ({ signal }) => fetchEntries(spaceId, metricId, range, signal),
+    enabled,
+    retry: worthRetrying,
+    retryDelay: 600,
+  });
+}
+
+/** A space's metrics the person sees, closed ones too; none asked for while not `enabled`. */
+export function useMetrics(spaceId: string, enabled = true) {
+  return useQuery({
+    queryKey: [...wealthKey(spaceId), "metrics"],
+    queryFn: ({ signal }) => fetchMetrics(spaceId, signal),
     enabled,
     retry: worthRetrying,
     retryDelay: 600,

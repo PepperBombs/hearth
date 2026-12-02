@@ -716,8 +716,10 @@ budget keeps. "Log spending" / "记支出" and "Log income" / "记收入" open t
 sheet's first form, money's, in the person's currency at the category they
 chose last this month; in their own space the first log defines Spending
 or Income, and in a group its owners add each, saying who sees and logs
-it, as for an account. Budgets are set by whoever may change the
-Spending, one per category, in a currency of their own.
+it, as for an account. A closed one is out of the month, and listed as
+closed for whoever may change it, to be opened again. Budgets are set by
+whoever may change the Spending, one per category, in a currency of their
+own.
 
 **The page,** `/wealth` (the person's own) or `/wealth/:spaceId` (a group's
 they see money of), "Wealth" / "财富", switches at its top between "Yours"

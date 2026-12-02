@@ -6,8 +6,11 @@
  * currency at the category she chose last; budgets are set, changed and
  * taken away by whoever may change the Spending; a group's owners add
  * Spending saying who sees and logs it, and its members log as it says;
- * money in both currencies shows each one's own, then ≈ at the rate. The
- * whole web app is drawn against a stand-in for the server.
+ * money in both currencies shows each one's own, then ≈ at the rate; a
+ * first log whose answer is lost is kept once, in one Spending; a closed
+ * Spending is listed as closed, to be opened again. The whole web app is
+ * drawn against a stand-in for the server, which keeps a log once by its
+ * key, as the server does.
  */
 import type { Budget, Currency, Entry, Metric, Money, MonthFlow, Session, SpaceRole, Wealth } from "@hearth/shared";
 import { QueryClient } from "@tanstack/react-query";
@@ -68,6 +71,12 @@ class FakeServer {
   metrics: Kept[] = [];
   /** How many more POSTs of entries fail as a dropped connection would. */
   dropEntries = 0;
+  /** How many more POSTs of entries are kept, and then their answer is lost on a dropped connection. */
+  loseEntryAnswers = 0;
+  /** How many more POSTs of metrics define one, and then their answer is lost on a dropped connection. */
+  loseMetricAnswers = 0;
+  /** The entries logged by hand, by their metric and key: the same key again is the same entry, as on the server. */
+  private readonly keyed = new Map<string, Entry>();
   readonly changes: string[] = [];
   private serial = 0;
 
@@ -168,6 +177,10 @@ class FakeServer {
       const id = `k-new${String((this.serial += 1)).padStart(7, "0")}`;
       const { kind, ...fields } = body as Partial<Metric> & { kind: "spending" | "income" };
       this.metrics.push({ spaceId, metric: flowMetric(id, kind, fields), entries: [], budgets: [] });
+      if (this.loseMetricAnswers > 0) {
+        this.loseMetricAnswers -= 1;
+        throw new TypeError("Failed to fetch");
+      }
       return json(201, { id });
     }
     const one = /^metrics\/([^/]+)(?:\/(entries|budgets)(?:\/(.+))?)?$/.exec(rest);
@@ -175,13 +188,19 @@ class FakeServer {
     if (one && kept && one[2] === "entries" && method === "GET") {
       const from = params.get("from") ?? "0000-01-01";
       const to = params.get("to") ?? "9999-12-31";
-      return json(200, { entries: kept.entries.filter((entry) => entry.day >= from && entry.day <= to).reverse() });
+      // The newest first, as the server lists them: by day, then as written.
+      const listed = kept.entries
+        .filter((entry) => entry.day >= from && entry.day <= to)
+        .sort((a, b) => b.day.localeCompare(a.day) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+      return json(200, { entries: listed });
     }
     if (one && kept && one[2] === "entries" && method === "POST") {
       if (this.dropEntries > 0) {
         this.dropEntries -= 1;
         throw new TypeError("Failed to fetch");
       }
+      const keyed = this.keyed.get(`${kept.metric.id} ${String(body?.key)}`);
+      if (keyed) return json(200, keyed);
       const at = `${String(body?.day)}T09:00:00.000Z`;
       const entry: Entry = {
         id: `e-${String((this.serial += 1)).padStart(10, "0")}`,
@@ -198,6 +217,11 @@ class FakeServer {
         updatedAt: at,
       };
       kept.entries.push(entry);
+      this.keyed.set(`${kept.metric.id} ${String(body?.key)}`, entry);
+      if (this.loseEntryAnswers > 0) {
+        this.loseEntryAnswers -= 1;
+        throw new TypeError("Failed to fetch");
+      }
       return json(201, entry);
     }
     if (one && kept && one[2] === "budgets" && one[3]) {
@@ -372,6 +396,127 @@ describe("spending, income and budgets", () => {
     expect(posts.length).toBe(2);
     expect(posts[0]).toBe(posts[1]);
     expect(sent(server).at(-1)).toBe(`POST /api/spaces/${PERSONAL}/metrics/k-income0001/entries {"key":"…","day":"2026-12-16","value":250050,"currency":"USD","tag":"salary"}`);
+  });
+
+  it("keeps Lin's first log once, and her Spending once, when the answer to it is lost and she logs it again", async () => {
+    const server = new FakeServer();
+    // Her Spending is defined and the entry kept, but the connection drops before the answer comes.
+    server.loseEntryAnswers = 1;
+    start(server);
+    fireEvent.click(await screen.findByRole("button", { name: "Log spending" }));
+    const form = await screen.findByRole("dialog", { name: "Log spending" });
+    fireEvent.change(within(form).getByLabelText("Amount"), { target: { value: "35" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Chinese yuan" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Log" }));
+    expect(await screen.findByText("That could not be logged. Try again.")).toBeTruthy();
+    // The page has loaded her new Spending meanwhile; the sheet still holds what she typed, and sends it again.
+    await screen.findByRole("region", { name: "Spending" });
+    const again = screen.getByRole("dialog", { name: "Log spending" });
+    expect((within(again).getByLabelText("Amount") as HTMLInputElement).value).toBe("35");
+    fireEvent.click(within(again).getByRole("button", { name: "Log" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const posts = sent(server);
+    expect(posts).toEqual([
+      `POST /api/spaces/${PERSONAL}/metrics {"kind":"spending"}`,
+      `POST /api/spaces/${PERSONAL}/metrics/k-new0000001/entries {"key":"…","day":"${TODAY}","value":3500,"currency":"CNY","tag":"food"}`,
+      `POST /api/spaces/${PERSONAL}/metrics/k-new0000001/entries {"key":"…","day":"${TODAY}","value":3500,"currency":"CNY","tag":"food"}`,
+    ]);
+    expect(server.changes[1]).toBe(server.changes[2]);
+    expect(server.metrics.map((kept) => kept.entries.length)).toEqual([1]);
+  });
+
+  it("logs to the Spending Lin's first log defined, not to a second, when the answer to defining it is lost", async () => {
+    const server = new FakeServer();
+    server.loseMetricAnswers = 1;
+    start(server);
+    fireEvent.click(await screen.findByRole("button", { name: "Log spending" }));
+    const form = await screen.findByRole("dialog", { name: "Log spending" });
+    fireEvent.change(within(form).getByLabelText("Amount"), { target: { value: "35" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Log" }));
+    expect(await screen.findByText("That could not be logged. Try again.")).toBeTruthy();
+    await screen.findByRole("region", { name: "Spending" });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Log spending" })).getByRole("button", { name: "Log" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent(server)).toEqual([
+      `POST /api/spaces/${PERSONAL}/metrics {"kind":"spending"}`,
+      `POST /api/spaces/${PERSONAL}/metrics/k-new0000001/entries {"key":"…","day":"${TODAY}","value":3500,"currency":"USD","tag":"food"}`,
+    ]);
+    expect(server.metrics.map((kept) => kept.entries.length)).toEqual([1]);
+  });
+
+  it("offers a group's Spending its owners log to a member only when they are named on it", async () => {
+    const server = new FakeServer();
+    const household = flowMetric("k-household1", "spending", { name: "Household", loggers: "owners", people: [{ userId: LIN.id, mayLog: true }] });
+    server.metrics.push({ spaceId: FAMILY, metric: household, entries: [], budgets: [] });
+    // Kim sees it, as everyone in Family does, but is not named to log it.
+    server.me = KIM;
+    start(server, `/wealth/${FAMILY}`);
+    expect(await screen.findByRole("region", { name: "Household" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Log spending" })).toBeNull();
+    cleanup();
+
+    server.me = LIN;
+    start(server, `/wealth/${FAMILY}`);
+    expect(await screen.findByRole("button", { name: "Log spending" })).toBeTruthy();
+  });
+
+  it("keeps a closed Spending within reach, listed as closed, to be opened again", async () => {
+    const server = new FakeServer();
+    server.metrics.push({ spaceId: PERSONAL, metric: flowMetric("k-spending01", "spending"), entries: [], budgets: [] });
+    start(server);
+    const section = await screen.findByRole("region", { name: "Spending" });
+    fireEvent.click(within(section).getByRole("button", { name: "Change Spending" }));
+    const form = await screen.findByRole("dialog", { name: "Change Spending" });
+    fireEvent.click(within(form).getByRole("checkbox", { name: "Closed (kept for its history)" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Spending" })).toBeNull());
+
+    // Out of the month, it is listed as closed, and opened again from there.
+    const closed = await screen.findByRole("region", { name: "Closed" });
+    fireEvent.click(within(closed).getByRole("button", { name: "Change Spending" }));
+    const again = await screen.findByRole("dialog", { name: "Change Spending" });
+    fireEvent.click(within(again).getByRole("checkbox", { name: "Closed (kept for its history)" }));
+    fireEvent.click(within(again).getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByRole("region", { name: "Spending" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Closed" })).toBeNull());
+    expect(server.changes).toEqual([
+      `PATCH /api/spaces/${PERSONAL}/metrics/k-spending01 {"name":null,"archived":true}`,
+      `PATCH /api/spaces/${PERSONAL}/metrics/k-spending01 {"name":null,"archived":false}`,
+    ]);
+  });
+
+  it("starts the sheet at the category Lin chose last, not at the one of the latest day", async () => {
+    const server = new FakeServer();
+    const spending = flowMetric("k-spending01", "spending");
+    const entry = (id: string, day: string, tag: string, createdAt: string, createdBy = LIN.id): Entry => ({
+      id,
+      metricId: spending.id,
+      day,
+      at: null,
+      value: 1000,
+      currency: "USD",
+      tag,
+      note: null,
+      source: "hand",
+      createdBy,
+      createdAt,
+      updatedAt: createdAt,
+    });
+    server.metrics.push({
+      spaceId: PERSONAL,
+      metric: spending,
+      entries: [
+        entry("e-0000000001", "2026-12-10", "food", "2026-12-10T12:00:00.000Z"),
+        // Logged two days later for a day before: the category she chose last.
+        entry("e-0000000002", "2026-12-05", "transport", "2026-12-12T08:00:00.000Z"),
+      ],
+      budgets: [],
+    });
+    start(server);
+    fireEvent.click(await screen.findByRole("button", { name: "Log spending" }));
+    const form = await screen.findByRole("dialog", { name: "Log spending" });
+    expect((within(form).getByLabelText("Category") as HTMLSelectElement).value).toBe("transport");
   });
 
   it("changes and takes away a budget, and deletes an entry", async () => {

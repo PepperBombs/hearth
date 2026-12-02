@@ -30,8 +30,10 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   `account-dialog.tsx`, `card.tsx`, and from step 7 `month.tsx` (the
   month's Spending and Income, budgets and entries), `budget-dialog.tsx`,
   `flow-dialog.tsx` (a group's owners add Spending or Income; anyone who
-  may change one renames, closes or deletes it) and `audience.tsx` (who
-  sees and logs a group's money, shared with accounts); `money.ts` writes
+  may change one renames, closes or deletes it; a closed one is out of the
+  month and listed under "Closed", from `GET .../metrics`, to be opened
+  again) and `audience.tsx` (who sees and logs a group's money, shared
+  with accounts); `money.ts` writes
   and reads amounts in cents as Money did (`formatMoney` gives "CN¥" for
   yuan in English, as `Intl` writes it), `rules.ts` holds the server's
   rules of who may change and log a metric, for the page alone, and the
@@ -42,12 +44,16 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
 - The sheet a number is logged on is `src/numbers/sheet.tsx`: from step 7
   its money form (`MoneySheet`), opened by "Log spending" and "Log income"
   on Wealth's page, in the person's own currency at the category they
-  chose last this month; step 9 adds the rest. In the person's own space
-  the first log defines Spending or Income (`POST .../metrics`, then the
-  entry; a retry reuses the metric it defined). Each log's key is made
-  once per what it says, so a log sent again after a dropped connection is
-  the same entry. The dialog's name is the button's ("Log spending"), its
-  heading the metric's. Its forms are `noValidate`: a date past `max` would
+  chose last this month (that of the entry they logged last, whatever its
+  day); step 9 adds the rest. In the person's own space the first log
+  defines Spending or Income (`POST .../metrics`, then the entry; a retry
+  reuses the metric it defined, or the one the page has loaded since,
+  should the answer to defining it be lost). Each log's key is made once
+  per what it says, so a log sent again after a dropped connection is the
+  same entry; the form stays drawn when the page loads the metric its first
+  log defined, since drawing it afresh would make a new key. The dialog's
+  name is the button's ("Log spending"), its heading the metric's. Its
+  forms are `noValidate`: a date past `max` would
   otherwise stop the submit with the browser's own words, not the page's.
   "Update balances" sends only the boxes changed from the day's balance,
   each with a key made once per account, day and value.
