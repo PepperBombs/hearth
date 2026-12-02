@@ -14,7 +14,9 @@
  * deletes it once its name is sent. The session tells a group's owners how
  * many invitations it has pending. The people of a group no test set up
  * are drawn from the session. Each space's Wealth is answered as a test
- * sets it (`wealth`), with no account where none did. It answers for the chat too: the person's model
+ * sets it (`wealth`), with no account, Spending or Income where none did,
+ * and the entries of its metrics as `entries` holds them (none where a
+ * test set none). It answers for the chat too: the person's model
  * (`model`), their conversations in each space (`chats`), read, listed and
  * deleted, and a message, which its own made-up model answers with
  * "Noted: " and the message. All names and addresses are made up.
@@ -26,6 +28,7 @@ import {
   chatRequestSchema,
   chatSchema,
   createSpaceRequestSchema,
+  entryListSchema,
   leaveGroupRequestSchema,
   memberPatchSchema,
   metricListSchema,
@@ -40,6 +43,7 @@ import {
   type Chat,
   type ChatEvent,
   type ChatRequest,
+  type Entry,
   type ModelSettings,
   type PreferencesPatch,
   type Session,
@@ -134,8 +138,10 @@ export class FakeApi {
   groups: Record<string, SpacePeople> = {};
   /** How many entries the person logged in each group's Wealth, by space ID: none where a test set none. */
   myEntries: Record<string, number> = {};
-  /** What GET /api/spaces/:spaceId/wealth answers, by space ID: a Wealth with no account where a test set none. Checked against the contract. */
+  /** What GET /api/spaces/:spaceId/wealth answers, by space ID: a Wealth with no account, Spending or Income where a test set none. Checked against the contract. */
   wealth: Record<string, Wealth> = {};
+  /** What GET /api/spaces/:spaceId/metrics/:metricId/entries answers, by metric ID, the newest first: none where a test set none. */
+  entries: Record<string, Entry[]> = {};
   people: KnownPerson[] = [];
   /** Every change asked of the routes for groups, as "METHOD path body". */
   readonly groupChanges: string[] = [];
@@ -215,6 +221,11 @@ export class FakeApi {
 
     const forWealth = /^\/api\/spaces\/([^/]+)\/(wealth|metrics|my-entries)$/.exec(path);
     if (forWealth && method === "GET") return answer(this.answerForWealth(forWealth[1] ?? "", forWealth[2] ?? ""));
+    const forEntries = /^\/api\/spaces\/([^/]+)\/metrics\/([^/]+)\/entries$/.exec(path);
+    if (forEntries && method === "GET") {
+      if (!this.current.spaces.some((space) => space.id === forEntries[1])) return fail({ status: 404, code: "not_found", message: "Sample failure" });
+      return route.fulfill({ json: entryListSchema.parse({ entries: this.entries[forEntries[2] ?? ""] ?? [] }) });
+    }
 
     const forGroups = this.answerForGroups(path, method, body);
     if (forGroups) {
@@ -233,17 +244,22 @@ export class FakeApi {
   private answerForWealth(spaceId: string, part: string): { json?: unknown; status?: number } | Failure {
     const space = this.current.spaces.find((candidate) => candidate.id === spaceId);
     if (!space) return { status: 404, code: "not_found", message: "Sample failure" };
+    const today = new Date().toISOString().slice(0, 10);
     const wealth = this.wealth[spaceId] ?? {
-      today: new Date().toISOString().slice(0, 10),
+      today,
       rate: null,
       accounts: [],
       byCurrency: [],
       worth: null,
       line: null,
       notices: [],
+      month: { ...monthOf(today), flows: [] },
     };
     if (part === "wealth") return { json: wealthSchema.parse(wealth) };
-    if (part === "metrics") return { json: metricListSchema.parse({ metrics: wealth.accounts.map((account) => account.metric) }) };
+    if (part === "metrics") {
+      const metrics = [...wealth.accounts.map((account) => account.metric), ...wealth.month.flows.map((flow) => flow.metric)];
+      return { json: metricListSchema.parse({ metrics }) };
+    }
     if (space.kind !== "group") return { status: 409, code: "conflict", message: "Sample failure" };
     return { json: { count: this.myEntries[spaceId] ?? 0 } };
   }
@@ -468,10 +484,19 @@ export class FakeApi {
   }
 }
 
+/** The first and last days of a day's month ("2026-12-15": 1 and 31 December). */
+function monthOf(day: string): { from: string; to: string } {
+  const first = new Date(`${day.slice(0, 7)}-01T00:00:00Z`);
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+  return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+}
+
 /**
  * A Wealth of the person's own with two accounts, checking in dollars and
- * savings in yuan, at 7.2 yuan to a dollar, and three months of its line,
- * for pages that should look lived in. Checked against the contract.
+ * savings in yuan, at 7.2 yuan to a dollar, and three months of its line;
+ * and the month's Spending in yuan, ¥155 of it, ¥35 of a food budget of
+ * ¥1,000 and ¥120 outside budgets; for pages that should look lived in.
+ * Checked against the contract.
  */
 export function sampleWealth(today = new Date().toISOString().slice(0, 10)): Wealth {
   const account = (id: string, name: string, currency: "USD" | "CNY", type: "checking" | "savings", balance: number) => ({
@@ -501,6 +526,7 @@ export function sampleWealth(today = new Date().toISOString().slice(0, 10)): Wea
   });
   const start = new Date(`${today}T00:00:00Z`);
   start.setUTCDate(start.getUTCDate() - 91);
+  const yuan = (amount: number) => ({ byCurrency: [{ currency: "CNY" as const, amount }], sum: { currency: "CNY" as const, amount, approximate: false } });
   return wealthSchema.parse({
     today,
     rate: 7.2,
@@ -519,6 +545,30 @@ export function sampleWealth(today = new Date().toISOString().slice(0, 10)): Wea
       ],
     },
     notices: [],
+    month: {
+      ...monthOf(today),
+      flows: [
+        {
+          metric: {
+            ...account("k-sample0003", "Spending", "USD", "checking", 0).metric,
+            kind: "spending",
+            name: null,
+            daily: "sum",
+            better: "lower",
+            color: "teal",
+            currency: null,
+            account: null,
+          },
+          total: yuan(15500),
+          categories: [
+            { category: "food", spent: yuan(3500), budget: { category: "food", amount: 100000, currency: "CNY" } },
+            { category: "shopping", spent: yuan(12000), budget: null },
+          ],
+          budgets: { limit: yuan(100000), spent: yuan(3500) },
+          outside: yuan(12000),
+        },
+      ],
+    },
   });
 }
 

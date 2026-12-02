@@ -20,7 +20,16 @@ const FAMILY = "space-family";
 const TRENDING_BACK = "GitHub Trending comes back as a page of its own, in your personal space. What it held there is kept until then.";
 
 /** A Wealth with no account yet. */
-const NO_WEALTH: Wealth = { today: "2026-12-02", rate: null, accounts: [], byCurrency: [], worth: null, line: null, notices: [] };
+const NO_WEALTH: Wealth = {
+  today: "2026-12-02",
+  rate: null,
+  accounts: [],
+  byCurrency: [],
+  worth: null,
+  line: null,
+  notices: [],
+  month: { from: "2026-12-01", to: "2026-12-31", flows: [] },
+};
 
 /** An account of Sam's own, with its balance today. */
 function account(id: string, name: string, currency: Currency, balance: number): WealthAccount {
@@ -67,6 +76,7 @@ const SAMS_WEALTH: Wealth = {
     ],
   },
   notices: [],
+  month: { from: "2026-12-01", to: "2026-12-31", flows: [] },
 };
 
 function sessionWith(held: { personal?: Held[]; family?: Held[] } = {}, user: Partial<Session["user"]> = {}): Session {

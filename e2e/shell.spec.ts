@@ -227,7 +227,7 @@ test.describe("shell on a phone", () => {
     await expect(tabs.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
   });
 
-  test("keeps every screen inside the edges, the dashboard's notes and Wealth too, in both languages", async ({ page, api }) => {
+  test("keeps every screen inside the edges, the dashboard's notes and Wealth with its month too, in both languages", async ({ page, api }) => {
     api.wealth[PERSONAL_SPACE] = sampleWealth();
     for (const locale of ["en", "zh"] as const) {
       api.setSession(sessionHolding({ locale, name: "A person with quite a long name indeed" }));
@@ -237,6 +237,8 @@ test.describe("shell on a phone", () => {
         if (path === "/") await expect(page.locator("[data-held-note]")).toHaveCount(1);
         if (path === "/") await expect(page.getByTestId("wealth-card").getByRole("img")).toBeVisible();
         if (path === "/wealth") await expect(page.getByTestId("worth-total")).toBeVisible();
+        // The month's spending against its budget, and what was spent outside budgets.
+        if (path === "/wealth") await expect(page.getByTestId("outside-budgets")).toBeVisible();
         await expectNothingPastTheEdge(page);
       }
     }

@@ -2,10 +2,12 @@
  * Wealth (docs/quantified.md, "Wealth"): `/wealth`, the person's own, or
  * `/wealth/:spaceId`, a group's they see money of, switched between at its
  * top. Net worth today, ≈ in the person's currency at the space's rate,
- * with assets and debts; its line over 3 months, a year or all of it, with
- * what changed since its first day; the accounts, with "Update balances";
- * the space's rate; and for its owners what a move of Money's data did,
- * until one of them closes it. Never across spaces: each space's own.
+ * with assets and debts; the month's spending and income, with Spending's
+ * budgets (./month.tsx); net worth's line over 3 months, a year or all of
+ * it, with what changed since its first day; the accounts, with "Update
+ * balances"; the space's rate; and for its owners what a move of Money's
+ * data did, until one of them closes it. Never across spaces: each space's
+ * own.
  */
 import { WEALTH_RANGES, timeZoneOf, type Currency, type Space, type Wealth, type WealthAccount, type WealthNotice, type WealthRange } from "@hearth/shared";
 import { History, Landmark, Plus, RefreshCw, Scale, X } from "lucide-react";
@@ -21,6 +23,7 @@ import { useSession } from "../session/session";
 import { Button, Dialog, EmptyState, Field, IconButton, Input, Row, Rows, Segmented, Tag, chipClass } from "../ui";
 import { AccountDialog } from "./account-dialog";
 import { closeNotices, putRate } from "./api";
+import { MonthCard } from "./month";
 import { formatDayOf, formatMomentDay, formatMoney, formatRate, isOwed } from "./money";
 import { useWealth, useWealthChange, useWealthGroups } from "./queries";
 import { TYPE_LABELS, accountName, mayChange } from "./rules";
@@ -140,6 +143,7 @@ function SpaceWealth({ space }: { space: Space }) {
       <p role="status" className="text-xs text-fg-2 empty:hidden">
         {saved}
       </p>
+      <MonthCard space={space} wealth={data} onSaved={setSaved} />
       {data.accounts.length > 0 ? (
         <>
           <HistoryCard wealth={data} range={range} onRange={setRange} loading={wealth.isPlaceholderData} />
@@ -374,7 +378,8 @@ function RateCard({ space, wealth }: { space: Space; wealth: Wealth }) {
   const owner = mayChange(space);
   const text = typed ?? (wealth.rate === null ? "" : String(wealth.rate));
 
-  if (wealth.accounts.length === 0 || (!owner && wealth.rate === null)) return null;
+  // Wanted where dollars and yuan may be added up: accounts, spending or income.
+  if ((wealth.accounts.length === 0 && wealth.month.flows.length === 0) || (!owner && wealth.rate === null)) return null;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

@@ -5,16 +5,14 @@
  * who logs one, a value its kind holds, a day not ahead of its writer's
  * today. No SQL: the callers read what is checked, in their transaction.
  */
-import { KINDS, LATER_KINDS, timeZoneOf, type Metric, type MetricKind, type User } from "@hearth/shared";
+import { FLOW_KINDS, KINDS, timeZoneOf, type FlowKind, type Metric, type MetricKind, type User } from "@hearth/shared";
 import { addDays, localTime } from "../days";
 import type { Membership } from "../db/people";
 import { Refusal } from "../http/errors";
 
-/** 400 for Spending and Income, which come with step 7 (docs/quantified.md, "Build steps"). */
-export function refuseLater(kind: MetricKind, place = "kind"): void {
-  if ((LATER_KINDS as readonly MetricKind[]).includes(kind)) {
-    throw new Refusal(400, "invalid_request", `${place}: Spending and Income come later.`, place);
-  }
+/** Whether a kind is Spending or Income, whose entries each keep the currency they were spent or earned in. */
+export function isFlow(kind: MetricKind): kind is FlowKind {
+  return (FLOW_KINDS as readonly MetricKind[]).includes(kind);
 }
 
 /** 403 for a member of a group changing what its owners change. */

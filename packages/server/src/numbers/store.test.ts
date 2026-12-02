@@ -5,16 +5,16 @@
  * key, changing and deleting an entry, and reading a metric's entries; who
  * writes, by space and role; and what is refused: a group's metric of any
  * kind but Wealth's (the database refuses it too: db/numbers-schema.test.ts),
- * Spending and Income until step 7, 30 February, a day too far ahead and a
- * value out of its kind's range. Accounts came with Wealth (step 6): who
- * sees and logs a group's money is in seen.test.ts, net worth in
- * src/wealth. Sample people and numbers only.
+ * 30 February, a day too far ahead and a value out of its kind's range.
+ * Accounts came with Wealth (step 6), Spending and Income with step 7, each
+ * entry of theirs in its own currency: who sees and logs a group's money is
+ * in seen.test.ts, net worth, the month and budgets in src/wealth. Sample
+ * people and numbers only.
  */
 import {
   entryListSchema,
   entrySchema,
   KINDS,
-  LATER_KINDS,
   METRIC_COLORS,
   METRIC_KINDS,
   metricListSchema,
@@ -119,11 +119,22 @@ describe("defining a metric in one's own space", () => {
     expect((await metricsOf(LIN, w.linsSpace)).map((metric) => metric.daily)).toEqual(["sum"]);
   });
 
-  it("refuses Spending and Income, which come with step 7", async () => {
-    for (const kind of LATER_KINDS) {
-      await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.linsSpace}/metrics`, { kind }), 400, "invalid_request", "kind");
+  it("takes Spending and Income, named by their kind or the person's words, with no currency or type of their own", async () => {
+    const spending = await w.define(LIN, w.linsSpace, { kind: "spending" });
+    const income = await w.define(LIN, w.linsSpace, { kind: "income", name: "Side work" });
+    expect((await metricsOf(LIN, w.linsSpace)).map(({ id, kind, name, unit, currency, account, daily, better, seenBy, loggers, people }) => ({ id, kind, name, unit, currency, account, daily, better, seenBy, loggers, people }))).toEqual([
+      { id: spending, kind: "spending", name: null, unit: null, currency: null, account: null, daily: "sum", better: "lower", seenBy: "members", loggers: "members", people: [] },
+      { id: income, kind: "income", name: "Side work", unit: null, currency: null, account: null, daily: "sum", better: "higher", seenBy: "members", loggers: "members", people: [] },
+    ]);
+    for (const [body, place] of [
+      [{ kind: "spending", currency: "CNY" }, "currency"],
+      [{ kind: "income", account: "cash" }, "account"],
+      [{ kind: "spending", daily: "last" }, "daily"],
+      [{ kind: "spending", unit: "yuan" }, "unit"],
+    ] as const) {
+      await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.linsSpace}/metrics`, body), 400, "invalid_request", place);
     }
-    expect(numbers().metrics).toEqual([]);
+    expect(numbers().metrics.length).toBe(2);
   });
 
   it("takes an account with its name, currency and type, seen and logged by its person alone", async () => {
@@ -243,19 +254,23 @@ describe("who writes, by space and role", () => {
     expect(w.errors).toEqual([]);
   });
 
-  it("in a group, its owners define its metrics, and only accounts until Spending and Income come", async () => {
+  it("in a group, its owners define its metrics, of Wealth's kinds alone: accounts, Spending and Income", async () => {
     const account = { kind: "balance", name: "Joint account", currency: "USD" };
     await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.family}/metrics`, { kind: "spending" }), 403, "forbidden");
     await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.family}/metrics`, { kind: "steps" }), 403, "forbidden");
     await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.family}/metrics`, account), 403, "forbidden");
     await expectRefusal(await w.call(SAM, "POST", `/api/spaces/${w.family}/metrics`, { kind: "steps" }), 400, "invalid_request", "kind");
-    await expectRefusal(await w.call(SAM, "POST", `/api/spaces/${w.family}/metrics`, { kind: "spending" }), 400, "invalid_request", "kind");
+    await expectRefusal(await w.call(SAM, "POST", `/api/spaces/${w.family}/metrics`, { kind: "own", name: "Takeaway nights" }), 400, "invalid_request", "kind");
     await expectRefusal(await w.call(SAM, "POST", `/api/spaces/${w.family}/metrics`, { kind: "balance" }), 400, "invalid_request", "name");
     await expectRefusal(await w.call(NOA, "POST", `/api/spaces/${w.family}/metrics`, account), 404, "not_found");
     expect(numbers().metrics).toEqual([]);
     const id = await w.define(SAM, w.family, { ...account, seenBy: "listed", loggers: "owners", people: [{ userId: w.lin.id, mayLog: true }] });
-    expect((await metricsOf(SAM, w.family)).map(({ id, seenBy, loggers, people }) => ({ id, seenBy, loggers, people }))).toEqual([
-      { id, seenBy: "listed", loggers: "owners", people: [{ userId: w.lin.id, mayLog: true }] },
+    const spending = await w.define(SAM, w.family, { kind: "spending", name: "Household", seenBy: "owners" });
+    const income = await w.define(SAM, w.family, { kind: "income", loggers: "owners", people: [{ userId: w.kim.id, mayLog: true }] });
+    expect((await metricsOf(SAM, w.family)).map(({ id, kind, seenBy, loggers, people }) => ({ id, kind, seenBy, loggers, people }))).toEqual([
+      { id, kind: "balance", seenBy: "listed", loggers: "owners", people: [{ userId: w.lin.id, mayLog: true }] },
+      { id: spending, kind: "spending", seenBy: "owners", loggers: "members", people: [] },
+      { id: income, kind: "income", seenBy: "members", loggers: "owners", people: [{ userId: w.kim.id, mayLog: true }] },
     ]);
   });
 
@@ -454,6 +469,7 @@ describe("logging a value", () => {
       day: "2026-12-01",
       at: "2026-12-01T07:05:00+08:00",
       value: 390,
+      currency: null,
       tag: "Nap",
       note: "Woke at six",
       source: "hand",
@@ -536,7 +552,8 @@ describe("logging a value", () => {
     ["a key of 101 characters", { key: "x".repeat(101) }, "key"],
     ["a tag of 41 characters", { tag: "x".repeat(41) }, "tag"],
     ["a note of 501 characters", { note: "x".repeat(501) }, "note"],
-    ["a currency, which comes with Wealth", { currency: "USD" }, undefined],
+    ["a currency, which Spending and Income alone take", { currency: "USD" }, "currency"],
+    ["a currency it does not keep", { currency: "EUR" }, "currency"],
     // SQLite's length() stops at a NUL character, so the database's own checks would refuse these.
     ["a key with a NUL character", { key: "\u0000" }, "key"],
     ["a tag with a NUL character", { tag: "\u0000Nap" }, "tag"],
@@ -568,6 +585,65 @@ describe("logging a value", () => {
     expect((await w.call(LIN, "PATCH", metricPath(w.linsSpace, sleep), { archived: true })).status).toBe(200);
     const entry = await w.log(LIN, w.linsSpace, sleep, { key: "late", day: "2026-11-30", value: 400, note: "   " });
     expect(rows("SELECT id, note FROM entries")).toEqual([{ id: entry.id, note: null }]);
+  });
+});
+
+describe("logging spending and income", () => {
+  let spending: string;
+  let income: string;
+  beforeEach(async () => {
+    spending = await w.define(LIN, w.linsSpace, { kind: "spending" });
+    income = await w.define(LIN, w.linsSpace, { kind: "income" });
+  });
+  const post = (body: unknown, metricId = spending, who = LIN, spaceId = w.linsSpace) => w.call(who, "POST", `${metricPath(spaceId, metricId)}/entries`, body);
+
+  it("keeps each entry in the currency it was spent or earned in, with its category and note", async () => {
+    const lunch = await post({ key: "lunch", day: "2026-12-01", value: 3500, currency: "CNY", tag: " food ", note: "Noodles" });
+    expect(lunch.status).toBe(201);
+    expect(entrySchema.strict().parse(await lunch.json())).toMatchObject({ metricId: spending, value: 3500, currency: "CNY", tag: "food", note: "Noodles" });
+    const pay = await post({ key: "pay", day: "2026-12-01", value: 500_000, currency: "USD", tag: "salary" }, income);
+    expect(pay.status).toBe(201);
+    expect(rows("SELECT metric_id AS metricId, value, currency, tag FROM entries ORDER BY value")).toEqual([
+      { metricId: spending, value: 3500, currency: "CNY", tag: "food" },
+      { metricId: income, value: 500_000, currency: "USD", tag: "salary" },
+    ]);
+    // Sent again, the same entry, whatever currency the second time names.
+    const again = await post({ key: "lunch", day: "2026-12-01", value: 3500, currency: "USD", tag: "food" });
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { currency: string }).currency).toBe("CNY");
+  });
+
+  it("keeps an entry sent without a currency in the writer's own: chosen, else by their language", async () => {
+    // Lin has chosen none, and reads Hearth in Chinese: yuan; in English, dollars.
+    expect(((await (await post({ key: "a", day: "2026-12-01", value: 1200 })).json()) as { currency: string }).currency).toBe("CNY");
+    expect((await w.call(LIN, "PATCH", "/api/me", { locale: "en" })).status).toBe(200);
+    expect(((await (await post({ key: "b", day: "2026-12-01", value: 1200 })).json()) as { currency: string }).currency).toBe("USD");
+    expect((await w.call(LIN, "PATCH", "/api/me", { currency: "CNY" })).status).toBe(200);
+    expect(((await (await post({ key: "c", day: "2026-12-01", value: 1200 }, income)).json()) as { currency: string }).currency).toBe("CNY");
+  });
+
+  it("takes whole cents or fen from 0 to under 10^12, and refuses a currency it does not keep", async () => {
+    for (const value of [0, 999_999_999_999]) expect((await post({ key: `v${value}`, day: "2026-12-01", value, currency: "CNY" })).status).toBe(201);
+    for (const value of [-1, 12.5, 1e12]) {
+      await expectRefusal(await post({ key: `bad${value}`, day: "2026-12-01", value, currency: "CNY" }), 400, "invalid_request", "value");
+    }
+    await expectRefusal(await post({ key: "eur", day: "2026-12-01", value: 100, currency: "EUR" }), 400, "invalid_request", "currency");
+    // An account's entries are in its own currency: none other is taken.
+    const wallet = await w.define(LIN, w.linsSpace, { kind: "balance", name: "Wallet", currency: "USD" });
+    await expectRefusal(await post({ key: "w", day: "2026-12-01", value: 100, currency: "USD" }, wallet), 400, "invalid_request", "currency");
+    expect(rows("SELECT count(*) AS n FROM entries")).toEqual([{ n: 2 }]);
+  });
+
+  it("is logged to a group's Spending by whoever may log it, each entry by its writer", async () => {
+    const household = await w.define(SAM, w.family, { kind: "spending", name: "Household", loggers: "owners", people: [{ userId: w.lin.id, mayLog: true }] });
+    expect((await post({ key: "lin-1", day: "2026-12-01", value: 4200, currency: "CNY", tag: "groceries" }, household, LIN, w.family)).status).toBe(201);
+    expect((await post({ key: "sam-1", day: "2026-12-01", value: 1500, currency: "USD", tag: "food" }, household, SAM, w.family)).status).toBe(201);
+    await expectRefusal(await post({ key: "kim-1", day: "2026-12-01", value: 100 }, household, KIM, w.family), 403, "forbidden");
+    await expectRefusal(await post({ key: "noa-1", day: "2026-12-01", value: 100 }, household, NOA, w.family), 404, "not_found");
+    expect(rows("SELECT created_by AS writer, currency FROM entries WHERE space_id = ? ORDER BY value", w.family)).toEqual([
+      { writer: w.sam.id, currency: "USD" },
+      { writer: w.lin.id, currency: "CNY" },
+    ]);
   });
 });
 

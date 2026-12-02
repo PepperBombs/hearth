@@ -20,7 +20,7 @@
  * anywhere but `leaderboard.ts`, takes the rows with `detail = 'all'`, and
  * a test that reads the source holds it (seen.test.ts).
  */
-import type { Entry, Metric, MetricPerson } from "@hearth/shared";
+import type { Budget, Entry, Metric, MetricPerson } from "@hearth/shared";
 import type { Db } from "../db/database";
 
 /** The fragment, bound with `@viewer`: put it in a statement as `WITH seen AS (${SEEN})`. */
@@ -37,7 +37,7 @@ export const METRIC_COLUMNS = `x.id, x.kind, x.name, x.unit, x.daily, x.better, 
        x.currency, x.account, x.seen_by AS seenBy, x.loggers`;
 
 /** An entry's columns as the contract has them, from `entries e`. */
-export const ENTRY_COLUMNS = `e.id, e.metric_id AS metricId, e.day, e.at, e.value, e.tag, e.note, e.source,
+export const ENTRY_COLUMNS = `e.id, e.metric_id AS metricId, e.day, e.at, e.value, e.currency, e.tag, e.note, e.source,
        e.created_by AS createdBy, e.created_at AS createdAt, e.updated_at AS updatedAt`;
 
 /** Who looks, where. */
@@ -115,4 +115,21 @@ export function seenEntry(db: Db, looking: Looking & { entryId: string }): (Entr
     )
     .get(looking) as (Entry & { kind: Metric["kind"] }) | undefined;
   return row ?? null;
+}
+
+/** A budget of a metric of the space's Spending, with its metric. */
+export type SeenBudget = Budget & { metricId: string };
+
+/** The budgets of the space's metrics the person sees whole, by metric and category. */
+export function seenBudgets(db: Db, looking: Looking): SeenBudget[] {
+  return db
+    .prepare(
+      `WITH seen AS (${SEEN})
+       SELECT b.metric_id AS metricId, b.category, b.amount, b.currency
+         FROM budgets b
+        WHERE b.space_id = @spaceId
+          AND EXISTS (SELECT 1 FROM seen s WHERE s.space_id = b.space_id AND s.metric_id = b.metric_id AND s.detail = 'all')
+        ORDER BY b.metric_id, b.category`,
+    )
+    .all(looking) as SeenBudget[];
 }

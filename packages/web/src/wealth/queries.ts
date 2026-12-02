@@ -1,14 +1,15 @@
 /**
  * What Wealth reads and how it changes things. A space's Wealth is one
- * query per period of its line; the balances of a day and an account's
- * balances are read for their dialogs. After every change, whether the
+ * query per period of its line; the balances of a day, an account's
+ * balances and a month's entries of Spending and Income are read for their
+ * dialogs and lists. After every change, whether the
  * server made it or turned it down, all of the space's are loaded again, so
  * that the page shows what is saved.
  */
-import type { Space, WealthRange } from "@hearth/shared";
+import { WEALTH_KINDS, type Space, type WealthRange } from "@hearth/shared";
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiRequestError } from "../session/api";
-import { fetchAccountEntries, fetchBalancesOn, fetchMetrics, fetchWealth } from "./api";
+import { fetchBalancesOn, fetchEntries, fetchMetrics, fetchWealth } from "./api";
 
 /** Every key of a space's Wealth starts with this. */
 export const wealthKey = (spaceId: string) => ["wealth", spaceId] as const;
@@ -40,11 +41,12 @@ export function useBalancesOn(spaceId: string, day: string | null) {
   });
 }
 
-/** An account's balances, the newest first. */
-export function useAccountEntries(spaceId: string, metricId: string) {
+/** A metric's entries, the newest first: all of them, or those from and to two days (a month's); none asked for while not `enabled`. */
+export function useEntries(spaceId: string, metricId: string, range: { from: string; to: string } | null = null, enabled = true) {
   return useQuery({
-    queryKey: [...wealthKey(spaceId), "entries", metricId],
-    queryFn: ({ signal }) => fetchAccountEntries(spaceId, metricId, signal),
+    queryKey: [...wealthKey(spaceId), "entries", metricId, range?.from ?? null, range?.to ?? null],
+    queryFn: ({ signal }) => fetchEntries(spaceId, metricId, range, signal),
+    enabled,
     retry: worthRetrying,
     retryDelay: 600,
   });
@@ -52,8 +54,8 @@ export function useAccountEntries(spaceId: string, metricId: string) {
 
 /**
  * The groups whose Wealth the person may open: each group they own, and
- * each other group with an account they see. Answers the groups, in the
- * session's order, as each becomes known.
+ * each other group with an account, Spending or Income they see. Answers
+ * the groups, in the session's order, as each becomes known.
  */
 export function useWealthGroups(spaces: readonly Space[]): Space[] {
   const groups = spaces.filter((space) => space.kind === "group");
@@ -66,7 +68,11 @@ export function useWealthGroups(spaces: readonly Space[]): Space[] {
       retryDelay: 600,
     })),
   });
-  const seen = new Set(asked.filter((_space, index) => answers[index]?.data?.some((metric) => metric.kind === "balance")).map((space) => space.id));
+  const seen = new Set(
+    asked
+      .filter((_space, index) => answers[index]?.data?.some((metric) => (WEALTH_KINDS as readonly string[]).includes(metric.kind)))
+      .map((space) => space.id),
+  );
   return groups.filter((space) => space.role === "owner" || seen.has(space.id));
 }
 

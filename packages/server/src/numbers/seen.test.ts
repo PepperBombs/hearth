@@ -69,11 +69,15 @@ describe("SEEN's first part", () => {
     const samsSleep = await w.define(SAM, w.samsSpace, { kind: "sleep" });
     await w.log(SAM, w.samsSpace, samsSleep, { key: "sam-1", day: "2026-12-01", value: 400 });
 
-    // Her account too, with a balance of the marker's digits.
+    // Her account too, with a balance of the marker's digits, and her spending with its category, note and budget.
     const account = await w.define(LIN, w.linsSpace, { kind: "balance", name: `Account ${MARKER}`, currency: "CNY" });
     await w.log(LIN, w.linsSpace, account, { key: `balance-${MARKER}`, day: "2026-12-01", value: 7_300_123 });
+    const spending = await w.define(LIN, w.linsSpace, { kind: "spending" });
+    await w.log(LIN, w.linsSpace, spending, { key: `spent-${MARKER}`, day: "2026-12-01", value: 4_300_457, currency: "CNY", tag: `cat-${MARKER}`, note: `paid-${MARKER}` });
+    const budget = `/api/spaces/${w.linsSpace}/metrics/${spending}/budgets/cat-${MARKER}`;
+    expect((await w.call(LIN, "PUT", budget, { amount: 5_100_789, currency: "CNY" })).status).toBe(204);
 
-    const secrets = [MARKER, metricId, account, entry.id, "07:05:00+08:00", "1234.5", "7300123"];
+    const secrets = [MARKER, metricId, account, spending, entry.id, "07:05:00+08:00", "1234.5", "7300123", "4300457", "5100789"];
     const answers: { asked: string; body: string }[] = [];
     for (const path of [
       "/api/session",
@@ -94,6 +98,8 @@ describe("SEEN's first part", () => {
       `/api/spaces/${w.linsSpace}/balances?day=2026-12-01`,
       `/api/spaces/${w.samsSpace}/metrics/${metricId}/entries`,
       `/api/spaces/${w.samsSpace}/metrics/${account}/days?from=2026-11-01&to=2026-12-31`,
+      `/api/spaces/${w.linsSpace}/metrics/${spending}/entries`,
+      `/api/spaces/${w.samsSpace}/metrics/${spending}/entries`,
     ]) {
       for (const who of [SAM, KIM, NOA]) answers.push({ asked: `${who} ${path}`, body: await (await w.call(who, "GET", path)).text() });
     }
@@ -104,7 +110,12 @@ describe("SEEN's first part", () => {
     // Lin herself reads them all.
     const own = await (await w.call(LIN, "GET", `/api/spaces/${w.linsSpace}/metrics/${metricId}/entries`)).text();
     for (const secret of [MARKER, entry.id, "07:05:00+08:00", "1234.5"]) expect(own).toContain(secret);
-    expect(await (await w.call(LIN, "GET", `/api/spaces/${w.linsSpace}/wealth`)).text()).toContain("7300123");
+    const linsWealth = await (await w.call(LIN, "GET", `/api/spaces/${w.linsSpace}/wealth`)).text();
+    for (const secret of ["7300123", "4300457", "5100789", `cat-${MARKER}`]) expect(linsWealth).toContain(secret);
+    for (const who of [SAM, KIM, NOA]) {
+      await expectRefusal(await w.call(who, "PUT", budget, { amount: 1, currency: "CNY" }), 404, "not_found");
+      await expectRefusal(await w.call(who, "DELETE", budget), 404, "not_found");
+    }
     await expectRefusal(await w.call(SAM, "PATCH", `/api/spaces/${w.linsSpace}/entries/${entry.id}`, { note: "Seen" }), 404, "not_found");
     await expectRefusal(
       await w.call(SAM, "POST", `/api/spaces/${w.linsSpace}/balances`, { day: "2026-12-01", balances: [{ metricId: account, value: 1, key: "sam-1" }] }),

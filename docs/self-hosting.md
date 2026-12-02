@@ -358,8 +358,9 @@ The release that brought Wealth (step 6) moves Money's accounts, balances,
 spending, income, budgets and rate into Wealth the first time it starts
 (migration 15), seen by exactly whoever could open each Money, and tells
 each space's owners on its Wealth page what was moved and what was not
-carried over. Money's own rows stay in the database, unread, until the
-release that brings GitHub Trending back drops them.
+carried over. From step 7, its page shows the moved spending and income
+again, the month's against its budgets. Money's own rows stay in the database,
+unread, until the release that brings GitHub Trending back drops them.
 
 ## What the server connects to
 

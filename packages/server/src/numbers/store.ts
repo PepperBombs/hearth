@@ -1,6 +1,6 @@
 /**
  * Where numbers are written: metrics, the people named on a group's money,
- * entries, a space's rate and what a move from Money did
+ * entries, Spending's budgets, a space's rate and what a move from Money did
  * (docs/quantified.md, "Data model"), and the reads a write needs. Every
  * statement names its space (`space_id = @spaceId`, or `@spaceId` bound to
  * `space_id` in an INSERT), and the SQL about numbers lives in
@@ -211,7 +211,7 @@ export type NewEntry = {
   day: string;
   at: string | null;
   value: number;
-  /** Money's: an account's balance is in its currency. */
+  /** Money's: an account's balance is in its currency, Spending's and Income's in the one it was spent or earned in. */
   currency: Currency | null;
   tag: string | null;
   note: string | null;
@@ -304,6 +304,36 @@ export function listEntries(db: Db, range: { spaceId: string; metricId: string; 
         LIMIT @limit`,
     )
     .all({ ...range, limit: MAX_ENTRIES_READ }) as Entry[];
+}
+
+/**
+ * Sets the most to spend each month on a category of a metric of Spending,
+ * in place of the budget it had; who first set it stays its writer. The
+ * caller holds the transaction, and has checked who may, and that the
+ * metric is Spending.
+ */
+export function setBudget(
+  db: Db,
+  budget: { spaceId: string; metricId: string; category: string; amount: number; currency: Currency; createdBy: string },
+  now: string,
+): void {
+  const values = { ...budget, now };
+  const changed = db
+    .prepare(
+      `UPDATE budgets SET amount = @amount, currency = @currency, updated_at = @now
+        WHERE space_id = @spaceId AND metric_id = @metricId AND category = @category`,
+    )
+    .run(values).changes;
+  if (changed > 0) return;
+  db.prepare(
+    `INSERT INTO budgets (space_id, metric_id, category, amount, currency, created_by, updated_at)
+     VALUES (@spaceId, @metricId, @category, @amount, @currency, @createdBy, @now)`,
+  ).run(values);
+}
+
+/** Takes a category's budget away. False when it had none. */
+export function deleteBudget(db: Db, target: { spaceId: string; metricId: string; category: string }): boolean {
+  return db.prepare("DELETE FROM budgets WHERE space_id = @spaceId AND metric_id = @metricId AND category = @category").run(target).changes === 1;
 }
 
 /** A space's yuan to a dollar, or null when none is set. */

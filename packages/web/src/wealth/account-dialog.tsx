@@ -13,9 +13,6 @@ import {
   type AccountType,
   type Currency,
   type Entry,
-  type Loggers,
-  type MetricPerson,
-  type SeenBy,
   type Space,
   type WealthAccount,
 } from "@hearth/shared";
@@ -27,9 +24,10 @@ import { failureCode } from "../session/api";
 import { usePreferences } from "../session/preferences";
 import { useSession } from "../session/session";
 import { Button, Checkbox, DialogBody, Field, IconButton, Input, Row, Rows, Segmented } from "../ui";
-import { createAccount, deleteAccount, deleteEntry, patchAccount, postBalances } from "./api";
+import { createMetric, deleteEntry, deleteMetric, patchMetric, postBalances } from "./api";
+import { AudienceFields, audienceOf, peopleOf, type Audience } from "./audience";
 import { formatDayOf, formatMoney, isOwed, keptBalance, parseAmount } from "./money";
-import { useAccountEntries, useWealthChange } from "./queries";
+import { useEntries, useWealthChange } from "./queries";
 import { TYPE_LABELS, accountName, mayChange, newKey, nextDay } from "./rules";
 
 const CURRENCY_LABELS: Readonly<Record<Currency, PlainMessageKey>> = {
@@ -77,17 +75,6 @@ export function AccountDialog(props: AccountDialogProps) {
   );
 }
 
-/** Who sees an account and who logs it, as a group's owners choose. */
-type Audience = { seenBy: SeenBy; loggers: Loggers; chosen: ReadonlySet<string>; mayLog: ReadonlySet<string> };
-
-/** The people an audience names: who sees it where it is seen by chosen people, and who logs it where its owners log it. */
-function peopleOf(audience: Audience, members: readonly string[]): MetricPerson[] {
-  const logs = (userId: string) => audience.loggers === "owners" && audience.mayLog.has(userId);
-  if (audience.seenBy === "owners") return [];
-  if (audience.seenBy === "listed") return members.filter((id) => audience.chosen.has(id)).map((userId) => ({ userId, mayLog: logs(userId) }));
-  return members.filter(logs).map((userId) => ({ userId, mayLog: true }));
-}
-
 function AccountForm({ space, account, today, onClose, onSaved }: AccountDialogProps) {
   const { t, locale } = usePreferences();
   const { user } = useSession();
@@ -98,12 +85,7 @@ function AccountForm({ space, account, today, onClose, onSaved }: AccountDialogP
   const [balance, setBalance] = useState("");
   const [day, setDay] = useState(today);
   const [closed, setClosed] = useState(metric !== null && metric.archivedAt !== null);
-  const [audience, setAudience] = useState<Audience>(() => ({
-    seenBy: metric?.seenBy ?? "members",
-    loggers: metric?.loggers ?? "members",
-    chosen: new Set(metric?.people.map((person) => person.userId) ?? []),
-    mayLog: new Set(metric?.people.filter((person) => person.mayLog).map((person) => person.userId) ?? []),
-  }));
+  const [audience, setAudience] = useState<Audience>(() => audienceOf(metric));
   const [problem, setProblem] = useState<PlainMessageKey | null>(null);
   const group = space.kind === "group";
   const members = space.members.filter((member) => member.role === "member");
@@ -116,10 +98,10 @@ function AccountForm({ space, account, today, onClose, onSaved }: AccountDialogP
     const shared = group ? { seenBy: audience.seenBy, loggers: audience.loggers, people } : {};
     if (metric === null) {
       const cents = parseAmount(balance, true);
-      const id = await createAccount(space.id, { kind: "balance", name: trimmed, currency, account: type, ...shared });
+      const id = await createMetric(space.id, { kind: "balance", name: trimmed, currency, account: type, ...shared });
       if (cents !== null) await postBalances(space.id, { day, balances: [{ metricId: id, value: keptBalance(type, cents), key: newKey() }] });
     } else {
-      await patchAccount(space.id, metric.id, { name: trimmed, account: type, archived: closed, ...shared });
+      await patchMetric(space.id, metric.id, { name: trimmed, account: type, archived: closed, ...shared });
     }
   });
 
@@ -139,14 +121,6 @@ function AccountForm({ space, account, today, onClose, onSaved }: AccountDialogP
       },
       onError: (error) => setProblem(failureCode(error) === "network" ? "wealth.changeFailed" : "wealth.changeRefused"),
     });
-  };
-
-  const seenByMembers = (id: string) => audience.seenBy === "members" || (audience.seenBy === "listed" && audience.chosen.has(id));
-  const toggle = (set: ReadonlySet<string>, id: string, on: boolean) => {
-    const next = new Set(set);
-    if (on) next.add(id);
-    else next.delete(id);
-    return next;
   };
 
   const body = (
@@ -225,64 +199,13 @@ function AccountForm({ space, account, today, onClose, onSaved }: AccountDialogP
         </>
       )}
       {group ? (
-        <>
-          <Field label={t("wealth.seenBy")}>
-            <Segmented<SeenBy>
-              label={t("wealth.seenBy")}
-              value={audience.seenBy}
-              onChange={(seenBy) => setAudience((now) => ({ ...now, seenBy }))}
-              options={[
-                { value: "members", label: t("wealth.seenByMembers", { group: space.name }) },
-                { value: "owners", label: t("wealth.seenByOwners") },
-                { value: "listed", label: t("wealth.seenByListed") },
-              ]}
-            />
-          </Field>
-          {audience.seenBy === "listed" ? (
-            <fieldset className="flex flex-col gap-1.5">
-              <legend className="mb-1.5 font-medium">{t("wealth.chosenPeople")}</legend>
-              {members.length === 0 ? <p className="text-fg-3">{t("wealth.noOneToChoose", { group: space.name })}</p> : null}
-              {members.map((member) => (
-                <Checkbox
-                  key={member.id}
-                  checked={audience.chosen.has(member.id)}
-                  onChange={(on) => setAudience((now) => ({ ...now, chosen: toggle(now.chosen, member.id, on) }))}
-                >
-                  <span className="[overflow-wrap:anywhere]">{member.name}</span>
-                </Checkbox>
-              ))}
-            </fieldset>
-          ) : null}
-          {audience.seenBy !== "owners" ? (
-            <Field label={t("wealth.loggers")}>
-              <Segmented<Loggers>
-                label={t("wealth.loggers")}
-                value={audience.loggers}
-                onChange={(loggers) => setAudience((now) => ({ ...now, loggers }))}
-                options={[
-                  { value: "members", label: t("wealth.loggersMembers") },
-                  { value: "owners", label: t("wealth.loggersOwners") },
-                ]}
-              />
-            </Field>
-          ) : null}
-          {audience.seenBy !== "owners" && audience.loggers === "owners" && members.some((member) => seenByMembers(member.id)) ? (
-            <fieldset className="flex flex-col gap-1.5">
-              <legend className="mb-1.5 font-medium">{t("wealth.mayLog")}</legend>
-              {members
-                .filter((member) => seenByMembers(member.id))
-                .map((member) => (
-                  <Checkbox
-                    key={member.id}
-                    checked={audience.mayLog.has(member.id)}
-                    onChange={(on) => setAudience((now) => ({ ...now, mayLog: toggle(now.mayLog, member.id, on) }))}
-                  >
-                    <span className="[overflow-wrap:anywhere]">{t("wealth.mayLogNamed", { name: member.name })}</span>
-                  </Checkbox>
-                ))}
-            </fieldset>
-          ) : null}
-        </>
+        <AudienceFields
+          space={space}
+          audience={audience}
+          onChange={setAudience}
+          mayLogTitle={t("wealth.mayLog")}
+          mayLogNamed={(name) => t("wealth.mayLogNamed", { name })}
+        />
       ) : null}
       <p role="status" className="text-xs text-down empty:hidden">
         {problem ? t(problem) : ""}
@@ -308,7 +231,7 @@ function AccountForm({ space, account, today, onClose, onSaved }: AccountDialogP
 function PastBalances({ space, account }: { space: Space; account: WealthAccount }) {
   const { t, locale } = usePreferences();
   const { user } = useSession();
-  const entries = useAccountEntries(space.id, account.metric.id);
+  const entries = useEntries(space.id, account.metric.id);
   const remove = useWealthChange(space.id, (entry: Entry) => deleteEntry(space.id, entry.id));
   const currency = account.metric.currency ?? "USD";
   const writer = (entry: Entry) => {
@@ -359,7 +282,7 @@ function PastBalances({ space, account }: { space: Space; account: WealthAccount
 function DeleteAccount({ space, account, onClose, onSaved }: { space: Space; account: WealthAccount; onClose: () => void; onSaved: (message: string) => void }) {
   const { t } = usePreferences();
   const [asking, setAsking] = useState(false);
-  const remove = useWealthChange(space.id, () => deleteAccount(space.id, account.metric));
+  const remove = useWealthChange(space.id, () => deleteMetric(space.id, account.metric));
   const name = accountName(account.metric, t);
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-3">

@@ -10,9 +10,12 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   with a name gets 409 `conflict`, and a personal space's people are 409.
   A test marks a personal space as holding GitHub Trending's data with
   `held`, and the dashboard's note follows. Each space's Wealth is
-  `wealth` (none set: no account; `sampleWealth()` gives two), its accounts
-  answer `GET .../metrics`, and `myEntries` is what a person logged in a
-  group's Wealth, which leaving with `deleteMyEntries` deletes.
+  `wealth` (none set: no account and an empty month; `sampleWealth()` gives
+  two accounts and a month of Spending in yuan against a food budget), its
+  accounts, Spending and Income answer `GET .../metrics`, `entries` holds a
+  metric's entries by its ID (none where a test set none), and `myEntries`
+  is what a person logged in a group's Wealth, which leaving with
+  `deleteMyEntries` deletes.
 - A phone test checks that nothing reaches past the screen's edge with
   `expectNothingPastTheEdge` (`e2e/fixtures.ts`), never with the document's
   width: the shell clips and the content area scrolls by itself, so the
@@ -28,7 +31,8 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   (`savePreferences` skips it). A test there that changes the owner's
   model, the assistant's switch of a space or its conversations puts them
   back when it ends, as the Wealth test does its accounts and the rate,
-  having first checked the owner's own Wealth holds none. A group a test creates stays for the tests after it
+  having first checked the owner's own Wealth holds none, and Lin's
+  spending test her Spending, her language and her place in its group. A group a test creates stays for the tests after it
   unless its only member leaves it, which deletes it with the typed name:
   give it a name of its own and do not count groups.
 - Three copies of the real server run: the owner's, a family member's (Lin,

@@ -538,14 +538,41 @@ export type MetricKind = z.infer<typeof metricKindSchema>;
  * Wealth's kinds: an account's balance, Spending and Income, kept in cents
  * or fen. The only kinds a group keeps (decision 9: the database refuses
  * any other there). Balances came with Wealth (step 6 of
- * docs/quantified.md); Spending and Income come with step 7, and until then
- * no route defines or logs one, though migration 15 moved Money's expenses
- * and income into them.
+ * docs/quantified.md), Spending and Income with step 7; migration 15 moved
+ * Money's expenses and income into them.
  */
 export const WEALTH_KINDS = ["balance", "spending", "income"] as const satisfies readonly MetricKind[];
 
-/** Wealth's kinds that come with step 7 of docs/quantified.md: until then no route defines or logs one. */
-export const LATER_KINDS = ["spending", "income"] as const satisfies readonly MetricKind[];
+/** Wealth's kinds whose entries each keep the currency they were spent or earned in: what goes out, and what comes in. */
+export const FLOW_KINDS = ["spending", "income"] as const satisfies readonly MetricKind[];
+export type FlowKind = (typeof FLOW_KINDS)[number];
+
+/**
+ * The categories of spending and of income, as Money had them (15 and 7):
+ * keys, named in both languages by the web app. An entry's category is its
+ * `tag`, and may be any other text too (Money took any), which is shown as
+ * written.
+ */
+export const SPENDING_CATEGORIES = [
+  "food",
+  "groceries",
+  "housing",
+  "utilities",
+  "transport",
+  "shopping",
+  "health",
+  "entertainment",
+  "travel",
+  "education",
+  "kids",
+  "gifts",
+  "insurance",
+  "taxes",
+  "other",
+] as const;
+export const INCOME_CATEGORIES = ["salary", "bonus", "investment", "interest", "gift_received", "refund", "other_income"] as const;
+export type SpendingCategory = (typeof SPENDING_CATEGORIES)[number];
+export type IncomeCategory = (typeof INCOME_CATEGORIES)[number];
 
 /** The types of account, as Money had them (docs/quantified.md, "Wealth"). */
 export const ACCOUNT_TYPES = ["cash", "checking", "savings", "credit", "investment", "loan", "other"] as const;
@@ -757,21 +784,21 @@ const metricPeopleSchema = z
 
 /**
  * POST /api/spaces/:spaceId/metrics: a new metric in the person's own space,
- * or, by its owners, an account in a group's Wealth (docs/quantified.md,
- * "Wealth"). `unit` and `daily` are for "own" alone, which also needs a
- * `name`: every other kind fixes them, and a `daily` other than its kind's,
- * or any `unit`, is refused (400). An account (kind "balance") needs a
- * `name` and its `currency`, and takes its `account` type ("other" when left
- * out); no other kind takes either. In a group it also takes who sees it
- * (`seenBy`, "members" when left out), who logs it (`loggers`, "members")
- * and the `people` named on it; in a personal space none of those but
- * their defaults. Left out: the kind's name and way that is better, no
- * target, a target per day, the colour fewest of the space's open metrics
- * have, and "log". Answers 201 with `{ id }`. Refused: 400 for a kind the
- * space does not keep (at `kind`: a group keeps accounts alone, and
- * Spending and Income come with step 7), 403 for a member of a group, 404
- * for a space the person is not in, 409 when the space holds 100 metrics.
- * No text holds a NUL character.
+ * or, by its owners, one of a group's Wealth: an account, Spending or
+ * Income (docs/quantified.md, "Wealth"). `unit` and `daily` are for "own"
+ * alone, which also needs a `name`: every other kind fixes them, and a
+ * `daily` other than its kind's, or any `unit`, is refused (400). An account
+ * (kind "balance") needs a `name` and its `currency`, and takes its
+ * `account` type ("other" when left out); no other kind takes either, since
+ * each entry of Spending and Income keeps its own currency. In a group it
+ * also takes who sees it (`seenBy`, "members" when left out), who logs it
+ * (`loggers`, "members") and the `people` named on it; in a personal space
+ * none of those but their defaults. Left out: the kind's name and way that
+ * is better, no target, a target per day, the colour fewest of the space's
+ * open metrics have, and "log". Answers 201 with `{ id }`. Refused: 400 for
+ * a kind the space does not keep (at `kind`: a group keeps Wealth's alone),
+ * 403 for a member of a group, 404 for a space the person is not in, 409
+ * when the space holds 100 metrics. No text holds a NUL character.
  */
 export const createMetricRequestSchema = z.strictObject({
   kind: metricKindSchema,
@@ -846,7 +873,13 @@ export const entrySchema = z.object({
   at: z.string().nullable(),
   /** In the metric's stored unit. */
   value: z.number(),
-  /** A category, or a workout's name. */
+  /**
+   * The currency of a value in cents or fen: for Spending and Income, the
+   * one it was spent or earned in; for a balance, its account's. Null for
+   * every other kind.
+   */
+  currency: currencySchema.nullable(),
+  /** A category (Spending's and Income's: one of Money's keys, or any other text), or a workout's name. */
   tag: z.string().nullable(),
   note: z.string().nullable(),
   /** Where it came from: "hand" (typed), and in later steps "chat", "apple_health" and Money's. */
@@ -863,18 +896,21 @@ export type Entry = z.infer<typeof entrySchema>;
  * hand. `key` is made by the device, once per log: the same key again is
  * the same entry, answered 200 with the entry kept, unchanged; a new one
  * answers 201 with the entry. A key another person used for this metric is
- * 409 (at `key`). Refused (400): a `day` more than one day after the
- * writer's own today, a `value` outside its kind's range (`KINDS`), and
- * Spending and Income until step 7 (at `kind`). 404 for a metric the person
- * does not see, 403 for a group's metric they see but may not log (one its
- * owners log, without them named with `mayLog`). An empty note is none. No
- * text holds a NUL character.
+ * 409 (at `key`). `currency` is for Spending and Income alone, whose
+ * entries each keep the one they were spent or earned in: the writer's own
+ * (`currencyOf`) when left out; a balance's is its account's. Refused
+ * (400): a `day` more than one day after the writer's own today, a `value`
+ * outside its kind's range (`KINDS`), a `currency` for any other kind. 404
+ * for a metric the person does not see, 403 for a group's metric they see
+ * but may not log (one its owners log, without them named with `mayLog`).
+ * An empty note is none. No text holds a NUL character.
  */
 export const newEntryRequestSchema = z.strictObject({
   key: withoutNul(z.string().min(1).max(100)),
   day: daySchema,
   at: z.iso.datetime({ offset: true }).max(40).optional(),
   value: z.number(),
+  currency: currencySchema.optional(),
   tag: tagSchema.optional(),
   note: noteSchema.optional(),
 });
@@ -961,9 +997,8 @@ export const dayValuesSchema = z.object({
 export type DayValues = z.infer<typeof dayValuesSchema>;
 
 // ---------------------------------------------------------------------------
-// Wealth: accounts, balances and net worth, a space's own or a group's
-// (docs/quantified.md, "Wealth"). Spending, Income and budgets come with
-// step 7.
+// Wealth: accounts, balances and net worth, spending, income and budgets, a
+// space's own or a group's (docs/quantified.md, "Wealth").
 // ---------------------------------------------------------------------------
 
 /** The periods of net worth's line: the last 3 months, the last year, or all of it. */
@@ -1028,10 +1063,83 @@ export const wealthNoticeSchema = z.object({
 });
 export type WealthNotice = z.infer<typeof wealthNoticeSchema>;
 
+/** One currency's own amount, in cents or fen, exactly. */
+export const currencyAmountSchema = z.object({ currency: currencySchema, amount: z.number() });
+export type CurrencyAmount = z.infer<typeof currencyAmountSchema>;
+
+/**
+ * An amount of money that may be in dollars and yuan both, in cents or fen:
+ * each currency's own, exactly (in the order of `CURRENCIES`, only those
+ * there are), and all of it in one currency (`sum`), as net worth is added
+ * up: the person's own, ≈ at the space's rate where the other was
+ * converted (`approximate`), or without a rate the one currency it is all
+ * in; null when it is in both and the space has no rate. Nothing at all is
+ * no currency, and a sum of 0 in the person's own.
+ */
+export const moneySchema = z.object({
+  byCurrency: z.array(currencyAmountSchema),
+  sum: z.object({ currency: currencySchema, amount: z.number(), approximate: z.boolean() }).nullable(),
+});
+export type Money = z.infer<typeof moneySchema>;
+
+/** A month's budget for one category of spending, in its own currency (Money's `base` for one moved from Money). */
+export const budgetSchema = z.object({ category: z.string(), amount: z.number(), currency: currencySchema });
+export type Budget = z.infer<typeof budgetSchema>;
+
+/**
+ * One category of a metric's month: what was spent or earned in it, and
+ * Spending's budget for it. `spent`'s sum is in the budget's currency where
+ * there is a budget (null when the other currency has no rate to convert
+ * it), else added up as any money is.
+ */
+export const monthCategorySchema = z.object({
+  /** As kept: one of Money's keys, which the page names, or any other text, shown as written; null for none. */
+  category: z.string().nullable(),
+  spent: moneySchema,
+  budget: budgetSchema.nullable(),
+});
+export type MonthCategory = z.infer<typeof monthCategorySchema>;
+
+/**
+ * One open metric of Spending or Income the person sees, over the month
+ * (docs/quantified.md, "Wealth"): what was spent or earned, by category, and
+ * for Spending its budgets.
+ */
+export const monthFlowSchema = z.object({
+  metric: metricSchema,
+  /** Every entry of the month: "Spent this month", "In this month". */
+  total: moneySchema,
+  /**
+   * Each category with an entry this month or a budget: Money's keys in
+   * Money's order, then any other in the order of its text, then none.
+   */
+  categories: z.array(monthCategorySchema),
+  /**
+   * Spending's budgets added up ("a month's budget is the sum of its
+   * categories' budgets"), and what was spent in their categories, the two
+   * sums in one currency; null without a budget.
+   */
+  budgets: z.object({ limit: moneySchema, spent: moneySchema }).nullable(),
+  /** What was spent in categories without a budget ("Spent outside budgets"); null without a budget. */
+  outside: moneySchema.nullable(),
+});
+export type MonthFlow = z.infer<typeof monthFlowSchema>;
+
+/** A space's spending and income over the person's month, the one their today is in. */
+export const wealthMonthSchema = z.object({
+  /** The month's first and last days. */
+  from: z.string(),
+  to: z.string(),
+  /** Its open metrics of Spending and Income the person sees, in their order. */
+  flows: z.array(monthFlowSchema),
+});
+export type WealthMonth = z.infer<typeof wealthMonthSchema>;
+
 /**
  * GET /api/spaces/:spaceId/wealth: a space's Wealth as the person sees it
  * (docs/quantified.md, "Wealth"), for a person in their own space, an owner
- * of a group, and anyone else who sees an account of it (404 otherwise).
+ * of a group, and anyone else who sees an account, Spending or Income of it
+ * (404 otherwise).
  * Every amount is in cents or fen. Never across spaces: each space's own,
  * at its own rate.
  *
@@ -1050,6 +1158,8 @@ export type WealthNotice = z.infer<typeof wealthNoticeSchema>;
  *   `worth`.
  * - `notices`: for the space's owners, what each move of Money's data did,
  *   until one of them closes them; empty for anyone else.
+ * - `month`: its Spending and Income over the person's month, with
+ *   Spending's budgets and what was spent outside them.
  */
 export const wealthSchema = z.object({
   /** The person's today, which balances are read up to. */
@@ -1068,6 +1178,7 @@ export const wealthSchema = z.object({
     })
     .nullable(),
   notices: z.array(wealthNoticeSchema),
+  month: wealthMonthSchema,
 });
 export type Wealth = z.infer<typeof wealthSchema>;
 
@@ -1126,6 +1237,24 @@ export const rateSchema = z.number().min(0.01).max(1000);
  */
 export const rateRequestSchema = z.strictObject({ cnyPerUsd: rateSchema.nullable() });
 export type RateRequest = z.infer<typeof rateRequestSchema>;
+
+/** A budget's category: as an entry's (1 to 40 characters, trimmed, no NUL character). */
+export const budgetCategorySchema = tagSchema;
+
+/**
+ * PUT /api/spaces/:spaceId/metrics/:metricId/budgets/:category: the most
+ * to spend on a category of Spending each month, whole cents or fen of its
+ * `currency`, in place of the budget it had; DELETE on the same address
+ * takes it away. By whoever may change the metric (the person in their own
+ * space, a group's owners: 403 for a member); 404 for a metric they do not
+ * see, 400 for one that is not Spending (at `kind`) or a category that is
+ * not one (at `category`). Both answer 204.
+ */
+export const budgetRequestSchema = z.strictObject({
+  amount: z.number().int().min(0).max(MONEY_MAX),
+  currency: currencySchema,
+});
+export type BudgetRequest = z.infer<typeof budgetRequestSchema>;
 
 /**
  * GET /api/spaces/:spaceId/my-entries: how many entries the person wrote in

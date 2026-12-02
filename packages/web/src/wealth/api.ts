@@ -1,9 +1,10 @@
 /**
  * The calls Wealth makes (docs/quantified.md, "Wealth" and "Routes"): a
  * space's Wealth, the balances of a day, "Update balances", the rate, the
- * move's notice, and an account's own: defining, changing and deleting it,
- * reading its balances and deleting one. Shapes are in @hearth/shared;
- * answers that carry a body are checked against them.
+ * move's notice, a metric's own (an account, Spending or Income): defining,
+ * changing and deleting it, logging to it, reading its entries and deleting
+ * one, and Spending's budgets. Shapes are in @hearth/shared; answers that
+ * carry a body are checked against them.
  */
 import {
   balancesOnDaySchema,
@@ -13,13 +14,16 @@ import {
   metricSchema,
   myEntriesSchema,
   wealthSchema,
+  entrySchema,
   type BalancesOnDay,
   type BalancesRequest,
+  type BudgetRequest,
   type CreateMetricRequest,
   type Entry,
   type Metric,
   type MetricPatch,
   type MyEntries,
+  type NewEntryRequest,
   type Wealth,
   type WealthRange,
 } from "@hearth/shared";
@@ -69,24 +73,24 @@ export async function fetchMetrics(spaceId: string, signal?: AbortSignal): Promi
   return (await parsed(response, metricListSchema, "The space's metrics")).metrics;
 }
 
-/** POST .../metrics: a new account. */
-export async function createAccount(spaceId: string, body: CreateMetricRequest): Promise<string> {
+/** POST .../metrics: a new account, Spending or Income. */
+export async function createMetric(spaceId: string, body: CreateMetricRequest): Promise<string> {
   const response = await request(spaceAddress(spaceId, "metrics"), { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
-  return (await parsed(response, createMetricResponseSchema, "The new account")).id;
+  return (await parsed(response, createMetricResponseSchema, "The new metric")).id;
 }
 
-/** PATCH .../metrics/:metricId: an account's name, type, archive, who sees and logs it. */
-export async function patchAccount(spaceId: string, metricId: string, patch: MetricPatch): Promise<Metric> {
+/** PATCH .../metrics/:metricId: a metric's name, an account's type, its archive, who sees and logs it. */
+export async function patchMetric(spaceId: string, metricId: string, patch: MetricPatch): Promise<Metric> {
   const response = await request(spaceAddress(spaceId, `metrics/${encodeURIComponent(metricId)}`), {
     method: "PATCH",
     headers: JSON_HEADERS,
     body: JSON.stringify(patch),
   });
-  return parsed(response, metricSchema, "The account");
+  return parsed(response, metricSchema, "The metric");
 }
 
-/** DELETE .../metrics/:metricId: an account with its whole history, its name (or its kind) sent to confirm. */
-export async function deleteAccount(spaceId: string, metric: Pick<Metric, "id" | "name" | "kind">): Promise<void> {
+/** DELETE .../metrics/:metricId: a metric with its whole history, its name (or its kind) sent to confirm. */
+export async function deleteMetric(spaceId: string, metric: Pick<Metric, "id" | "name" | "kind">): Promise<void> {
   await request(spaceAddress(spaceId, `metrics/${encodeURIComponent(metric.id)}`), {
     method: "DELETE",
     headers: JSON_HEADERS,
@@ -94,13 +98,38 @@ export async function deleteAccount(spaceId: string, metric: Pick<Metric, "id" |
   });
 }
 
-/** GET .../metrics/:metricId/entries: an account's balances, the newest first. */
-export async function fetchAccountEntries(spaceId: string, metricId: string, signal?: AbortSignal): Promise<Entry[]> {
-  const response = await request(spaceAddress(spaceId, `metrics/${encodeURIComponent(metricId)}/entries`), { signal });
-  return (await parsed(response, entryListSchema, "An account's balances")).entries;
+/** POST .../metrics/:metricId/entries: one value logged by hand; the same key again is the same entry. */
+export async function postEntry(spaceId: string, metricId: string, body: NewEntryRequest): Promise<Entry> {
+  const response = await request(spaceAddress(spaceId, `metrics/${encodeURIComponent(metricId)}/entries`), {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
+  return parsed(response, entrySchema, "The entry");
 }
 
-/** DELETE .../entries/:entryId: one balance, by its writer or an owner. */
+/** GET .../metrics/:metricId/entries: a metric's entries, from and to two days when given, the newest first. */
+export async function fetchEntries(spaceId: string, metricId: string, range: { from: string; to: string } | null, signal?: AbortSignal): Promise<Entry[]> {
+  const query = range ? `?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : "";
+  const response = await request(spaceAddress(spaceId, `metrics/${encodeURIComponent(metricId)}/entries${query}`), { signal });
+  return (await parsed(response, entryListSchema, "A metric's entries")).entries;
+}
+
+/** PUT .../metrics/:metricId/budgets/:category: the most to spend on a category each month. */
+export async function putBudget(spaceId: string, metricId: string, category: string, body: BudgetRequest): Promise<void> {
+  await request(spaceAddress(spaceId, `metrics/${encodeURIComponent(metricId)}/budgets/${encodeURIComponent(category)}`), {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
+}
+
+/** DELETE .../metrics/:metricId/budgets/:category: a category's budget taken away. */
+export async function deleteBudget(spaceId: string, metricId: string, category: string): Promise<void> {
+  await request(spaceAddress(spaceId, `metrics/${encodeURIComponent(metricId)}/budgets/${encodeURIComponent(category)}`), { method: "DELETE" });
+}
+
+/** DELETE .../entries/:entryId: one entry, by its writer or an owner. */
 export async function deleteEntry(spaceId: string, entryId: string): Promise<void> {
   await request(spaceAddress(spaceId, `entries/${encodeURIComponent(entryId)}`), { method: "DELETE" });
 }

@@ -1,18 +1,22 @@
 /**
  * Wealth's routes (docs/quantified.md, "Wealth" and "Routes"): a space's
- * accounts and net worth, "Update balances", the balances of a day, the
- * space's rate, and the notice of what a move of Money's data did. The
- * shapes are in `@hearth/shared`.
+ * accounts and net worth, its spending and income over the month with
+ * Spending's budgets, "Update balances", the balances of a day, setting and
+ * taking away a budget, the space's rate, and the notice of what a move of
+ * Money's data did. The shapes are in `@hearth/shared`.
  *
- * - An account is a metric of kind "balance" (src/numbers): its reads go
- *   through `SEEN` (src/numbers/seen.ts and series.ts) and its writes
- *   through src/numbers/store.ts. Never across spaces: each space's own, at
- *   its own rate.
+ * - An account is a metric of kind "balance", Spending and Income metrics
+ *   of their own kinds (src/numbers): their reads go through `SEEN`
+ *   (src/numbers/seen.ts and series.ts) and their writes through
+ *   src/numbers/store.ts. Never across spaces: each space's own, at its own
+ *   rate. Spending and Income are logged through the routes of numbers.
  * - Wealth is read by the person in their own space, a group's owners, and
- *   anyone in a group who sees one of its accounts; 404 for anyone else.
+ *   anyone in a group who sees one of its accounts, Spending or Income; 404
+ *   for anyone else.
  * - Balances are written by whoever may log each account (src/numbers/
- *   checks.ts), on a day at most one day after the writer's today; the
- *   rate and the notices are the space's owners'.
+ *   checks.ts), on a day at most one day after the writer's today; budgets
+ *   by whoever may change their Spending; the rate and the notices are the
+ *   space's owners'.
  *
  * Each check and the change it allows are one immediate transaction, and
  * each read one deferred transaction.
@@ -20,6 +24,8 @@
 import {
   balancesQuerySchema,
   balancesRequestSchema,
+  budgetCategorySchema,
+  budgetRequestSchema,
   currencyOf,
   rateRequestSchema,
   timeZoneOf,
@@ -30,19 +36,21 @@ import {
   type Entry,
   type Metric,
   type Wealth,
+  WEALTH_KINDS,
 } from "@hearth/shared";
 import type { Hono } from "hono";
-import { localTime } from "../days";
+import { localTime, monthEnd, monthStart } from "../days";
 import type { Db } from "../db/database";
 import { membershipOf, type Membership } from "../db/people";
 import { readBody, readQuery } from "../http/body";
 import type { Env, RequireMember } from "../http/env";
 import { notFound, Refusal } from "../http/errors";
-import { checkDay, checkValue, requireLogger } from "../numbers/checks";
+import { checkDay, checkValue, requireChanger, requireLogger } from "../numbers/checks";
 import { BY_HAND } from "../numbers/routes";
-import { balanceDays } from "../numbers/series";
-import { seenMetric, seenMetrics } from "../numbers/seen";
-import { addEntry, closeMoneyNotices, entryByKey, moneyNotices, rateOf, setRate } from "../numbers/store";
+import { balanceDays, flowTotals } from "../numbers/series";
+import { seenBudgets, seenMetric, seenMetrics } from "../numbers/seen";
+import { addEntry, closeMoneyNotices, deleteBudget, entryByKey, moneyNotices, rateOf, setBudget, setRate } from "../numbers/store";
+import { monthFlows } from "./month";
 import { balanceOn, worthLine, worthOf, type AccountDays } from "./worth";
 
 export type WealthRoutesOptions = {
@@ -75,18 +83,20 @@ export function registerWealthRoutes(app: Hono<Env>, options: WealthRoutesOption
   const accountsOf = (viewer: string, spaceId: string) =>
     seenMetrics(db, { viewer, spaceId }).filter((metric) => metric.kind === "balance");
 
-  // A space's accounts, today's net worth and its line, as the person sees them.
+  // A space's accounts, today's net worth and its line, and the month's spending and income, as the person sees them.
   app.get("/api/spaces/:spaceId/wealth", requireMember, (c) => {
     const { range = "1y" } = readQuery(c, wealthQuerySchema);
     const user = c.get("user");
     const spaceId = c.req.param("spaceId");
     const today = localTime(timeZoneOf(user), now()).day;
+    const month = { from: monthStart(today), to: monthEnd(today) };
     const body: Wealth = db
       .transaction((): Wealth => {
         const membership = memberOf(user.id, spaceId);
-        const metrics = accountsOf(user.id, spaceId);
-        // A group's Wealth is its owners', and theirs who see one of its accounts.
-        if (membership.role !== "owner" && metrics.length === 0) throw notFound();
+        const seen = seenMetrics(db, { viewer: user.id, spaceId }).filter((metric) => (WEALTH_KINDS as readonly string[]).includes(metric.kind));
+        const metrics = seen.filter((metric) => metric.kind === "balance");
+        // A group's Wealth is its owners', and theirs who see one of its accounts, Spending or Income.
+        if (membership.role !== "owner" && seen.length === 0) throw notFound();
         const rate = rateOf(db, spaceId);
         const days = balanceDays(db, { viewer: user.id, spaceId, to: today });
         const accounts = metrics.map((metric) => {
@@ -111,6 +121,16 @@ export function registerWealthRoutes(app: Hono<Env>, options: WealthRoutesOption
           worth,
           line: worth ? { range, currency: worth.currency, points: worthLine(lines, range, today, worth.currency, rate) } : null,
           notices: membership.role === "owner" ? moneyNotices(db, spaceId) : [],
+          month: {
+            ...month,
+            flows: monthFlows(
+              seen,
+              flowTotals(db, { viewer: user.id, spaceId, ...month }),
+              seenBudgets(db, { viewer: user.id, spaceId }),
+              currencyOf(user),
+              rate,
+            ),
+          },
         };
       })
       .deferred();
@@ -188,6 +208,48 @@ export function registerWealthRoutes(app: Hono<Env>, options: WealthRoutesOption
       })
       .immediate();
     return c.json({ entries: outcome.entries } satisfies BalancesResponse, outcome.created ? 201 : 200);
+  });
+
+  /** A budget's category from its address: as an entry's (400 at `category` otherwise). */
+  const categoryOf = (text: string): string => {
+    const parsed = budgetCategorySchema.safeParse(text);
+    if (!parsed.success) throw new Refusal(400, "invalid_request", "category: A category is 1 to 40 characters.", "category");
+    return parsed.data;
+  };
+
+  /** A metric of Spending the person may change, for its budgets: 404 for one they do not see, 403 for a group's member, 400 for any other kind. */
+  const budgetedSpending = (viewer: string, spaceId: string, metricId: string): Metric => {
+    const membership = memberOf(viewer, spaceId);
+    const metric = seenMetric(db, { viewer, spaceId, metricId });
+    if (!metric) throw notFound();
+    requireChanger(membership, "Setting a group's budgets");
+    if (metric.kind !== "spending") throw new Refusal(400, "invalid_request", "kind: Only Spending has budgets.", "kind");
+    return metric;
+  };
+
+  // The most to spend on a category each month, in place of the budget it had.
+  app.put("/api/spaces/:spaceId/metrics/:metricId/budgets/:category", requireMember, async (c) => {
+    const { amount, currency } = await readBody(c, budgetRequestSchema);
+    const viewer = c.get("user").id;
+    const { spaceId, metricId } = c.req.param();
+    const category = categoryOf(c.req.param("category"));
+    db.transaction(() => {
+      budgetedSpending(viewer, spaceId, metricId);
+      setBudget(db, { spaceId, metricId, category, amount, currency, createdBy: viewer }, now().toISOString());
+    }).immediate();
+    return c.body(null, 204);
+  });
+
+  // A category's budget taken away.
+  app.delete("/api/spaces/:spaceId/metrics/:metricId/budgets/:category", requireMember, (c) => {
+    const viewer = c.get("user").id;
+    const { spaceId, metricId } = c.req.param();
+    const category = categoryOf(c.req.param("category"));
+    db.transaction(() => {
+      budgetedSpending(viewer, spaceId, metricId);
+      deleteBudget(db, { spaceId, metricId, category });
+    }).immediate();
+    return c.body(null, 204);
   });
 
   // The space's rate, yuan to a dollar, or none: its owners'.

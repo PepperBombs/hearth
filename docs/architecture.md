@@ -63,8 +63,9 @@ What a person logs is Hearth's own tables, `metrics` and `entries`, one
 entry per log, added up when read (`docs/quantified.md`, "Data model").
 Each person's metrics are in their personal space; a group keeps Wealth's
 kinds alone: its accounts, from step 6 of the plan, and its Spending and
-Income from step 7. Wealth (`packages/server/src/wealth`, `/wealth` in the
-web app) is each space's accounts and net worth, never across spaces.
+Income, from step 7. Wealth (`packages/server/src/wealth`, `/wealth` in the
+web app) is each space's accounts and net worth, and its spending and
+income over the month against Spending's budgets, never across spaces.
 
 - Who may see a number is decided in one place, `SEEN`
   (`packages/server/src/numbers/seen.ts`), the one SQL fragment that reads

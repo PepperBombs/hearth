@@ -27,6 +27,10 @@ import {
   balancesOnDaySchema,
   balancesQuerySchema,
   balancesRequestSchema,
+  budgetCategorySchema,
+  budgetRequestSchema,
+  INCOME_CATEGORIES,
+  SPENDING_CATEGORIES,
   leaveGroupRequestSchema,
   myEntriesSchema,
   rateRequestSchema,
@@ -395,6 +399,7 @@ describe("numbers", () => {
     day: "2026-12-01",
     at: "2026-12-01T07:05:00+08:00",
     value: 390,
+    currency: null,
     tag: null,
     note: "Woke at six",
     source: "hand",
@@ -502,6 +507,8 @@ describe("numbers", () => {
     expect(newEntryRequestSchema.parse({ ...log, tag: " Nap ", note: "  " })).toEqual({ ...log, tag: "Nap", note: "" });
     expect(accepts(newEntryRequestSchema, { ...log, at: "2026-12-01T07:05:00+08:00" })).toBe(true);
     expect(accepts(newEntryRequestSchema, { ...log, at: "2026-12-01T23:05:00Z" })).toBe(true);
+    // Spending and Income keep each entry's currency, dollars or yuan.
+    expect(newEntryRequestSchema.parse({ ...log, currency: "CNY", tag: "food" })).toEqual({ ...log, currency: "CNY", tag: "food" });
     for (const change of [
       { day: "2026-02-30" },
       { day: "2026-12-1" },
@@ -509,7 +516,8 @@ describe("numbers", () => {
       { key: "" },
       { key: "x".repeat(101) },
       { value: "390" },
-      { currency: "USD" },
+      { currency: "EUR" },
+      { currency: null },
       { key: "\u0000" },
       { tag: "\u0000Nap" },
       { note: "Woke\u0000" },
@@ -585,6 +593,20 @@ describe("wealth", () => {
         listed: ["user-2"],
       },
     ],
+    month: { from: "2026-12-01", to: "2026-12-31", flows: [] as unknown[] },
+  };
+  const spending = { ...account, id: "k-spending01", kind: "spending", name: null, daily: "sum", better: "lower", currency: null, account: null };
+  const yuan = (amount: number) => ({ byCurrency: [{ currency: "CNY", amount }], sum: { currency: "CNY", amount, approximate: false } });
+  const flow = {
+    metric: spending,
+    total: { byCurrency: [{ currency: "USD", amount: 1200 }, { currency: "CNY", amount: 15500 }], sum: { currency: "CNY", amount: 24140, approximate: true } },
+    categories: [
+      { category: "food", spent: yuan(3500), budget: { category: "food", amount: 100000, currency: "CNY" } },
+      { category: "Board games", spent: yuan(12000), budget: null },
+      { category: null, spent: { byCurrency: [{ currency: "USD", amount: 1200 }], sum: { currency: "CNY", amount: 8640, approximate: true } }, budget: null },
+    ],
+    budgets: { limit: yuan(100000), spent: yuan(3500) },
+    outside: { byCurrency: [{ currency: "USD", amount: 1200 }, { currency: "CNY", amount: 12000 }], sum: null },
   };
 
   it("reads a space's Wealth: accounts with today's balances, totals by currency and in one, the line and the move's notices", () => {
@@ -594,6 +616,13 @@ describe("wealth", () => {
     expect(accepts(wealthSchema, { ...wealth, accounts: [{ metric: account, balance: null, day: null }] })).toBe(true);
     for (const change of [{ line: { ...wealth.line, range: "5y" } }, { worth: { ...wealth.worth, currency: "EUR" } }, { notices: [{ ...wealth.notices[0], accounts: -1 }] }]) {
       expect(accepts(wealthSchema, { ...wealth, ...change }), JSON.stringify(change)).toBe(false);
+    }
+    // The month: what was spent, by category against its budget, and outside budgets.
+    const withMonth = { ...wealth, month: { ...wealth.month, flows: [flow] } };
+    expect(wealthSchema.parse(withMonth)).toEqual(withMonth);
+    expect(accepts(wealthSchema, { ...wealth, month: undefined })).toBe(false);
+    for (const change of [{ total: { byCurrency: [{ currency: "EUR", amount: 1 }], sum: null } }, { budgets: { limit: yuan(1) } }, { categories: [{ category: "food", spent: yuan(1) }] }]) {
+      expect(accepts(wealthSchema, { ...wealth, month: { ...wealth.month, flows: [{ ...flow, ...change }] } }), JSON.stringify(change)).toBe(false);
     }
     expect(wealthQuerySchema.parse({})).toEqual({});
     expect(wealthQuerySchema.parse({ range: "all" })).toEqual({ range: "all" });
@@ -624,6 +653,19 @@ describe("wealth", () => {
     for (const cnyPerUsd of [0.01, 7.2, 1000, null]) expect(rateRequestSchema.parse({ cnyPerUsd })).toEqual({ cnyPerUsd });
     for (const cnyPerUsd of [0, 0.009, 1000.5, -7.2, "7.2"]) expect(accepts(rateRequestSchema, { cnyPerUsd }), String(cnyPerUsd)).toBe(false);
     expect(accepts(rateRequestSchema, {})).toBe(false);
+  });
+
+  it("sets a month's budget in whole cents or fen of a currency, for a category of 1 to 40 characters", () => {
+    expect(budgetRequestSchema.parse({ amount: 100000, currency: "CNY" })).toEqual({ amount: 100000, currency: "CNY" });
+    expect(budgetRequestSchema.parse({ amount: 0, currency: "USD" })).toEqual({ amount: 0, currency: "USD" });
+    for (const body of [{ amount: 12.5, currency: "USD" }, { amount: -1, currency: "USD" }, { amount: 1e12, currency: "USD" }, { amount: 100, currency: "EUR" }, { amount: 100 }, { amount: 100, currency: "USD", category: "food" }]) {
+      expect(accepts(budgetRequestSchema, body), JSON.stringify(body)).toBe(false);
+    }
+    expect(budgetCategorySchema.parse(" food ")).toBe("food");
+    for (const category of ["", "   ", "x".repeat(41), "food\u0000"]) expect(accepts(budgetCategorySchema, category), category).toBe(false);
+    // Money's categories, 15 for spending and 7 for income, each once.
+    expect([SPENDING_CATEGORIES.length, INCOME_CATEGORIES.length]).toEqual([15, 7]);
+    expect(new Set([...SPENDING_CATEGORIES, ...INCOME_CATEGORIES]).size).toBe(22);
   });
 
   it("counts the entries a person wrote in a group", () => {

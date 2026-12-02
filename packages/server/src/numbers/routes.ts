@@ -12,8 +12,9 @@
  *   see one log it as it says (./checks.ts, `mayLog`); an entry is changed
  *   or deleted by its writer or an owner, and stays with the group when its
  *   writer leaves, unless they take it with them.
- * - Accounts (kind "balance") came with Wealth (step 6); Spending and
- *   Income come with step 7, and until then no route defines or logs one.
+ * - Accounts (kind "balance") came with Wealth (step 6), Spending and
+ *   Income with step 7: each entry of theirs keeps the currency it was
+ *   spent or earned in, the writer's own when left out.
  * - Values travel in their kind's stored unit; the web app converts them.
  * - A day is the writer's own date, at most one day after their today in
  *   their own zone (`src/days.ts`).
@@ -22,6 +23,7 @@
  * each read one deferred transaction.
  */
 import {
+  currencyOf,
   createMetricRequestSchema,
   dayValuesQuerySchema,
   deleteMetricRequestSchema,
@@ -39,6 +41,7 @@ import {
   type MetricColor,
   type MetricList,
   type MyEntries,
+  WEALTH_KINDS,
 } from "@hearth/shared";
 import type { Hono } from "hono";
 import type { Db } from "../db/database";
@@ -46,7 +49,7 @@ import { findUserById, membershipOf, type Membership } from "../db/people";
 import { readBody, readOptionalBody, readQuery } from "../http/body";
 import type { Env, RequireMember } from "../http/env";
 import { notFound, Refusal } from "../http/errors";
-import { checkDay, checkValue, refuseLater, requireChanger, requireLogger } from "./checks";
+import { checkDay, checkValue, isFlow, requireChanger, requireLogger } from "./checks";
 import { dayValues, MAX_PERIODS, rangeFor } from "./series";
 import { seenEntry, seenMetric, seenMetrics } from "./seen";
 import {
@@ -153,7 +156,7 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
     return c.json(body);
   });
 
-  // A new metric: of any kind but Spending and Income in one's own space, an account in a group.
+  // A new metric: of any kind in one's own space, of Wealth's in a group.
   app.post("/api/spaces/:spaceId/metrics", requireMember, async (c) => {
     const request = await readBody(c, createMetricRequestSchema);
     const user = c.get("user");
@@ -163,9 +166,10 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
       .transaction(() => {
         const membership = memberOf(user.id, spaceId);
         requireChanger(membership, "Defining a group's metrics");
-        refuseLater(kind);
         if (membership.kind === "group") {
-          if (kind !== "balance") throw new Refusal(400, "invalid_request", "kind: A group keeps Wealth's metrics alone.", "kind");
+          if (!(WEALTH_KINDS as readonly string[]).includes(kind)) {
+            throw new Refusal(400, "invalid_request", "kind: A group keeps Wealth's metrics alone.", "kind");
+          }
           checkPeople(spaceId, request.people ?? []);
         } else {
           refuseAudience(request);
@@ -299,7 +303,6 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
       .transaction((): { entry: Entry; kept: boolean } => {
         const metric = metricFor(user.id, spaceId, metricId);
         const membership = memberOf(user.id, spaceId);
-        refuseLater(metric.kind);
         const earlier = entryByKey(db, { spaceId, metricId, source: BY_HAND, key: request.key });
         if (earlier) {
           if (earlier.createdBy !== user.id) {
@@ -308,6 +311,9 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
           return { entry: earlier, kept: true };
         }
         requireLogger(membership, metric, user.id);
+        if (request.currency !== undefined && !isFlow(metric.kind)) {
+          throw new Refusal(400, "invalid_request", "currency: Only spending and income take a currency of their own.", "currency");
+        }
         checkValue(metric.kind, request.value);
         checkDay(user, request.day, instant);
         const entry = addEntry(
@@ -319,7 +325,7 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
             day: request.day,
             at: request.at ?? null,
             value: request.value,
-            currency: metric.kind === "balance" ? metric.currency : null,
+            currency: metric.kind === "balance" ? metric.currency : isFlow(metric.kind) ? (request.currency ?? currencyOf(user)) : null,
             tag: request.tag ?? null,
             // An empty note is none.
             note: request.note || null,

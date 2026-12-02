@@ -4,7 +4,9 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
 
 - Every interface string goes in both `packages/web/src/i18n/en.ts` and
   `zh.ts`; a missing key is a type error. Every Chinese string must hold
-  Chinese text (an i18n test), so what is punctuation alone stays in code:
+  Chinese text (an i18n test), so what is punctuation alone stays in code
+  (the " + " between two currencies, the "≈ " before a converted sum; "{spent}
+  of {limit}" is "已花 {spent}，预算 {limit}", not Money's "{spent} / {limit}"):
   `joinNames` (`packages/web/src/i18n/index.ts`) joins names that are the
   same in both languages, such as host names, with ", " or "、". Words in
   [brackets] name a page and are drawn as a link to it by `LinkedText`
@@ -25,12 +27,27 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   by.
 - Wealth is `src/wealth/` (`/wealth`, the person's own, and
   `/wealth/:spaceId`, a group's): `page.tsx`, `update-balances.tsx`,
-  `account-dialog.tsx`, `card.tsx`; `money.ts` writes and reads amounts in
-  cents as Money did (`formatMoney` gives "CN¥" for yuan in English, as
-  `Intl` writes it), `rules.ts` holds the server's rules of who may change
-  and log an account, for the page alone. The switch at its top lists a
-  group its person owns, or one with an account they see (`GET .../metrics`,
-  `useWealthGroups`). Its forms are `noValidate`: a date past `max` would
+  `account-dialog.tsx`, `card.tsx`, and from step 7 `month.tsx` (the
+  month's Spending and Income, budgets and entries), `budget-dialog.tsx`,
+  `flow-dialog.tsx` (a group's owners add Spending or Income; anyone who
+  may change one renames, closes or deletes it) and `audience.tsx` (who
+  sees and logs a group's money, shared with accounts); `money.ts` writes
+  and reads amounts in cents as Money did (`formatMoney` gives "CN¥" for
+  yuan in English, as `Intl` writes it), `rules.ts` holds the server's
+  rules of who may change and log a metric, for the page alone, and the
+  names of Money's categories (`category.*`) and of the kinds (`kind.*`).
+  The switch at its top lists a group its person owns, or one with an
+  account, Spending or Income they see (`GET .../metrics`,
+  `useWealthGroups`).
+- The sheet a number is logged on is `src/numbers/sheet.tsx`: from step 7
+  its money form (`MoneySheet`), opened by "Log spending" and "Log income"
+  on Wealth's page, in the person's own currency at the category they
+  chose last this month; step 9 adds the rest. In the person's own space
+  the first log defines Spending or Income (`POST .../metrics`, then the
+  entry; a retry reuses the metric it defined). Each log's key is made
+  once per what it says, so a log sent again after a dropped connection is
+  the same entry. The dialog's name is the button's ("Log spending"), its
+  heading the metric's. Its forms are `noValidate`: a date past `max` would
   otherwise stop the submit with the browser's own words, not the page's.
   "Update balances" sends only the boxes changed from the day's balance,
   each with a key made once per account, day and value.

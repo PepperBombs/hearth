@@ -4,7 +4,7 @@
  * the reader's language, as Money's page wrote and read them. Plain
  * functions, imported by the page, its forms and the stub's card.
  */
-import { OWED_TYPES, type AccountType, type Currency, type Locale } from "@hearth/shared";
+import { OWED_TYPES, type AccountType, type Currency, type Locale, type Money } from "@hearth/shared";
 
 /** Under 10^12 cents or fen, as the server keeps a balance (`KINDS.balance`). */
 const MOST = 1_000_000_000_000;
@@ -26,6 +26,16 @@ function formatOf(currency: Currency, locale: Locale): Intl.NumberFormat {
 export function formatMoney(cents: number, currency: Currency, locale: Locale): string {
   const amount = Math.abs(cents) < 0.5 ? 0 : cents / 100;
   return formatOf(currency, locale).format(amount).replace("-", "−");
+}
+
+/**
+ * Money that may be in both currencies as one short text: its sum, "≈ "
+ * before one converted at the rate; without a sum, each currency's own,
+ * joined by " + " ("$12.00 + CN¥35.00").
+ */
+export function formatMoneyShort(money: Money, locale: Locale): string {
+  if (money.sum) return `${money.sum.approximate ? "≈ " : ""}${formatMoney(money.sum.amount, money.sum.currency, locale)}`;
+  return money.byCurrency.map((part) => formatMoney(part.amount, part.currency, locale)).join(" + ");
 }
 
 /** With its sign always shown: "+$12.00", "−$12.00". */
@@ -70,6 +80,16 @@ export function formatDayOf(day: string, locale: Locale): string {
   return new Intl.DateTimeFormat(LANGUAGE[locale], { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }).format(
     new Date(`${day}T00:00:00Z`),
   );
+}
+
+/** A day's month in a person's language: "December 2026", "2026年12月". */
+export function formatMonthOf(day: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(LANGUAGE[locale], { year: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+}
+
+/** A day of a person's in their language, short, with no year: "Dec 1", "12月1日". */
+export function formatShortDay(day: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(LANGUAGE[locale], { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 }
 
 /** A moment in a person's language, as a day of their own zone: "Dec 2, 2026". */

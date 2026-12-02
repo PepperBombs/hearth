@@ -10,7 +10,8 @@
  *
  * Every balance is worked out by hand here, and on random ledgers checked
  * against a port of Money's own `balanceOn` and `lineOn` (`moneyLedger`
- * below). Sample people and numbers only.
+ * below); from step 7, the moved expenses, income and budgets are read
+ * back as Wealth's month. Sample people and numbers only.
  */
 import { sessionSchema, wealthSchema, type Wealth } from "@hearth/shared";
 import { describe, expect, it } from "vitest";
@@ -300,6 +301,45 @@ describe("migration 15 on Sam's own Money", () => {
       { category: "food", amount: 35_000, currency: "CNY", createdBy: "u-sam", updatedAt: at(10, 10) },
       { category: "transport", amount: 10_000, currency: "CNY", createdBy: "u-sam", updatedAt: at(1, 11) },
     ]);
+  });
+
+  it("shows Sam's moved spending, income and budgets in Wealth's month, each in its own currency, at his rate (step 7)", async () => {
+    const db = serverAt14();
+    samsMoney(db);
+    migrate(db);
+    const { app, errors } = testApp({ db, config: testConfig(), now: () => new Date("2026-11-25T04:00:00.000Z") });
+    const response = await app.request("http://hearth.example.com/api/spaces/s-sam/wealth", { headers: as("sam@example.com") });
+    expect(response.status).toBe(200);
+    const { month, rate } = wealthSchema.parse(await response.json());
+    expect([month.from, month.to, rate]).toEqual(["2026-11-01", "2026-11-30", 7.1]);
+    const exact = (currency: "USD" | "CNY", amount: number) => ({ byCurrency: [{ currency, amount }], sum: { currency, amount, approximate: false } });
+    const [spending, income] = month.flows;
+    expect(spending?.metric.id).toBe("k-u000000004");
+    // November's expenses, all in dollars: the one of 2099 is no month's yet.
+    expect(spending?.total).toEqual(exact("USD", 4151));
+    // Each budget in Money's main currency, yuan, what was spent in dollars ≈ at 7.1; Money's keys first.
+    expect(spending?.categories).toEqual([
+      { category: "food", spent: { byCurrency: [{ currency: "USD", amount: 1250 }], sum: { currency: "CNY", amount: 8875, approximate: true } }, budget: { category: "food", amount: 35_000, currency: "CNY" } },
+      { category: "groceries", spent: exact("USD", 2000), budget: null },
+      { category: "transport", spent: { byCurrency: [{ currency: "USD", amount: 500 }], sum: { currency: "CNY", amount: 3550, approximate: true } }, budget: { category: "transport", amount: 10_000, currency: "CNY" } },
+      { category: "other", spent: exact("USD", 301), budget: null },
+      { category: "c".repeat(40), spent: exact("USD", 100), budget: null },
+    ]);
+    expect(spending?.budgets).toEqual({
+      limit: exact("CNY", 45_000),
+      spent: { byCurrency: [{ currency: "USD", amount: 1750 }], sum: { currency: "CNY", amount: 12_425, approximate: true } },
+    });
+    expect(spending?.outside).toEqual(exact("USD", 2401));
+    // Income in both currencies: ≈ in Sam's own, yuan.
+    expect(income?.metric.id).toBe("k-u000000005");
+    expect(income?.total).toEqual({
+      byCurrency: [
+        { currency: "USD", amount: 10_000 },
+        { currency: "CNY", amount: 30_000 },
+      ],
+      sum: { currency: "CNY", amount: 101_000, approximate: true },
+    });
+    expect(errors).toEqual([]);
   });
 
   it("carries the rate and Sam's currency, and counts what it could not carry, never a value", () => {

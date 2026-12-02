@@ -1,8 +1,8 @@
-import { useId, type InputHTMLAttributes, type ReactNode } from "react";
+import { useId, type ComponentProps, type ReactNode } from "react";
 import { cx } from "../lib/cx";
 
-/** A single-line text box. On phones it is 44px tall and uses 16px text so iOS does not zoom in. */
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+/** A single-line text box, its `ref` the <input> itself. On phones it is 44px tall and uses 16px text so iOS does not zoom in. */
+export function Input({ className, ...rest }: ComponentProps<"input">) {
   return (
     <input
       className={cx(

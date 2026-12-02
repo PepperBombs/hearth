@@ -54,7 +54,8 @@ let serial = 0;
 function entry(metricId: string, day: string, value: number, createdBy: string): Entry {
   serial += 1;
   const at = `${day}T09:00:00.000Z`;
-  return { id: `e-${String(serial).padStart(10, "0")}`, metricId, day, at: null, value, tag: null, note: null, source: "hand", createdBy, createdAt: at, updatedAt: at };
+  const currency = metricId === "k-savings001" ? "CNY" : "USD";
+  return { id: `e-${String(serial).padStart(10, "0")}`, metricId, day, at: null, value, currency, tag: null, note: null, source: "hand", createdBy, createdAt: at, updatedAt: at };
 }
 
 /**
@@ -133,7 +134,8 @@ class FakeServer {
       return { currency, assets, debts, total: assets + debts };
     });
     const both = currencies.length > 1;
-    if (both && rate === null) return { today: TODAY, rate, accounts, byCurrency, worth: null, line: null, notices: this.notices[spaceId] ?? [] };
+    const month = { from: "2026-12-01", to: "2026-12-31", flows: [] };
+    if (both && rate === null) return { today: TODAY, rate, accounts, byCurrency, worth: null, line: null, notices: this.notices[spaceId] ?? [], month };
     const assets = byCurrency.reduce((sum, total) => sum + toUsd(total.assets, total.currency), 0);
     const debts = byCurrency.reduce((sum, total) => sum + toUsd(total.debts, total.currency), 0);
     const days = [...new Set(this.seen(spaceId).flatMap((account) => account.entries.map((e) => e.day)))].filter((d) => d <= TODAY).sort();
@@ -150,6 +152,7 @@ class FakeServer {
       worth: { currency: "USD", assets, debts, total: assets + debts, approximate: both },
       line: accounts.length > 0 ? { range: "1y", currency: "USD", points } : null,
       notices: this.notices[spaceId] ?? [],
+      month,
     };
   }
 

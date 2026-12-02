@@ -5,9 +5,11 @@
  * from the days, and whether each met the metric's target. Nothing is
  * stored beside the entries, so a new rule or target needs no rewrite.
  * Streaks and rest days come with Today (step 10). Wealth reads its
- * accounts' balances here too (`balanceDays`), for src/wealth/worth.ts.
+ * accounts' balances here too (`balanceDays`), for src/wealth/worth.ts, and
+ * its spending and income over a month (`flowTotals`), for
+ * src/wealth/month.ts.
  */
-import type { DayValuePeriod, DayValues, Metric, Period } from "@hearth/shared";
+import type { Currency, DayValuePeriod, DayValues, Metric, Period } from "@hearth/shared";
 import { addDays, dayNumber, monthEnd, monthsBetween, monthStart, weekStart } from "../days";
 import type { Db } from "../db/database";
 import { SEEN, type Looking } from "./seen";
@@ -155,4 +157,33 @@ export function balanceDays(db: Db, looking: Looking & { to: string }): Map<stri
     days.set(metricId, list);
   }
   return days;
+}
+
+/**
+ * What the entries of the space's Spending and Income the person sees add
+ * up to from `@from` to `@to`, by metric, currency and category (`tag`): a
+ * sum, as a day of either adds up (`KINDS.spending.daily`). Money has no
+ * phone of its own, so no source rule.
+ */
+export const FLOW_TOTALS = `WITH seen AS (${SEEN})
+SELECT e.metric_id AS metricId, e.currency, e.tag AS category, sum(e.value) AS amount
+  FROM entries e
+  JOIN metrics x ON x.space_id = e.space_id AND x.id = e.metric_id
+ WHERE e.space_id = @spaceId AND x.kind IN ('spending', 'income') AND e.day BETWEEN @from AND @to
+   AND EXISTS (SELECT 1 FROM seen s WHERE s.space_id = e.space_id AND s.metric_id = e.metric_id AND s.detail = 'all')
+ GROUP BY e.metric_id, e.currency, e.tag
+ ORDER BY e.metric_id, e.currency, e.tag`;
+
+/** One metric's entries in one currency and one category (null: none), added up. */
+export type FlowTotal = { metricId: string; currency: Currency; category: string | null; amount: number };
+
+/**
+ * The totals of the space's Spending and Income the person sees, from
+ * `from` to `to`. Every entry of either keeps its currency; one without
+ * any, or with one Hearth does not keep, counts in US dollars, as an
+ * unknown currency did in Money.
+ */
+export function flowTotals(db: Db, looking: Looking & { from: string; to: string }): FlowTotal[] {
+  const rows = db.prepare(FLOW_TOTALS).all(looking) as { metricId: string; currency: string | null; category: string | null; amount: number }[];
+  return rows.map((row) => ({ ...row, currency: row.currency === "CNY" ? "CNY" : "USD" }));
 }

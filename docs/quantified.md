@@ -701,6 +701,24 @@ and who logs it: "Everyone who sees it" / "所有能看到的人" or "Owners" /
 "所有者", with "May update balances" / "可以更新余额" for a chosen person.
 Never on a leaderboard.
 
+**Spending, income and budgets** (step 7). Each entry of Spending or
+Income keeps the currency it was spent or earned in, the writer's own
+unless they say the other, with one of Money's categories as its `tag`
+(any other text is kept and shown as written). Wealth's page shows the
+person's month, the one their today is in, whole (Money's upcoming
+entries too): each open Spending and Income they see, its total, and for
+Spending each budgeted category against its budget, all budgets against
+what was spent in them, and what was spent outside them. Money in both
+currencies shows each one's own, then its sum, in the one currency it is
+all in, else ≈ in the person's own at the space's rate, and none without a
+rate; a category's spending is summed in its budget's currency, which the
+budget keeps. "Log spending" / "记支出" and "Log income" / "记收入" open the
+sheet's first form, money's, in the person's currency at the category they
+chose last this month; in their own space the first log defines Spending
+or Income, and in a group its owners add each, saying who sees and logs
+it, as for an account. Budgets are set by whoever may change the
+Spending, one per category, in a currency of their own.
+
 **The page,** `/wealth` (the person's own) or `/wealth/:spaceId` (a group's
 they see money of), "Wealth" / "财富", switches at its top between "Yours"
 / "你的" and each such group. It keeps Money's own words in both languages
@@ -1823,19 +1841,19 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `PATCH /api/me` | anyone | Also takes `timeZone`, `units`, `jin`, `currency` and `leaderboardsHidden`; all are in the session's user. |
 | `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; "This week". |
 | `GET /api/spaces/:spaceId/metrics` | a member | The space's metrics, through `SEEN`. |
-| `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them, and a `name` for My own. Left out: the kind's name and way that is better, no target, a target per day, the colour fewest of the space's open metrics have, Log only. Returns `{ id }`; 409 at 100 metrics. Step 5 takes the fields up to `model` and refuses Wealth's kinds and any kind in a group (400 at `kind`); step 6 adds the rest and Balance, which needs a `name` and its `currency`; Spending and Income wait for step 7. |
+| `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them, and a `name` for My own. Left out: the kind's name and way that is better, no target, a target per day, the colour fewest of the space's open metrics have, Log only. Returns `{ id }`; 409 at 100 metrics. Step 5 takes the fields up to `model` and refuses Wealth's kinds and any kind in a group (400 at `kind`); step 6 adds the rest and Balance, which needs a `name` and its `currency`; step 7 Spending and Income, which take neither a `currency` nor an `account`, since each entry keeps its own currency. |
 | `PATCH /api/spaces/:spaceId/metrics/:metricId` | as above | Its name (null: the kind's again, but for My own), target and what it is per, which way is better, colour, model level, position, who sees and logs it; archived or not (archiving takes it off every leaderboard). Never its kind or how its day adds up. |
 | `DELETE /api/spaces/:spaceId/metrics/:metricId` | as above | With its whole history; `{ confirm }` is its name, or for one with no name of its own (shown by its kind's, in the reader's language) its kind, such as `sleep`; without it, or with anything else, 409 `confirm_required`. |
-| `POST /api/spaces/:spaceId/metrics/:metricId/entries` | who may log it | `{ key, day, at?, value, currency?, tag?, note? }`. 201 with the entry; the same `key` again answers 200 with the entry kept; a `key` another person used, 409. `currency` comes with Spending and Income (step 7); until Wealth, Wealth's kinds are refused (400 at `kind`). |
+| `POST /api/spaces/:spaceId/metrics/:metricId/entries` | who may log it | `{ key, day, at?, value, currency?, tag?, note? }`. 201 with the entry, which carries its `currency`; the same `key` again answers 200 with the entry kept; a `key` another person used, 409. `currency` is for Spending and Income alone (step 7), the writer's own (`users.currency`, else by their language) when left out; a balance's is its account's, and any other kind is refused one (400 at `currency`). |
 | `GET /api/spaces/:spaceId/metrics/:metricId/entries` | who sees it | `from`, `to`, both optional: at most 1000 entries, newest first (by day, then as written). |
 | `PATCH`, `DELETE /api/spaces/:spaceId/entries/:entryId` | its writer, or an owner of the group | Changes (`{ day?, at?, value?, tag?, note? }`, checked as a new entry is, the day against its writer's today) or deletes one. |
 | `GET /api/spaces/:spaceId/metrics/:metricId/days` | who sees it | `from`, `to`, `by` (`day`, `week`, `month`): each period with a value, weeks and months read whole (the range grows to the Monday before and the Sunday after, or to the months' first and last days), with its value and daily mean rounded to a thousandth, its days with a value, whether it met a target per that period (`met`) and how many of its days met one per day (`daysMet`); streaks from step 10. At most 3,700 periods. |
-| `GET /api/spaces/:spaceId/wealth` | who sees any of its accounts | Its accounts with today's balances, net worth ≈ with assets and debts, the line over `range` (`3m`, `1y`, `all`), the rate, and for owners the move's notice. |
+| `GET /api/spaces/:spaceId/wealth` | who sees any of its accounts, Spending or Income | Its accounts with today's balances, net worth ≈ with assets and debts, the line over `range` (`3m`, `1y`, `all`), the rate, for owners the move's notice, and (step 7) `month`: the viewer's month, each open Spending and Income they see with its total and categories, and Spending's budgets and what was spent outside them, each amount in each currency and summed. |
 | `GET /api/spaces/:spaceId/balances` | a member | `day`: what each account they see held at the end of it, which "Update balances" starts from. |
 | `POST /api/spaces/:spaceId/balances` | who may log each account | `{ day, balances: [{ metricId, value, key }] }`: "Update balances", one entry per account, all or none. |
 | `PUT /api/spaces/:spaceId/rate` | an owner | `{ cnyPerUsd }`, or `null` for none. |
 | `DELETE /api/spaces/:spaceId/wealth/notices` | an owner | Closes the move's notice, for every owner (`moves.counts.closed`). |
-| `PUT`, `DELETE /api/spaces/:spaceId/metrics/:metricId/budgets/:category` | who may change the metric | `{ amount, currency }`. |
+| `PUT`, `DELETE /api/spaces/:spaceId/metrics/:metricId/budgets/:category` | who may change the metric | `{ amount, currency }`: a Spending's most to spend on `category` (1 to 40 characters) each month, whole cents or fen, in place of the budget it had; `DELETE` takes it away. 400 for any other kind (at `kind`) or another category (at `category`); both 204. |
 | `GET /api/spaces/:spaceId/github` | the person, in their own space | Read only: the lists, the Hide list, the run's state, their range and descriptions. Every GitHub route is 404 for a group. |
 | `POST /api/spaces/:spaceId/github/run` | as above | Starts a run if none runs and the last started an hour ago or more; `{ now: true }` is Refresh now: 409 within 10 minutes of the last start. |
 | `PUT /api/spaces/:spaceId/github` | as above | `{ on, languages }`, an upsert (`ON CONFLICT (space_id) DO UPDATE`): `INSERT OR REPLACE` would delete the row, and the Hide list and range with it. |
