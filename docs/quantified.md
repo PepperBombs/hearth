@@ -1,7 +1,8 @@
 # Quantified self and group
 
-Design: every decision decided by the owner on 1 December 2026; nothing
-built yet. The build starts with step 1 once this document is merged.
+Design: every decision decided by the owner on 1 December 2026. The build
+started with step 1 once this document was merged, and goes by its build
+steps; `AGENTS.md` says which are built.
 
 This is the fourth version. The first made the numbers an app inside the
 platform of personal apps, and the owner turned it down:
