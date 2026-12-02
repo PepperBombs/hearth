@@ -39,6 +39,7 @@ import { newId } from "../db/ids";
 import { addInvitation, deleteInvitation, findUserByEmail, listSpacesForUser, membershipOf } from "../db/people";
 import { normaliseEmail } from "../email";
 import { notFound, Refusal } from "../http/errors";
+import { deleteGroupMetrics } from "../numbers/store";
 import type { GroupRights } from "./policy";
 
 /** Who asks about which space. */
@@ -266,17 +267,19 @@ function aloneIn(db: Db, spaceId: string): boolean {
  * Deletes a group and everything in it, for good: what it holds of the
  * deleted apps' data, rows and settings first, since the database refuses to
  * drop an install while it has either, then the installs, whose cascades
- * take who could use them; the pending invitations, with the right onto the
- * server of an address whose last invitation that was (as
- * `withdrawInvitation`); then the space, whose cascades take its members,
- * and with them their conversations, and what it held. The caller holds an
- * immediate transaction and has checked that the person asking may do
- * this. Never for a personal space.
+ * take who could use them; its metrics with their entries, which no cascade
+ * from the space reaches, on purpose (src/numbers/store.ts); the pending
+ * invitations, with the right onto the server of an address whose last
+ * invitation that was (as `withdrawInvitation`); then the space, whose
+ * cascades take its members, and with them their conversations, and what it
+ * held. The caller holds an immediate transaction and has checked that the
+ * person asking may do this. Never for a personal space.
  */
 function deleteGroup(db: Db, spaceId: string): void {
   db.prepare("DELETE FROM app_rows WHERE space_id = ?").run(spaceId);
   db.prepare("DELETE FROM app_settings WHERE space_id = ?").run(spaceId);
   db.prepare("DELETE FROM space_apps WHERE space_id = ?").run(spaceId);
+  deleteGroupMetrics(db, spaceId);
 
   const invited = db.prepare("SELECT email FROM space_invitations WHERE space_id = ?").all(spaceId) as { email: string }[];
   db.prepare("DELETE FROM space_invitations WHERE space_id = ?").run(spaceId);

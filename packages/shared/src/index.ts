@@ -212,8 +212,9 @@ export const API_ERROR_CODES = [
   /** The request is well formed but cannot be carried out as things stand, for example adding someone who is in the group already. */
   "conflict",
   /**
-   * Leaving a group whose only member is the person leaving deletes the
-   * group, and the request did not carry its name to confirm that.
+   * The request deletes something for good and did not carry its name to
+   * confirm that: leaving a group whose only member is the person leaving,
+   * which deletes the group, or deleting a metric with its history.
    */
   "confirm_required",
   "internal",
@@ -222,6 +223,14 @@ export const apiErrorSchema = z.object({
   error: z.object({
     code: z.enum(API_ERROR_CODES),
     message: z.string(),
+    /**
+     * Where in the request the refusal is, when it is about one thing in it:
+     * the property's name, such as "day" or "value" (a path such as
+     * "balances.0.value" inside a list). Since the message is English, a page
+     * words the code and its place in the person's language. Left out when
+     * the refusal is about the request as a whole.
+     */
+    place: z.string().optional(),
   }),
 });
 export type ApiError = z.infer<typeof apiErrorSchema>;
@@ -484,3 +493,358 @@ export const chatEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ping") }),
 ]);
 export type ChatEvent = z.infer<typeof chatEventSchema>;
+
+// ---------------------------------------------------------------------------
+// Numbers: metrics, their entries and their day values (docs/quantified.md,
+// "Concepts", "Days, weeks and units", "Numbers" and "Routes")
+// ---------------------------------------------------------------------------
+
+/**
+ * The kinds of metric. A kind fixes the unit a metric's values are stored
+ * and travel in, how a day's entries add up (but for "own", chosen when it
+ * is made), and which way is better at first (`KINDS`).
+ */
+export const METRIC_KINDS = [
+  "sleep",
+  "steps",
+  "weight",
+  "workout",
+  "mood",
+  "focus",
+  "study",
+  "active_energy",
+  "exercise",
+  "distance",
+  "resting_heart_rate",
+  "heart_rate_variability",
+  "mindful_minutes",
+  "spending",
+  "income",
+  "balance",
+  "own",
+] as const;
+export const metricKindSchema = z.enum(METRIC_KINDS);
+export type MetricKind = z.infer<typeof metricKindSchema>;
+
+/**
+ * Wealth's kinds: an account's balance, Spending and Income, kept in cents
+ * or fen. The only kinds a group keeps (decision 9: the database refuses
+ * any other there); they come with Wealth (step 6 of docs/quantified.md),
+ * and until then no route defines or logs one.
+ */
+export const WEALTH_KINDS = ["balance", "spending", "income"] as const satisfies readonly MetricKind[];
+
+/** How a day's entries add up: their sum, their mean, or the value written last. */
+export const DAILY = ["sum", "mean", "last"] as const;
+export const dailySchema = z.enum(DAILY);
+export type Daily = z.infer<typeof dailySchema>;
+
+/** Which way of a metric's values is better, if either. */
+export const BETTER = ["higher", "lower", "neither"] as const;
+export const betterSchema = z.enum(BETTER);
+export type Better = z.infer<typeof betterSchema>;
+
+/**
+ * A day, a week (from Monday) or a month (from the 1st), by the person's own
+ * dates: what a metric's target is per, and what its day values are added
+ * up by.
+ */
+export const PERIODS = ["day", "week", "month"] as const;
+export const periodSchema = z.enum(PERIODS);
+export type Period = z.infer<typeof periodSchema>;
+
+/**
+ * What the person's own model may do with a metric (decision 11): nothing
+ * ("hidden"), log to it ("log", where every metric starts), or log to it
+ * and read it ("read").
+ */
+export const MODEL_LEVELS = ["hidden", "log", "read"] as const;
+export const modelLevelSchema = z.enum(MODEL_LEVELS);
+export type ModelLevel = z.infer<typeof modelLevelSchema>;
+
+/**
+ * The colours a metric may have: the seven colours of the web app's kit
+ * (`COLORS` in packages/web/src/ui/palette.ts, which a test there holds
+ * equal to this list).
+ */
+export const METRIC_COLORS = ["green", "purple", "teal", "amber", "pink", "orange", "blue"] as const;
+export const metricColorSchema = z.enum(METRIC_COLORS);
+export type MetricColor = z.infer<typeof metricColorSchema>;
+
+/** The unit a kind's values are stored and travel in; the web app converts them for the reader (`users.units`, `jin`). */
+export type StoredUnit = "minutes" | "count" | "kg" | "score" | "kcal" | "km" | "bpm" | "ms" | "cents";
+
+/** What a kind fixes. */
+export type KindRules = {
+  /** The unit stored; null for "own", whose values are as typed, with a label of the person's (`unit`). */
+  stored: StoredUnit | null;
+  /** How a day adds up; null for "own", which the person chooses when they make it ("sum" if they do not). */
+  daily: Daily | null;
+  /** Which way is better at first; the person may change it. */
+  better: Better;
+  /** The lowest and the highest value one entry may hold, in the stored unit. */
+  min: number;
+  max: number;
+  /** Whether an entry holds a whole number: a count, a mood's face, or cents. */
+  whole: boolean;
+};
+
+/** Under 10^12 cents or fen, as Money kept them (docs/quantified.md, "Limits"). */
+const MONEY_MAX = 999_999_999_999;
+/** A day has 1440 minutes. */
+const A_DAY = 1440;
+
+/**
+ * Every kind's rules (docs/quantified.md, "Concepts"). An entry's value
+ * outside its kind's range is refused (400 at `value`): steps up to
+ * 200,000 an entry, weight 2 to 400 kg, minutes up to a day's 1440, money
+ * under 10^12 in its currency.
+ */
+export const KINDS = {
+  sleep: { stored: "minutes", daily: "sum", better: "higher", min: 0, max: A_DAY, whole: false },
+  steps: { stored: "count", daily: "sum", better: "higher", min: 0, max: 200_000, whole: true },
+  weight: { stored: "kg", daily: "last", better: "neither", min: 2, max: 400, whole: false },
+  workout: { stored: "minutes", daily: "sum", better: "higher", min: 0, max: A_DAY, whole: false },
+  mood: { stored: "score", daily: "mean", better: "higher", min: 1, max: 5, whole: true },
+  focus: { stored: "minutes", daily: "sum", better: "higher", min: 0, max: A_DAY, whole: false },
+  study: { stored: "minutes", daily: "sum", better: "higher", min: 0, max: A_DAY, whole: false },
+  active_energy: { stored: "kcal", daily: "sum", better: "higher", min: 0, max: 20_000, whole: false },
+  exercise: { stored: "minutes", daily: "sum", better: "higher", min: 0, max: A_DAY, whole: false },
+  distance: { stored: "km", daily: "sum", better: "higher", min: 0, max: 1000, whole: false },
+  resting_heart_rate: { stored: "bpm", daily: "mean", better: "lower", min: 20, max: 250, whole: false },
+  heart_rate_variability: { stored: "ms", daily: "mean", better: "higher", min: 0, max: 1000, whole: false },
+  mindful_minutes: { stored: "minutes", daily: "sum", better: "higher", min: 0, max: A_DAY, whole: false },
+  spending: { stored: "cents", daily: "sum", better: "lower", min: 0, max: MONEY_MAX, whole: true },
+  income: { stored: "cents", daily: "sum", better: "higher", min: 0, max: MONEY_MAX, whole: true },
+  balance: { stored: "cents", daily: "last", better: "higher", min: -MONEY_MAX, max: MONEY_MAX, whole: true },
+  own: { stored: null, daily: null, better: "higher", min: -MONEY_MAX, max: MONEY_MAX, whole: false },
+} as const satisfies Record<MetricKind, KindRules>;
+
+/** A day as an entry keeps it, the writer's own date: "2026-12-01", a date that exists (never 30 February). */
+export const daySchema = z.iso.date();
+
+/** A metric's name in the person's own words, never translated. */
+const metricNameSchema = z.string().trim().min(1).max(60);
+/** A target, in the stored unit, per day, week or month. */
+const targetSchema = z.number().min(0).max(MONEY_MAX);
+
+/**
+ * A metric: one thing tracked in one space (docs/quantified.md,
+ * "Concepts"). Its values travel in its kind's stored unit
+ * (`KINDS[kind].stored`).
+ */
+export const metricSchema = z.object({
+  /** "k-" and ten letters and digits. */
+  id: z.string(),
+  kind: metricKindSchema,
+  /** The person's own words, never translated; null: the kind's name, in the reader's language. */
+  name: z.string().nullable(),
+  /** For "own" alone: the label its values are shown with, which nothing converts; null: none. */
+  unit: z.string().nullable(),
+  daily: dailySchema,
+  better: betterSchema,
+  /** In the stored unit, per `targetPer`; null: none. */
+  target: z.number().nullable(),
+  targetPer: periodSchema,
+  color: metricColorSchema,
+  model: modelLevelSchema,
+  /** Its place among the space's metrics, lowest first. */
+  position: z.number().int(),
+  /** When it was archived; null while it is open. */
+  archivedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Metric = z.infer<typeof metricSchema>;
+
+/**
+ * GET /api/spaces/:spaceId/metrics: the space's metrics the person may see,
+ * archived ones too, in their order (`position`, then the oldest first).
+ * 404 for a space they are not in.
+ */
+export const metricListSchema = z.object({ metrics: z.array(metricSchema) });
+export type MetricList = z.infer<typeof metricListSchema>;
+
+/**
+ * POST /api/spaces/:spaceId/metrics: a new metric in the person's own space
+ * (in a group, its owners define Wealth's alone, which come with Wealth).
+ * `unit` and `daily` are for "own" alone, which also needs a `name`: every
+ * other kind fixes them, and a `daily` other than its kind's, or any `unit`,
+ * is refused (400). Left out: the kind's name and way that is better, no
+ * target, a target per day, the colour fewest of the space's open metrics
+ * have, and "log". Answers 201 with `{ id }`. Refused: 400 for a kind the
+ * space does not keep (at `kind`: any in a group until Wealth, Wealth's
+ * anywhere until then), 403 for a member of a group, 404 for a space the
+ * person is not in, 409 when the space holds 100 metrics.
+ */
+export const createMetricRequestSchema = z.strictObject({
+  kind: metricKindSchema,
+  name: metricNameSchema.optional(),
+  unit: z.string().trim().min(1).max(16).optional(),
+  daily: dailySchema.optional(),
+  better: betterSchema.optional(),
+  target: targetSchema.optional(),
+  targetPer: periodSchema.optional(),
+  color: metricColorSchema.optional(),
+  model: modelLevelSchema.optional(),
+});
+export type CreateMetricRequest = z.infer<typeof createMetricRequestSchema>;
+
+export const createMetricResponseSchema = z.object({ id: z.string() });
+export type CreateMetricResponse = z.infer<typeof createMetricResponseSchema>;
+
+/**
+ * PATCH /api/spaces/:spaceId/metrics/:metricId: any of these, and what is
+ * left out stays. A null name goes back to the kind's (400 for "own", which
+ * has none), a null target to none; `archived` archives it or opens it
+ * again. Its kind and how its day adds up never change. Answers with the
+ * metric as it now is. By the person in their own space, a group's owners
+ * in a group (403 for a member); 404 for a metric they do not see.
+ */
+export const metricPatchSchema = z
+  .strictObject({
+    name: metricNameSchema.nullable(),
+    target: targetSchema.nullable(),
+    targetPer: periodSchema,
+    better: betterSchema,
+    color: metricColorSchema,
+    model: modelLevelSchema,
+    position: z.number().int().min(0).max(10_000),
+    archived: z.boolean(),
+  })
+  .partial();
+export type MetricPatch = z.infer<typeof metricPatchSchema>;
+
+/**
+ * DELETE /api/spaces/:spaceId/metrics/:metricId: the metric with its whole
+ * history, for good. `confirm` is its name, trimmed and case for case, or
+ * for a metric with no name of its own (one shown by its kind's name, in
+ * the reader's language) its kind, such as "sleep"; without it, or with
+ * anything else, the answer is 409 `confirm_required`, and nothing
+ * changes. Who may, as for a change. Answers 204.
+ */
+export const deleteMetricRequestSchema = z.strictObject({ confirm: z.string().max(200).optional() });
+export type DeleteMetricRequest = z.infer<typeof deleteMetricRequestSchema>;
+
+/** One entry: one value on one day, from one source. */
+export const entrySchema = z.object({
+  /** "e-" and ten letters and digits, made by the server. */
+  id: z.string(),
+  metricId: z.string(),
+  /** The writer's own date. */
+  day: z.string(),
+  /** The writer's time, with its offset, when it was sent: "2026-12-01T07:05:00+08:00". */
+  at: z.string().nullable(),
+  /** In the metric's stored unit. */
+  value: z.number(),
+  /** A category, or a workout's name. */
+  tag: z.string().nullable(),
+  note: z.string().nullable(),
+  /** Where it came from: "hand" (typed), and in later steps "chat", "apple_health" and Money's. */
+  source: z.string(),
+  /** Who logged it. */
+  createdBy: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Entry = z.infer<typeof entrySchema>;
+
+/**
+ * POST /api/spaces/:spaceId/metrics/:metricId/entries: one value logged by
+ * hand. `key` is made by the device, once per log: the same key again is
+ * the same entry, answered 200 with the entry kept, unchanged; a new one
+ * answers 201 with the entry. A key another person used for this metric is
+ * 409 (at `key`). Refused (400): a `day` more than one day after the
+ * writer's own today, a `value` outside its kind's range (`KINDS`), and
+ * Wealth's kinds until Wealth (at `kind`). 404 for a metric the person
+ * does not see. An empty note is none.
+ */
+export const newEntryRequestSchema = z.strictObject({
+  key: z.string().min(1).max(100),
+  day: daySchema,
+  at: z.iso.datetime({ offset: true }).max(40).optional(),
+  value: z.number(),
+  tag: z.string().trim().min(1).max(40).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+export type NewEntryRequest = z.infer<typeof newEntryRequestSchema>;
+
+/**
+ * PATCH /api/spaces/:spaceId/entries/:entryId: any of these, and what is
+ * left out stays; null takes away a time, a tag or a note (an empty note
+ * too). Checked as a new entry is, the day against its writer's today.
+ * Answers with the entry as it now is. DELETE on the same address deletes
+ * it, answering 204. Either is for its writer, or an owner of a group;
+ * anyone else's entry is 404, as one that is not there.
+ */
+export const entryPatchSchema = z
+  .strictObject({
+    day: daySchema,
+    at: z.iso.datetime({ offset: true }).max(40).nullable(),
+    value: z.number(),
+    tag: z.string().trim().min(1).max(40).nullable(),
+    note: z.string().trim().max(500).nullable(),
+  })
+  .partial();
+export type EntryPatch = z.infer<typeof entryPatchSchema>;
+
+/**
+ * GET /api/spaces/:spaceId/metrics/:metricId/entries?from=&to=: the
+ * metric's entries on days from `from` to `to`, both optional and both
+ * included, at most 1000, the newest first (by day, then as written).
+ */
+export const entryListQuerySchema = z.strictObject({ from: daySchema.optional(), to: daySchema.optional() });
+export type EntryListQuery = z.infer<typeof entryListQuerySchema>;
+
+export const entryListSchema = z.object({ entries: z.array(entrySchema) });
+export type EntryList = z.infer<typeof entryListSchema>;
+
+/**
+ * GET /api/spaces/:spaceId/metrics/:metricId/days?from=&to=&by=: the
+ * metric's values from `from` to `to` by day (where `by` is left out), by
+ * week or by month. A week or a month is read whole, so the range read
+ * grows to the Monday before `from` and the Sunday after `to`, or to their
+ * months' first and last days. At most 3,700 periods (400 at `from`).
+ */
+export const dayValuesQuerySchema = z.strictObject({
+  from: daySchema,
+  to: daySchema,
+  by: periodSchema.optional(),
+});
+export type DayValuesQuery = z.infer<typeof dayValuesQuerySchema>;
+
+/**
+ * One period with a value. A day's value is its entries added up the
+ * metric's way (`daily`), on a day Apple Health sent a value its entries
+ * alone; a week's or a month's is the total of its days for a metric whose
+ * days are a sum, else the mean of its days. Values are rounded to a
+ * thousandth of the stored unit.
+ */
+export const dayValuePeriodSchema = z.object({
+  /** The period's first day: the day itself, a Monday, or the 1st. */
+  start: z.string(),
+  value: z.number(),
+  /** The mean of its days' values: a day's own value, a week's daily mean. */
+  mean: z.number(),
+  /** How many of its days have a value. */
+  days: z.number().int().nonnegative(),
+  /**
+   * Whether the period met the metric's target, when the target is per
+   * this period (per day by day, per week by week, per month by month) and
+   * one way is better; else null.
+   */
+  met: z.boolean().nullable(),
+  /** How many of its days met a target per day, when one way is better; else null. */
+  daysMet: z.number().int().nonnegative().nullable(),
+});
+export type DayValuePeriod = z.infer<typeof dayValuePeriodSchema>;
+
+export const dayValuesSchema = z.object({
+  by: periodSchema,
+  /** The days read, grown to whole weeks or months. */
+  from: z.string(),
+  to: z.string(),
+  /** Only the periods with a value, the oldest first. */
+  periods: z.array(dayValuePeriodSchema),
+});
+export type DayValues = z.infer<typeof dayValuesSchema>;

@@ -61,3 +61,59 @@ export function localTime(zone: string, instant: Date): LocalTime {
     minute: part("minute"),
   };
 }
+
+/*
+ * Days as entries keep them ("2026-12-01"), counted as whole days since
+ * 1 January 1970, so that adding days, finding a week's Monday or a month's
+ * first day needs no zone and no clock. Weeks start on Monday, months on
+ * the 1st (docs/quantified.md, "Days, weeks and units").
+ */
+
+const MS_A_DAY = 86_400_000;
+
+/** How many days `day` ("2026-12-01", a date that exists) is after 1 January 1970; negative before it. */
+export function dayNumber(day: string): number {
+  const [year, month, date] = day.split("-").map(Number) as [number, number, number];
+  const time = new Date(0);
+  // setUTCFullYear, unlike Date.UTC, takes a year below 100 as it is.
+  time.setUTCFullYear(year, month - 1, date);
+  return Math.round(time.getTime() / MS_A_DAY);
+}
+
+/** The day `number` days after 1 January 1970, as text. */
+export function dayOfNumber(number: number): string {
+  const time = new Date(number * MS_A_DAY);
+  return `${String(time.getUTCFullYear()).padStart(4, "0")}-${two(time.getUTCMonth() + 1)}-${two(time.getUTCDate())}`;
+}
+
+/** The day `count` days after `day` (before it, for a negative count). */
+export function addDays(day: string, count: number): string {
+  return dayOfNumber(dayNumber(day) + count);
+}
+
+/** The Monday of the week `day` is in: the day itself on a Monday. */
+export function weekStart(day: string): string {
+  const number = dayNumber(day);
+  // 1 January 1970 was a Thursday: 3 days after a Monday.
+  const sinceMonday = (((number + 3) % 7) + 7) % 7;
+  return dayOfNumber(number - sinceMonday);
+}
+
+/** The first day of the month `day` is in. */
+export function monthStart(day: string): string {
+  return `${day.slice(0, 8)}01`;
+}
+
+/** The last day of the month `day` is in. */
+export function monthEnd(day: string): string {
+  const [year, month] = day.split("-").map(Number) as [number, number];
+  const next = month === 12 ? `${String(year + 1).padStart(4, "0")}-01-01` : `${day.slice(0, 5)}${two(month + 1)}-01`;
+  return addDays(next, -1);
+}
+
+/** How many months from the month of `from` to the month of `to`: 0 within one month. */
+export function monthsBetween(from: string, to: string): number {
+  const [fromYear, fromMonth] = from.split("-").map(Number) as [number, number];
+  const [toYear, toMonth] = to.split("-").map(Number) as [number, number];
+  return (toYear - fromYear) * 12 + (toMonth - fromMonth);
+}

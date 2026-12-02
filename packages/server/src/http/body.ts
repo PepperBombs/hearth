@@ -5,7 +5,8 @@ import { Refusal } from "./errors";
 /**
  * Reads a JSON request body and checks it against its schema in
  * `@hearth/shared`. Anything else is refused with 400 `invalid_request`,
- * naming the first thing that is wrong.
+ * naming the first thing that is wrong, in the message and as the
+ * refusal's place.
  */
 export async function readBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
   let input: unknown;
@@ -21,11 +22,12 @@ function parsed<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
   if (!result.success) {
     const issue = result.error.issues[0];
-    const where = issue && issue.path.length > 0 ? `${issue.path.join(".")}: ` : "";
+    const place = issue && issue.path.length > 0 ? issue.path.join(".") : undefined;
     throw new Refusal(
       400,
       "invalid_request",
-      issue ? `${where}${issue.message}` : "The request is not valid.",
+      issue ? `${place === undefined ? "" : `${place}: `}${issue.message}` : "The request is not valid.",
+      place,
     );
   }
   return result.data;
@@ -45,4 +47,12 @@ export async function readOptionalBody<T>(c: Context, schema: z.ZodType<T>): Pro
     throw new Refusal(400, "invalid_request", "The request body must be JSON.");
   }
   return parsed(schema, input);
+}
+
+/**
+ * Reads a request's query string and checks it as `readBody` checks a body:
+ * each parameter once, as text, against its schema in `@hearth/shared`.
+ */
+export function readQuery<T>(c: Context, schema: z.ZodType<T>): T {
+  return parsed(schema, c.req.query());
 }

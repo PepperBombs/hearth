@@ -561,8 +561,10 @@ means for this design.
 ## Numbers
 
 **How a day adds up.** By one indexed SQL statement when read ("Data
-model"); `series.ts` makes weeks and months from days: a metric that adds
-up shows a week's total and daily mean, any other the mean of its days.
+model"); `series.ts` makes weeks and months from days, read whole and
+rounded to a thousandth of the stored unit, so that 0.7 + 0.1 km meets a
+target of 0.8: a metric that adds up shows a week's total and daily mean,
+any other the mean of its days.
 Nothing is stored beside the entries, so a new rule or target needs no
 rewrite.
 
@@ -1793,8 +1795,13 @@ Its plan reads entries by `entries_by_day`.
   `@spaceId` bound to it; and every `${SEEN}` outside `leaderboard.ts` is
   read with `detail = 'all'`. It looks for `FROM`, `JOIN`, `INTO` or
   `UPDATE` before a table's name: `entries` is an ordinary word in the code
-  (`model/chats.ts` says `entries` throughout). `src/wealth` and the chat's
-  tools read through `SEEN` and `series.ts` and write through `store.ts`.
+  (`model/chats.ts` says `entries` throughout). The tables are those
+  migration 13 or a later one creates, and the files that may hold their
+  SQL `src/numbers/*.ts` (step 5), to which step 8 adds
+  `src/github/store.ts` and phase 2 `src/ingest/tokens.ts`; test files may
+  write SQL, helpers that are not one (`test-world.ts`) may not.
+  `src/wealth` and the chat's tools read through `SEEN` and `series.ts` and
+  write through `store.ts`.
 - **Who writes.** In a personal space, its person. In a group, owners define
   its metrics; members log where `loggers` is `members`, owners always, and
   a listed person with `may_log`; an entry is changed or deleted by its
@@ -1811,13 +1818,13 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `PATCH /api/me` | anyone | Also takes `timeZone`, `units`, `jin`, `currency` and `leaderboardsHidden`; all are in the session's user. |
 | `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; "This week". |
 | `GET /api/spaces/:spaceId/metrics` | a member | The space's metrics, through `SEEN`. |
-| `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them. Returns `{ id }`. |
-| `PATCH /api/spaces/:spaceId/metrics/:metricId` | as above | Its name, target, colour, model level, position, who sees and logs it; archived or not (archiving takes it off every leaderboard). |
-| `DELETE /api/spaces/:spaceId/metrics/:metricId` | as above | With its whole history; `{ confirm }` is its name. |
-| `POST /api/spaces/:spaceId/metrics/:metricId/entries` | who may log it | `{ key, day, at?, value, currency?, tag?, note? }`. 201 with the entry; the same `key` again answers 200 with the entry kept; a `key` another person used, 409. |
-| `GET /api/spaces/:spaceId/metrics/:metricId/entries` | who sees it | `from`, `to`: at most 1000 entries, newest first. |
-| `PATCH`, `DELETE /api/spaces/:spaceId/entries/:entryId` | its writer, or an owner of the group | Changes or deletes one. |
-| `GET /api/spaces/:spaceId/metrics/:metricId/days` | who sees it | `from`, `to`, `by` (`day`, `week`, `month`): values, targets met, streaks. At most 3,700 periods. |
+| `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them, and a `name` for My own. Left out: the kind's name and way that is better, no target, a target per day, the colour fewest of the space's open metrics have, Log only. Returns `{ id }`; 409 at 100 metrics. Step 5 takes the fields up to `model` and refuses Wealth's kinds and any kind in a group (400 at `kind`), until Wealth adds the rest. |
+| `PATCH /api/spaces/:spaceId/metrics/:metricId` | as above | Its name (null: the kind's again, but for My own), target and what it is per, which way is better, colour, model level, position, who sees and logs it; archived or not (archiving takes it off every leaderboard). Never its kind or how its day adds up. |
+| `DELETE /api/spaces/:spaceId/metrics/:metricId` | as above | With its whole history; `{ confirm }` is its name, or for one with no name of its own (shown by its kind's, in the reader's language) its kind, such as `sleep`; without it, or with anything else, 409 `confirm_required`. |
+| `POST /api/spaces/:spaceId/metrics/:metricId/entries` | who may log it | `{ key, day, at?, value, currency?, tag?, note? }`. 201 with the entry; the same `key` again answers 200 with the entry kept; a `key` another person used, 409. `currency` comes with Spending and Income (step 7); until Wealth, Wealth's kinds are refused (400 at `kind`). |
+| `GET /api/spaces/:spaceId/metrics/:metricId/entries` | who sees it | `from`, `to`, both optional: at most 1000 entries, newest first (by day, then as written). |
+| `PATCH`, `DELETE /api/spaces/:spaceId/entries/:entryId` | its writer, or an owner of the group | Changes (`{ day?, at?, value?, tag?, note? }`, checked as a new entry is, the day against its writer's today) or deletes one. |
+| `GET /api/spaces/:spaceId/metrics/:metricId/days` | who sees it | `from`, `to`, `by` (`day`, `week`, `month`): each period with a value, weeks and months read whole (the range grows to the Monday before and the Sunday after, or to the months' first and last days), with its value and daily mean rounded to a thousandth, its days with a value, whether it met a target per that period (`met`) and how many of its days met one per day (`daysMet`); streaks from step 10. At most 3,700 periods. |
 | `GET /api/spaces/:spaceId/wealth` | who sees any of its accounts | Its accounts with today's balances, net worth ≈ with assets and debts, the line over `range` (`3m`, `1y`, `all`), the rate, and for owners the move's notice. |
 | `POST /api/spaces/:spaceId/balances` | who may log each account | `{ day, balances: [{ metricId, value, key }] }`: "Update balances", one entry per account, all or none. |
 | `PUT /api/spaces/:spaceId/rate` | an owner | `{ cnyPerUsd }`. |
@@ -1841,17 +1848,18 @@ Anything outside the person's reach (a space they are not in, a metric
 `SEEN` does not give them whole, someone else's entry or place) is 404, as
 one that does not exist; a member doing an owner's act, 403. 400: a day
 more than one day after the writer's today, a value outside its kind's
-range (steps up to 200,000 a day, weight 2 to 400 kg, sleep up to 24 hours,
-money under 10^12), a zone the server's `Intl` does not know, a kind other
-than Wealth's in a group, a `daily` other than its kind's, a kind that may
-not go on a leaderboard or an archived metric on one, a language GitHub
-Trending does not offer. 409: a second metric of one kind on one
-leaderboard, putting one on or "Show {names}" when the group's members are
-not those named, Refresh now within 10 minutes. Refusals are codes with a
-place, worded by the pages in both languages, since a `Refusal`'s message
-is English. Values travel in stored units, converted by the web app for
-the viewer. Phase 2 adds the `/api/me/apple-health` routes and
-`POST /api/ingest/apple-health`.
+range ("Limits": steps up to 200,000 an entry, weight 2 to 400 kg, sleep
+up to 24 hours, money under 10^12), a zone the server's `Intl` does not
+know, a kind other than Wealth's in a group, a `daily` other than its
+kind's, a kind that may not go on a leaderboard or an archived metric on
+one, a language GitHub Trending does not offer. 409: a second metric of
+one kind on one leaderboard, putting one on or "Show {names}" when the
+group's members are not those named, Refresh now within 10 minutes.
+Refusals are codes with a place (`error.place`: the property a refusal is
+about, such as `day` or `value`, from step 5), worded by the pages in both
+languages, since a `Refusal`'s message is English. Values travel in stored
+units, converted by the web app for the viewer. Phase 2 adds the
+`/api/me/apple-health` routes and `POST /api/ingest/apple-health`.
 
 ## Pages
 
@@ -2316,8 +2324,14 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
 - 100 metrics per space, accounts among them (a space moved from Money may
   hold more, and then adds none until it has fewer); a name of at most 60
   characters, a note of 500, a category of 40; values within their kind's
-  range, money under 10^12 in its currency; an entry's day at most one day
-  after its writer's today.
+  range (`KINDS` in `packages/shared`), an entry at a time: minutes of
+  sleep, a workout, focus, study, exercise or mindfulness 0 to 1440, steps
+  0 to 200,000 and a mood 1 to 5 in whole numbers, weight 2 to 400 kg,
+  active energy up to 20,000 kcal, distance up to 1000 km, a resting heart
+  rate 20 to 250 beats a minute, heart rate variability up to 1000 ms,
+  money under 10^12 in whole cents or fen of its currency (a balance
+  either way), a number of one's own under 10^12 either way; an entry's
+  day at most one day after its writer's today.
 - 1000 entries a read; 3,700 periods of day values a read; 400 periods a
   call of `read_numbers`; "Update balances" at most 100 accounts at once.
 - One metric of each kind per person on each leaderboard, so at most
@@ -2356,8 +2370,9 @@ is a plain request. Sample people and numbers only.
   `key` sent twice, 409 for another person's; 30 February, a day too far
   ahead and a value out of range refused; sum, mean and the last written
   (70.0, 71.5, 69.0 kg give 69.0); the source rule; weeks from Monday and
-  months; targets; streaks, with rest days, a today that breaks nothing and
-  a missed day mended; five years of sample entries in one read.
+  months; targets; five years of sample entries in one read (step 5, with
+  `src/days.test.ts` for counting days); then streaks, with rest days, a
+  today that breaks nothing and a missed day mended (step 10).
 - **`src/numbers/seen.test.ts`.** A member sees another's place; one who
   joined after it was chosen, only once its person says "Show", not after
   a change of its tick; another group's member, someone in no group and
@@ -2375,7 +2390,11 @@ is a plain request. Sample people and numbers only.
   `daily` changed (unchanged passes), and a place of anything but an open,
   summed metric of its person's own, of a kind in `LEADERBOARD_KINDS`, in
   a group. And a test that reads `src/numbers/*.ts` and
-  `src/github/store.ts`, as "Where the SQL lives" says.
+  `src/github/store.ts`, as "Where the SQL lives" says. Step 5 brings
+  SEEN's first part (each person sees every metric of a space they are in,
+  and nothing of another's own space), the marker in Lin's numbers against
+  every route Sam then has, and the test that reads the source; step 6
+  `seen_by`; step 14 the places.
 - **`src/numbers/leaderboard.test.ts`.** The cases tried under "A
   leaderboard's totals", with Lin in Asia/Shanghai, Sam in
   America/Los_Angeles and Kim in UTC, at 03:00 UTC on 1 December (a

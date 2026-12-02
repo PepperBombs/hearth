@@ -9,8 +9,21 @@ import {
   chatEventSchema,
   chatRequestSchema,
   chatSchema,
+  createMetricRequestSchema,
   createSpaceRequestSchema,
   currencyOf,
+  dayValuesQuerySchema,
+  dayValuesSchema,
+  deleteMetricRequestSchema,
+  entryListQuerySchema,
+  entryPatchSchema,
+  entrySchema,
+  KINDS,
+  METRIC_KINDS,
+  metricPatchSchema,
+  metricSchema,
+  newEntryRequestSchema,
+  WEALTH_KINDS,
   leaveGroupRequestSchema,
   memberPatchSchema,
   preferencesPatchSchema,
@@ -148,6 +161,12 @@ describe("error codes", () => {
       expect(accepts(apiErrorSchema, { error: { code, message: "Sample failure" } })).toBe(true);
     }
     expect(accepts(apiErrorSchema, { error: { code: "teapot", message: "Sample failure" } })).toBe(false);
+  });
+
+  it("may say where in the request a refusal is, for a page to word it", () => {
+    const refusal = { error: { code: "invalid_request", message: "day: A day is at most one day after the writer's today.", place: "day" } };
+    expect(apiErrorSchema.parse(refusal)).toEqual(refusal);
+    expect(accepts(apiErrorSchema, { error: { code: "conflict", message: "Sample failure", place: 3 } })).toBe(false);
   });
 });
 
@@ -327,6 +346,117 @@ describe("what the owners of a group see", () => {
     expect(accepts(spacePeopleSchema, { ...people, held: -1 })).toBe(false);
     expect(accepts(spacePeopleSchema, { ...people, held: 1.5 })).toBe(false);
     expect(accepts(spacePeopleSchema, without(people, "held"))).toBe(false);
+  });
+});
+
+describe("numbers", () => {
+  const metric = {
+    id: "k-3f9x2q7ab4",
+    kind: "sleep",
+    name: null,
+    unit: null,
+    daily: "sum",
+    better: "higher",
+    target: 450,
+    targetPer: "day",
+    color: "purple",
+    model: "log",
+    position: 0,
+    archivedAt: null,
+    createdAt: "2026-12-01T04:00:00.000Z",
+    updatedAt: "2026-12-01T04:00:00.000Z",
+  };
+  const entry = {
+    id: "e-7k2m9p4q1x",
+    metricId: "k-3f9x2q7ab4",
+    day: "2026-12-01",
+    at: "2026-12-01T07:05:00+08:00",
+    value: 390,
+    tag: null,
+    note: "Woke at six",
+    source: "hand",
+    createdBy: "user-2",
+    createdAt: "2026-12-01T04:00:00.000Z",
+    updatedAt: "2026-12-01T04:00:00.000Z",
+  };
+
+  it("give every kind its rules: a stored unit and a way to add up a day but for one's own, a range, and Wealth's three among them", () => {
+    expect(Object.keys(KINDS).sort()).toEqual([...METRIC_KINDS].sort());
+    for (const kind of METRIC_KINDS) {
+      const rules = KINDS[kind];
+      expect(rules.min, kind).toBeLessThan(rules.max);
+      expect(rules.stored === null, kind).toBe(kind === "own");
+      expect(rules.daily === null, kind).toBe(kind === "own");
+    }
+    expect(WEALTH_KINDS.every((kind) => KINDS[kind].stored === "cents" && KINDS[kind].whole)).toBe(true);
+    expect([KINDS.weight.daily, KINDS.mood.daily, KINDS.sleep.daily, KINDS.resting_heart_rate.better]).toEqual(["last", "mean", "sum", "lower"]);
+  });
+
+  it("read a metric and an entry as the server answers them", () => {
+    expect(metricSchema.parse(metric)).toEqual(metric);
+    expect(entrySchema.parse(entry)).toEqual(entry);
+    expect(accepts(metricSchema, { ...metric, kind: "temperature" })).toBe(false);
+    expect(accepts(metricSchema, { ...metric, color: "red" })).toBe(false);
+  });
+
+  it("define a metric by its kind alone, or with the person's choices, and nothing more", () => {
+    expect(createMetricRequestSchema.parse({ kind: "steps" })).toEqual({ kind: "steps" });
+    expect(createMetricRequestSchema.parse({ kind: "own", name: "  Cups of tea ", unit: " cups ", daily: "sum", target: 8 })).toEqual({
+      kind: "own",
+      name: "Cups of tea",
+      unit: "cups",
+      daily: "sum",
+      target: 8,
+    });
+    for (const body of [{}, { kind: "steps", seenBy: "owners" }, { kind: "steps", name: "" }, { kind: "steps", target: -1 }, { kind: "steps", color: "red" }]) {
+      expect(accepts(createMetricRequestSchema, body), JSON.stringify(body)).toBe(false);
+    }
+  });
+
+  it("change a metric's name, target, colour, level, place or archive, never its kind or its way of adding up a day", () => {
+    expect(metricPatchSchema.parse({})).toEqual({});
+    expect(metricPatchSchema.parse({ name: null, target: null, archived: true })).toEqual({ name: null, target: null, archived: true });
+    for (const body of [{ kind: "steps" }, { daily: "mean" }, { unit: "h" }, { position: -1 }]) {
+      expect(accepts(metricPatchSchema, body), JSON.stringify(body)).toBe(false);
+    }
+    expect(deleteMetricRequestSchema.parse({})).toEqual({});
+    expect(accepts(deleteMetricRequestSchema, { confirm: "Night", also: 1 })).toBe(false);
+  });
+
+  it("log on a day that exists, with a time only with its offset, and a key the device made", () => {
+    const log = { key: "device-1", day: "2026-12-01", value: 390 };
+    expect(newEntryRequestSchema.parse({ ...log, tag: " Nap ", note: "  " })).toEqual({ ...log, tag: "Nap", note: "" });
+    expect(accepts(newEntryRequestSchema, { ...log, at: "2026-12-01T07:05:00+08:00" })).toBe(true);
+    expect(accepts(newEntryRequestSchema, { ...log, at: "2026-12-01T23:05:00Z" })).toBe(true);
+    for (const change of [
+      { day: "2026-02-30" },
+      { day: "2026-12-1" },
+      { at: "2026-12-01T07:05:00" },
+      { key: "" },
+      { key: "x".repeat(101) },
+      { value: "390" },
+      { currency: "USD" },
+    ]) {
+      expect(accepts(newEntryRequestSchema, { ...log, ...change }), JSON.stringify(change)).toBe(false);
+    }
+    expect(entryPatchSchema.parse({ at: null, tag: null, note: null })).toEqual({ at: null, tag: null, note: null });
+    expect(accepts(entryPatchSchema, { metricId: "k-other00001" })).toBe(false);
+  });
+
+  it("read entries and day values between days that exist, by day, week or month", () => {
+    expect(entryListQuerySchema.parse({})).toEqual({});
+    expect(dayValuesQuerySchema.parse({ from: "2026-11-01", to: "2026-11-30", by: "week" })).toEqual({ from: "2026-11-01", to: "2026-11-30", by: "week" });
+    for (const query of [{ from: "2026-11-01" }, { from: "2026-11-01", to: "2026-11-31" }, { from: "2026-11-01", to: "2026-11-30", by: "year" }]) {
+      expect(accepts(dayValuesQuerySchema, query), JSON.stringify(query)).toBe(false);
+    }
+    const values = {
+      by: "week",
+      from: "2026-11-30",
+      to: "2026-12-06",
+      periods: [{ start: "2026-11-30", value: 3150, mean: 450, days: 7, met: null, daysMet: 5 }],
+    };
+    expect(dayValuesSchema.parse(values)).toEqual(values);
+    expect(accepts(dayValuesSchema, { ...values, periods: [{ ...values.periods[0], days: -1 }] })).toBe(false);
   });
 });
 

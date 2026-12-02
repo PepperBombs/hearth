@@ -48,7 +48,7 @@ export type TestAppOptions = {
   logError?: AppOptions["logError"];
   /** What answers in place of a person's model (src/model/providers.ts). */
   modelFetch?: AppOptions["modelFetch"];
-  /** The time now, as the chat reads it. */
+  /** The time now, as the chat and the routes of numbers read it. */
   now?: AppOptions["now"];
 };
 

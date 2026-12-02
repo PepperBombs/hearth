@@ -70,4 +70,6 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   `COLORS`), which imports nothing, so that the contrast test, run in Node,
   reads it. A new icon also needs its Lucide icon in `src/ui/icon.tsx` (a
   type error until then); a new colour needs a `--hearth-app-*` token in
-  light and dark (`packages/web/tests/contrast.test.ts` fails until then).
+  light and dark (`packages/web/tests/contrast.test.ts` fails until then),
+  and the same name in `METRIC_COLORS` (`packages/shared`), the colours a
+  metric may have on the server, which `src/ui/palette.test.ts` holds equal.

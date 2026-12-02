@@ -15,6 +15,7 @@ import type { Db } from "./db/database";
 import { listSpacesForUser, updatePreferences } from "./db/people";
 import { withHeld } from "./groups/members";
 import { registerModelRoutes } from "./model/routes";
+import { registerNumbersRoutes } from "./numbers/routes";
 import { groupRights } from "./groups/policy";
 import { registerGroupRoutes } from "./groups/routes";
 import { readBody } from "./http/body";
@@ -33,7 +34,7 @@ export type AppOptions = {
   logError?: (error: unknown) => void;
   /** For tests: the fetch every request to a person's model goes through (src/model/providers.ts). */
   modelFetch?: typeof fetch;
-  /** For tests: the time now, which the chat dates each person's today by. Defaults to the clock's. */
+  /** For tests: the time now, which each person's today is worked out from, in the chat and for numbers. Defaults to the clock's. */
   now?: () => Date;
 };
 
@@ -101,7 +102,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     const patch = await readBody(c, preferencesPatchSchema);
     // Every "today" of the person's is worked out by Intl in this zone, so it must be one Intl knows.
     if (patch.timeZone !== undefined && !knowsTimeZone(patch.timeZone)) {
-      throw new Refusal(400, "invalid_request", "timeZone: This server does not know a time zone by that name.");
+      throw new Refusal(400, "invalid_request", "timeZone: This server does not know a time zone by that name.", "timeZone");
     }
     const user = updatePreferences(db, c.get("user").id, patch);
     if (!user) throw new Error("The signed-in user disappeared while being updated.");
@@ -110,6 +111,7 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   registerGroupRoutes(app, { db, config, requireMember });
   registerAssistantRoutes(app, { db, requireMember });
+  registerNumbersRoutes(app, { db, requireMember, now: options.now ?? (() => new Date()) });
   registerModelRoutes(app, {
     db,
     config,
@@ -127,7 +129,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   app.notFound((c) => apiError(c, 404, "not_found", NOTHING_HERE));
 
   app.onError((error, c) => {
-    if (error instanceof Refusal) return apiError(c, error.status, error.code, error.message);
+    if (error instanceof Refusal) return apiError(c, error.status, error.code, error.message, error.place);
     if (error instanceof HTTPException && error.status < 500) {
       return apiError(c, error.status, "invalid_request", "The request could not be handled.");
     }

@@ -8,9 +8,10 @@ the one for what you touch, and write what you learn there, as one line.
 
 Hearth is spaces, groups and the chat with each person's own model, on a
 server one owner runs for their family (`docs/chat.md`), while the numbers
-it is to keep are built (`docs/quantified.md`). There is no platform of
-apps: it was deleted in December 2026. This repository is all of Hearth:
-public, MIT. The database file and secrets live outside it.
+it is to keep are built (`docs/quantified.md`): their tables and routes are
+Hearth's own, their pages are not built yet. There is no platform of apps:
+it was deleted in December 2026. This repository is all of Hearth: public,
+MIT. The database file and secrets live outside it.
 
 ## Rules that must not be broken
 
@@ -24,7 +25,7 @@ public, MIT. The database file and secrets live outside it.
 ## Decisions already made
 
 - TypeScript throughout; React with Vite; a small Node server on Hono; SQLite; Tailwind CSS with shadcn/ui-style components.
-- The look is "A · Clean": blue-grey surfaces, white cards with a hairline border, one blue accent.
+- The look is "A · Clean": blue-grey surfaces, white cards with a hairline border, one blue accent, one icon colour per metric.
 - Cloudflare Access signs people in. The app has no login page; it verifies the signed identity header, behind one small interface.
 - Deployment is pull-based: a timer on the server builds `main` of `hearth` and switches over only if the build succeeds.
 - On phones the tab bar is Home, Search, Me.
@@ -32,8 +33,8 @@ public, MIT. The database file and secrets live outside it.
 ## Where it stands
 
 `docs/quantified.md` is the plan the owner approved: Hearth becomes a
-family's numbers over time, in the build steps it lists. Steps 1 to 4 are
-built; step 5 is next. Money's and GitHub Trending's data are held until
+family's numbers over time, in the build steps it lists. Steps 1 to 5 are
+built; step 6 is next. Money's and GitHub Trending's data are held until
 steps 6 and 8 take them over ("Held until moved" there), and the chat only
 talks until step 13 gives it tools. The history is in git.
 
@@ -42,7 +43,7 @@ talks until step 13 gives it tools. The history is in git.
 | Folder | Holds | Notes |
 |---|---|---|
 | `packages/shared` | The API contract: types and schemas for server and web. Change it first. | `docs/notes/server.md` |
-| `packages/server` | The Hono server: database, identity, `/api`, the chat (`src/model`), groups and their people (`src/groups`), the assistant's switches, the way out to other hosts (`src/outbound.ts`). | `docs/notes/server.md`; the chat, `docs/notes/chat.md` |
+| `packages/server` | The Hono server: database, identity, `/api`, the chat (`src/model`), groups and their people (`src/groups`), numbers (`src/numbers`), the assistant's switches, the way out to other hosts (`src/outbound.ts`). | `docs/notes/server.md`; the chat, `docs/notes/chat.md`; numbers, `docs/notes/numbers.md` |
 | `packages/web` | The React app: shell, pages, the chat, the UI kit (`src/ui`), `src/i18n` (English and Chinese). | `docs/notes/web.md`; the chat, `docs/notes/chat.md` |
 | `e2e` | Playwright end-to-end tests. | `docs/notes/e2e.md` |
 | `deploy` | The deploy script, its tests, systemd units. | `docs/notes/deploy.md`: all of it before changing one line |
@@ -62,6 +63,8 @@ talks until step 13 gives it tools. The history is in git.
 
 - `deploy/hearth-deploy.sh` on `main` is live code: a server runs it about a minute after a merge.
 - Nothing automated may reach an outside host, a real model or Cloudflare. Tests answer from stand-ins.
+- Who may see a number is decided in one place, `SEEN` (`src/numbers/seen.ts`), read with `detail = 'all'` everywhere but the leaderboard. Add no second one.
+- SQL about numbers lives in `src/numbers/*.ts` alone; a test reads the source.
 - The held tables are named only in `db/migrations.ts` and `groups/members.ts` (`deleteGroup` and `held`); a test reads the source.
 - A person's "today" is their own: work it out with `src/days.ts` in the zone `timeZoneOf` gives, never in the server's own zone.
 - A migration must work on a copy of real data, where the deploy tries each release first. Never change one that has shipped; a table nothing needs is dropped by a new migration, children first, in the release whose code stops using it.

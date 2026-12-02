@@ -5,7 +5,9 @@
  * has its own test (apps-deleted.test.ts).
  *
  * Migration 12, `days-and-units`: each person's own day, units and currency,
- * as columns of `users`. Sample data only.
+ * as columns of `users`. Migration 13, `numbers`: metrics and their
+ * entries, with the triggers that keep a group to Wealth's kinds and a
+ * metric to its kind. Sample data only.
  */
 import { describe, expect, it } from "vitest";
 import { migrate, openDatabase, type Db } from "./database";
@@ -92,5 +94,280 @@ describe("migration 12 on a server at migration 11", () => {
     migrate(fresh, upTo(12));
     expect(schema(db)).toEqual(schema(fresh));
     expect(() => migrate(db, upTo(11))).toThrow(/newer build/);
+  });
+});
+
+/**
+ * A server of the release before, at migration 12: Sam and Lin, their own
+ * spaces, and the group Family with both in it.
+ */
+function serverAt12(): Db {
+  const db = serverAt11();
+  migrate(db, upTo(12));
+  db.prepare("UPDATE users SET time_zone = 'Asia/Shanghai', jin = 1 WHERE id = 'u-lin'").run();
+  const space = db.prepare("INSERT INTO spaces (id, kind, name, created_by, created_at) VALUES (?, ?, ?, ?, ?)");
+  space.run("p-sam", "personal", "", "u-sam", T0);
+  space.run("p-lin", "personal", "", "u-lin", T0);
+  space.run("family", "group", "Family", "u-sam", T0);
+  const member = db.prepare("INSERT INTO space_members (space_id, user_id, role, created_at) VALUES (?, ?, ?, ?)");
+  member.run("p-sam", "u-sam", "owner", T0);
+  member.run("p-lin", "u-lin", "owner", T0);
+  member.run("family", "u-sam", "owner", T0);
+  member.run("family", "u-lin", "member", T0);
+  return db;
+}
+
+/** Puts a metric in a space: Lin's sleep, unless told otherwise. */
+function addMetric(db: Db, values: Record<string, unknown> = {}) {
+  const row = {
+    space_id: "p-lin",
+    id: "k-sleep00001",
+    created_by: "u-lin",
+    kind: "sleep",
+    daily: "sum",
+    better: "higher",
+    color: "purple",
+    created_at: T0,
+    updated_at: T0,
+    ...values,
+  };
+  const columns = Object.keys(row);
+  db.prepare(`INSERT INTO metrics (${columns.join(", ")}) VALUES (${columns.map((column) => `@${column}`).join(", ")})`).run(row);
+}
+
+/** Puts an entry on a metric: 450 minutes of Lin's sleep on 1 December, unless told otherwise. */
+function addEntry(db: Db, values: Record<string, unknown> = {}) {
+  const row = {
+    space_id: "p-lin",
+    id: "e-0000000001",
+    metric_id: "k-sleep00001",
+    created_by: "u-lin",
+    day: "2026-12-01",
+    value: 450,
+    source: "hand",
+    source_key: "key-1",
+    created_at: T0,
+    updated_at: T0,
+    ...values,
+  };
+  const columns = Object.keys(row);
+  db.prepare(`INSERT INTO entries (${columns.join(", ")}) VALUES (${columns.map((column) => `@${column}`).join(", ")})`).run(row);
+}
+
+const refused = /constraint failed|cannot store/;
+
+describe("migration 13 on a server at migration 12", () => {
+  it("adds metrics and entries, empty, and changes nothing else", () => {
+    const db = serverAt12();
+    const before = Object.fromEntries(["users", "spaces", "space_members"].map((table) => [table, all(db, `SELECT * FROM ${table} ORDER BY rowid`)]));
+    expect(migrate(db, upTo(13)).map((migration) => migration.id)).toEqual([13]);
+    for (const [table, rows] of Object.entries(before)) expect(all(db, `SELECT * FROM ${table} ORDER BY rowid`), table).toEqual(rows);
+    expect(all(db, "SELECT count(*) AS n FROM metrics")).toEqual([{ n: 0 }]);
+    expect(all(db, "SELECT count(*) AS n FROM entries")).toEqual([{ n: 0 }]);
+    expect(all(db, "SELECT name FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name IN ('metrics', 'entries') AND sql IS NOT NULL ORDER BY name")).toEqual([
+      { name: "entries_by_day" },
+      { name: "entries_once" },
+      { name: "metrics_in_a_group" },
+      { name: "metrics_keep_kind" },
+    ]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+    expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
+  });
+
+  it("gives a metric its defaults: a target per day, Log only, logged by every member, first in its space", () => {
+    const db = serverAt12();
+    migrate(db, upTo(13));
+    addMetric(db);
+    expect(all(db, "SELECT name, unit, currency, target, target_per, model, loggers, position, archived_at FROM metrics")).toEqual([
+      { name: null, unit: null, currency: null, target: null, target_per: "day", model: "log", loggers: "members", position: 0, archived_at: null },
+    ]);
+  });
+
+  it("keeps what each column of a metric allows, and refuses the rest", () => {
+    const db = serverAt12();
+    migrate(db, upTo(13));
+    let n = 0;
+    const tryMetric = (values: Record<string, unknown>) => addMetric(db, { id: `k-try${String((n += 1)).padStart(7, "0")}`, ...values });
+    for (const values of [
+      { kind: "x".repeat(24) },
+      { name: "x".repeat(60) },
+      { unit: "x".repeat(16) },
+      { currency: "CNY" },
+      { daily: "mean" },
+      { daily: "last" },
+      { better: "lower" },
+      { better: "neither" },
+      { target: 0 },
+      { target: 7.5 },
+      { target_per: "week" },
+      { target_per: "month" },
+      { color: "x".repeat(16) },
+      { model: "hidden" },
+      { model: "read" },
+      { loggers: "owners" },
+      { position: 12 },
+      { archived_at: T0 },
+    ]) {
+      expect(() => tryMetric(values), JSON.stringify(values)).not.toThrow();
+    }
+    for (const values of [
+      { kind: "" },
+      { kind: "x".repeat(25) },
+      { name: "" },
+      { name: "x".repeat(61) },
+      { unit: "" },
+      { unit: "x".repeat(17) },
+      { currency: "US" },
+      { daily: "max" },
+      { daily: null },
+      { better: "more" },
+      { target: -1 },
+      { target: "7.5 hours" },
+      { target_per: "year" },
+      { color: "" },
+      { color: "x".repeat(17) },
+      { model: "write" },
+      { loggers: "anyone" },
+      { position: 1.5 },
+      { space_id: "nowhere" },
+      { created_by: "nobody" },
+    ]) {
+      expect(() => tryMetric(values), JSON.stringify(values)).toThrow(/constraint failed|cannot store|FOREIGN KEY/);
+    }
+  });
+
+  it("keeps an entry on a day that exists, written as one, and refuses 30 February", () => {
+    const db = serverAt12();
+    migrate(db, upTo(13));
+    addMetric(db);
+    let n = 0;
+    const tryEntry = (values: Record<string, unknown>) => {
+      n += 1;
+      addEntry(db, { id: `e-try${String(n).padStart(7, "0")}`, source_key: `key-try-${n}`, ...values });
+    };
+    for (const values of [
+      { day: "2024-02-29" },
+      { day: "2026-12-31" },
+      { at: "2026-12-01T07:05:00+08:00" },
+      { value: -1.5 },
+      { currency: "USD" },
+      { tag: "x".repeat(40) },
+      { note: "" },
+      { note: "x".repeat(500) },
+      { source: "x".repeat(24) },
+      { source_key: "x".repeat(100) },
+    ]) {
+      expect(() => tryEntry(values), JSON.stringify(values)).not.toThrow();
+    }
+    for (const values of [
+      { day: "2026-02-30" },
+      { day: "2026-13-01" },
+      { day: "2026-2-01" },
+      { day: "2026-12-01T00:00:00Z" },
+      { day: "today" },
+      { value: null },
+      { value: "450 minutes" },
+      { currency: "YUAN" },
+      { tag: "" },
+      { tag: "x".repeat(41) },
+      { note: "x".repeat(501) },
+      { source: "" },
+      { source: "x".repeat(25) },
+      { source_key: "" },
+      { source_key: "x".repeat(101) },
+    ]) {
+      expect(() => tryEntry(values), JSON.stringify(values)).toThrow(refused);
+    }
+  });
+
+  it("keeps an entry once for a source's key, and only on a metric of its own space", () => {
+    const db = serverAt12();
+    migrate(db, upTo(13));
+    addMetric(db);
+    addMetric(db, { space_id: "p-sam", id: "k-steps00001", created_by: "u-sam", kind: "steps" });
+    addEntry(db);
+    // The same key again, from the same source, is refused; from another source it is another entry.
+    expect(() => addEntry(db, { id: "e-0000000002" })).toThrow(/UNIQUE constraint failed/);
+    expect(() => addEntry(db, { id: "e-0000000002", source: "chat" })).not.toThrow();
+    // A metric is found by its space and its ID: Lin's space has no metric k-steps00001.
+    expect(() => addEntry(db, { id: "e-0000000003", source_key: "key-3", metric_id: "k-steps00001" })).toThrow(/FOREIGN KEY/);
+    expect(() => addEntry(db, { id: "e-0000000004", source_key: "key-4", created_by: "nobody" })).toThrow(/FOREIGN KEY/);
+  });
+
+  it("keeps a group to Wealth's kinds, and a personal space to any", () => {
+    const db = serverAt12();
+    migrate(db, upTo(13));
+    for (const kind of ["balance", "spending", "income"]) {
+      expect(() => addMetric(db, { space_id: "family", id: `k-${kind}`, created_by: "u-sam", kind }), kind).not.toThrow();
+    }
+    for (const kind of ["sleep", "steps", "weight", "own", "anything"]) {
+      expect(() => addMetric(db, { space_id: "family", id: `k-${kind}`, created_by: "u-sam", kind }), kind).toThrow(
+        /A group keeps Wealth's metrics alone/,
+      );
+      expect(() => addMetric(db, { space_id: "p-sam", id: `k-${kind}`, created_by: "u-sam", kind }), kind).not.toThrow();
+    }
+    expect(all(db, "SELECT kind FROM metrics WHERE space_id = 'family' ORDER BY kind").map((row) => row["kind"])).toEqual([
+      "balance",
+      "income",
+      "spending",
+    ]);
+  });
+
+  it("keeps a metric's space, kind and way of adding up a day, and lets the rest change", () => {
+    const db = serverAt12();
+    migrate(db, upTo(13));
+    addMetric(db);
+    addMetric(db, { space_id: "p-sam", id: "k-sleep00002", created_by: "u-sam" });
+    const update = (set: string) => db.prepare(`UPDATE metrics SET ${set} WHERE space_id = 'p-lin' AND id = 'k-sleep00001'`).run();
+    for (const set of ["kind = 'steps'", "daily = 'mean'", "space_id = 'p-sam'", "kind = 'balance', daily = 'last'"]) {
+      expect(() => update(set), set).toThrow(/A metric keeps its space, its kind and how its day adds up/);
+    }
+    for (const set of ["kind = kind, daily = daily, space_id = space_id", "name = 'Night'", "target = 450, target_per = 'week'", "archived_at = '2026-12-01'"]) {
+      expect(() => update(set), set).not.toThrow();
+    }
+    expect(all(db, "SELECT space_id, kind, daily, name, target, target_per FROM metrics WHERE id = 'k-sleep00001'")).toEqual([
+      { space_id: "p-lin", kind: "sleep", daily: "sum", name: "Night", target: 450, target_per: "week" },
+    ]);
+  });
+
+  it("deletes a metric's entries with it, and never a group's metrics with the group", () => {
+    const db = serverAt12();
+    migrate(db, upTo(13));
+    addMetric(db);
+    addEntry(db);
+    addEntry(db, { id: "e-0000000002", source_key: "key-2", day: "2026-12-02" });
+    addMetric(db, { space_id: "family", id: "k-account001", created_by: "u-sam", kind: "balance", daily: "last", currency: "USD" });
+    addEntry(db, { space_id: "family", id: "e-0000000003", metric_id: "k-account001", created_by: "u-lin", value: 12345, currency: "USD" });
+
+    // No cascade from spaces: the group goes only once its metrics have gone (deleteGroup).
+    expect(() => db.prepare("DELETE FROM spaces WHERE id = 'family'").run()).toThrow(/FOREIGN KEY/);
+    expect(all(db, "SELECT count(*) AS n FROM metrics WHERE space_id = 'family'")).toEqual([{ n: 1 }]);
+
+    db.prepare("DELETE FROM metrics WHERE space_id = 'p-lin' AND id = 'k-sleep00001'").run();
+    expect(all(db, "SELECT space_id, id FROM entries")).toEqual([{ space_id: "family", id: "e-0000000003" }]);
+    db.prepare("DELETE FROM metrics WHERE space_id = 'family'").run();
+    db.prepare("DELETE FROM spaces WHERE id = 'family'").run();
+    expect(all(db, "SELECT count(*) AS n FROM entries")).toEqual([{ n: 0 }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("reads a metric's days by the index entries_by_day", () => {
+    const db = serverAt12();
+    migrate(db, upTo(13));
+    const plan = all(
+      db,
+      `EXPLAIN QUERY PLAN SELECT day, sum(value) FROM entries
+        WHERE space_id = 'p-lin' AND metric_id = 'k-sleep00001' AND day BETWEEN '2021-12-01' AND '2026-12-01' GROUP BY day`,
+    ).map((row) => String(row["detail"]));
+    expect(plan.some((detail) => detail.includes("USING INDEX entries_by_day") || detail.includes("USING COVERING INDEX entries_by_day"))).toBe(true);
+  });
+
+  it("leaves the schema a new database has, which an older build refuses", () => {
+    const db = serverAt12();
+    migrate(db, upTo(13));
+    const fresh = openDatabase(":memory:");
+    migrate(fresh, upTo(13));
+    expect(schema(db)).toEqual(schema(fresh));
+    expect(() => migrate(db, upTo(12))).toThrow(/newer build/);
   });
 });

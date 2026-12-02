@@ -167,15 +167,27 @@ app.
 | `GET /api/spaces/:spaceId/chats/:chatId` | yes | `{ chat, entries }`: one conversation of the caller's, whole, its entries in order (`ChatEntry` in `@hearth/shared`). `404` for anyone else's, or one of another space, as for one that is not there. |
 | `DELETE /api/spaces/:spaceId/chats/:chatId` | yes | Deletes one conversation of the caller's. Answers `204`. |
 | `POST /api/chat` | yes | `{ spaceId, chatId?, message }`: the caller's new message to their own model, in a conversation of theirs in the space, or in a new one without `chatId`. The server keeps the conversation and gives the model what was said before, and today's date and time in the caller's own time zone, with no tools (`docs/chat.md`); where the space's owners have not switched the assistant on, the stream ends with the error `assistant_off`. Answered as a stream of server-sent events (`ChatEvent` in `@hearth/shared`), the first `{ type: "chat", chatId, title }` for a new conversation. Before it: `404` for a space or conversation that is not the caller's, `409` while that conversation is answering already, when it holds 500 entries, or, for a new one, when the caller has 500 conversations in the space. |
+| `GET /api/spaces/:spaceId/metrics` | yes | `{ metrics }`: the space's metrics the caller sees (`SEEN`, `src/numbers/seen.ts`), archived ones too, in their order: each `{ id, kind, name, unit, daily, better, target, targetPer, color, model, position, archivedAt, createdAt, updatedAt }`. `404` outside the space. |
+| `POST /api/spaces/:spaceId/metrics` | yes | A metric in the caller's own space: `{ kind, name?, unit?, daily?, better?, target?, targetPer?, color?, model? }`, where `unit` and `daily` are for `own` alone, which also needs a `name`; answers `201` with `{ id }`. Wealth's kinds (`balance`, `spending`, `income`) and any kind in a group come with Wealth (`400` at `kind`); a member of a group gets `403`; `409` when the space holds 100 metrics. |
+| `PATCH /api/spaces/:spaceId/metrics/:metricId` | yes | Any of `name` (null: the kind's), `target` (null: none), `targetPer`, `better`, `color`, `model`, `position` and `archived`; never its kind or how its day adds up. Answers with the metric. The caller in their own space, a group's owners in a group (`403` for a member). |
+| `DELETE /api/spaces/:spaceId/metrics/:metricId` | yes | The metric with its whole history: `{ confirm }` is its name, trimmed and case for case, or its kind when it has no name of its own, else `409` `confirm_required`. Who may, as for a change. Answers `204`. |
+| `POST /api/spaces/:spaceId/metrics/:metricId/entries` | yes | A value logged by hand: `{ key, day, at?, value, tag?, note? }`. Answers `201` with the entry; the same `key` again `200` with the entry kept, unchanged; a `key` someone else used `409`. `400` for a day more than one day after the writer's today in their zone, a value outside its kind's range (`KINDS` in `@hearth/shared`), and Wealth's kinds. |
+| `GET /api/spaces/:spaceId/metrics/:metricId/entries` | yes | `?from=&to=`, both optional days: `{ entries }`, at most 1000, the newest first, each `{ id, metricId, day, at, value, tag, note, source, createdBy, createdAt, updatedAt }`. |
+| `PATCH /api/spaces/:spaceId/entries/:entryId` | yes | Any of `day`, `at`, `value`, `tag` and `note` (null takes away the last three), checked as a new entry is; answers with the entry. Its writer, or an owner of a group; anyone else's entry is `404`. `DELETE` on the same address deletes it, answering `204`. |
+| `GET /api/spaces/:spaceId/metrics/:metricId/days` | yes | `?from=&to=&by=` (`day`, the default, `week` or `month`): `{ by, from, to, periods }`, each period with a value `{ start, value, mean, days, met, daysMet }`, by `src/numbers/series.ts`. Weeks from Monday and months are read whole; at most 3,700 periods (`400` at `from`). |
 
 A route about a group answers `404` to someone not in the space, `403` to a
 plain member where it is for owners, and `409` for a personal space, which
 nobody joins, leaves or renames; and `409` to a change that would leave a
-group without an owner.
+group without an owner. A route of numbers answers `404` for a metric the
+caller does not see whole, and for anyone else's entry, as for one that is
+not there. Values travel in their kind's stored unit (minutes, kilograms,
+kilometres, cents...), which the web app converts for the reader.
 
-Every failure has the shape `{ error: { code, message } }`. The message is
-English text for logs and network traces; the web app chooses what to show
-from the code. Unknown routes under `/api` answer `404` with `not_found`. An
+Every failure has the shape `{ error: { code, message, place? } }`. The
+message is English text for logs and network traces; the web app chooses
+what to show from the code and, where the refusal is about one property of
+the request, its `place` (such as `day` or `value`). Unknown routes under `/api` answer `404` with `not_found`. An
 unexpected failure answers `500` with `internal` and no detail; the detail goes
 to the server's log. `forbidden` (403) is for a member who may not do this,
 and `conflict` (409) for a request that cannot be carried out as things
@@ -269,7 +281,10 @@ there (`none`, `view` or `edit`); `space_members`, `invitations` and
 `user_models`, each person's own model with the key sealed, whose SQL is in
 `src/model/settings.ts`; and `chats` and `chat_entries`, each person's
 conversations with their model in a space, whose SQL is in
-`src/model/chats.ts`. `held_apps`, `app_rows`, `app_settings`, `app_access`
+`src/model/chats.ts`; `metrics` and `entries` (migration 13), the numbers
+of each person's own space and, of Wealth's kinds alone, a group's: one
+entry per log, added up when read, whose SQL is in `src/numbers` alone
+(`docs/quantified.md`, "Data model"). `held_apps`, `app_rows`, `app_settings`, `app_access`
 and `space_apps` hold what the deleted apps left, Money's and GitHub
 Trending's, until migrations 15 and 17 move it to Hearth's own tables and
 18 drops them (`docs/quantified.md`, "Held until moved"); only
@@ -291,6 +306,14 @@ Rules the database keeps by itself:
   RESTRICT`: a group's held rows and settings are deleted first, on
   purpose, then its `space_apps` rows (`deleteGroup`, tried with held rows
   in `src/groups/routes.test.ts`).
+- No cascade from `spaces` reaches `metrics`, so a space that holds
+  numbers is never deleted by accident: `deleteGroup` deletes a group's
+  metrics first, and their entries go with them (`ON DELETE CASCADE`).
+- A group keeps Wealth's kinds alone (`metrics_in_a_group`), a metric keeps
+  its space, kind and way of adding up a day (`metrics_keep_kind`), an
+  entry's day is a date that exists (`date(day) IS day`), and a source
+  keeps one entry per key and metric (`entries_once`); tested as SQL in
+  `src/db/numbers-schema.test.ts`.
 
 Back the database up with SQLite's own backup command, not by copying the
 file while the server runs.

@@ -503,6 +503,73 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE users ADD COLUMN currency TEXT CHECK (currency IS NULL OR length(currency) = 3);
     `,
   },
+  {
+    // The numbers core (docs/quantified.md, "Data model"): metrics and their entries, one entry
+    // per log, added up when read. Their SQL is in src/numbers alone (numbers/seen.test.ts).
+    id: 13,
+    name: "numbers",
+    sql: `
+      -- Migration 13: numbers, in a person's own space or, Wealth's alone, a group's (docs/quantified.md).
+      -- No cascade from spaces: deleteGroup deletes a group's metrics on purpose.
+      CREATE TABLE metrics (
+        space_id    TEXT NOT NULL REFERENCES spaces (id),
+        id          TEXT NOT NULL,                       -- 'k-' and 10 of [a-z0-9]
+        created_by  TEXT NOT NULL REFERENCES users (id),
+        kind        TEXT NOT NULL CHECK (length(kind) BETWEEN 1 AND 24),        -- 'sleep', 'steps', ..., 'own'
+        name        TEXT CHECK (name IS NULL OR length(name) BETWEEN 1 AND 60), -- their words; NULL: the kind's
+        unit        TEXT CHECK (unit IS NULL OR length(unit) BETWEEN 1 AND 16), -- a label, for 'own' alone
+        currency    TEXT CHECK (currency IS NULL OR length(currency) = 3),      -- a balance's: its account's
+        daily       TEXT NOT NULL CHECK (daily IN ('sum', 'mean', 'last')),
+        better      TEXT NOT NULL CHECK (better IN ('higher', 'lower', 'neither')),
+        target      REAL CHECK (target IS NULL OR target >= 0),                 -- in the stored unit
+        target_per  TEXT NOT NULL DEFAULT 'day' CHECK (target_per IN ('day', 'week', 'month')),
+        color       TEXT NOT NULL CHECK (length(color) BETWEEN 1 AND 16),       -- one of COLORS
+        model       TEXT NOT NULL DEFAULT 'log' CHECK (model IN ('hidden', 'log', 'read')),
+        loggers     TEXT NOT NULL DEFAULT 'members' CHECK (loggers IN ('members', 'owners')),  -- a group's own
+        position    INTEGER NOT NULL DEFAULT 0,
+        archived_at TEXT,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        PRIMARY KEY (space_id, id)
+      ) STRICT;
+
+      CREATE TABLE entries (
+        space_id   TEXT NOT NULL,
+        id         TEXT NOT NULL,                        -- 'e-' and 10 of [a-z0-9], made by the server
+        metric_id  TEXT NOT NULL,
+        created_by TEXT NOT NULL REFERENCES users (id),  -- who logged it; users are never deleted
+        day        TEXT NOT NULL CHECK (date(day) IS day),   -- the writer's own date; refuses 2026-02-30
+        at         TEXT,                                 -- the writer's time, with its offset
+        value      REAL NOT NULL,                        -- in the stored unit; money in cents or fen
+        currency   TEXT CHECK (currency IS NULL OR length(currency) = 3),
+        tag        TEXT CHECK (tag IS NULL OR length(tag) BETWEEN 1 AND 40),   -- a category; a workout's name
+        note       TEXT CHECK (note IS NULL OR length(note) <= 500),
+        source     TEXT NOT NULL CHECK (length(source) BETWEEN 1 AND 24),       -- hand, chat, money, ...
+        source_key TEXT NOT NULL CHECK (length(source_key) BETWEEN 1 AND 100),  -- a resend is the same entry
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (space_id, id),
+        FOREIGN KEY (space_id, metric_id) REFERENCES metrics (space_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      CREATE INDEX entries_by_day ON entries (space_id, metric_id, day);
+      CREATE UNIQUE INDEX entries_once ON entries (space_id, metric_id, source, source_key);
+
+      -- A group keeps Wealth's numbers alone: its accounts' balances, Spending and Income (decision 9).
+      CREATE TRIGGER metrics_in_a_group BEFORE INSERT ON metrics
+        WHEN NEW.kind NOT IN ('balance', 'spending', 'income')
+         AND EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND kind = 'group')
+      BEGIN
+        SELECT RAISE(ABORT, 'A group keeps Wealth''s metrics alone: balances, Spending and Income.');
+      END;
+      -- A place on a leaderboard names its metric's kind and counts its days by their sum (migration 20).
+      CREATE TRIGGER metrics_keep_kind BEFORE UPDATE OF space_id, kind, daily ON metrics
+        WHEN NEW.space_id IS NOT OLD.space_id OR NEW.kind IS NOT OLD.kind OR NEW.daily IS NOT OLD.daily
+      BEGIN
+        SELECT RAISE(ABORT, 'A metric keeps its space, its kind and how its day adds up.');
+      END;
+    `,
+  },
 ];
 
 /** Migration 11, which deletes the apps' data: the server writes the file anew once it has applied it (database.ts). */

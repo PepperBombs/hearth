@@ -54,6 +54,27 @@ dialog and take invitations back. When its only member leaves, the dialog
 says what goes with the group, Money's data among it, and wants its name
 typed.
 
+## Numbers
+
+What a person logs is Hearth's own tables, `metrics` and `entries`, one
+entry per log, added up when read (`docs/quantified.md`, "Data model").
+Each person's metrics are in their personal space; a group keeps Wealth's
+kinds alone, which come in step 6 of the plan.
+
+- Who may see a number is decided in one place, `SEEN`
+  (`packages/server/src/numbers/seen.ts`), the one SQL fragment that reads
+  across spaces: every read of numbers for a person goes through it.
+- The SQL about numbers is in `packages/server/src/numbers` alone, every
+  statement named by its space; a test reads the source
+  (`src/numbers/seen.test.ts`).
+- In a person's own space they do everything; in a group, its owners change
+  and delete its metrics, and an entry is changed or deleted by its writer
+  or an owner. Anything outside a person's reach answers 404, as what does
+  not exist.
+- A day is the writer's own date, in their time zone, at most one day after
+  their today; values travel in their kind's stored unit, and the web app
+  converts them for the reader.
+
 ## Checks
 
 `pnpm check` runs type checking, lint, unit tests and the deploy script's

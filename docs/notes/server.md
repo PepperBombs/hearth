@@ -1,6 +1,6 @@
 # Notes: the server
 
-`packages/server` and the contract in `packages/shared`. The chat, each person's model and the assistant's switches are in `docs/notes/chat.md`; the settings, routes and database in `packages/server/README.md`; who may do what in a group in `docs/architecture.md`.
+`packages/server` and the contract in `packages/shared`. The chat, each person's model and the assistant's switches are in `docs/notes/chat.md`; numbers (`src/numbers`) in `docs/notes/numbers.md`; the settings, routes and database in `packages/server/README.md`; who may do what in a group in `docs/architecture.md`.
 
 - Request schemas in `packages/shared` refuse unknown properties
   (`z.strictObject`); answers such as the session do not, so that a browser
@@ -8,8 +8,11 @@
 - To turn a request down, throw `Refusal` (`src/http/errors.ts`) from
   anywhere, also inside a transaction: the error handler answers with its
   status and code, and it is not logged. Its message reaches the client, so
-  it must not say what the person may not know. Read a request body with
-  `readBody` and its schema from `packages/shared`.
+  it must not say what the person may not know. Give it a `place`, the
+  property of the request it is about, when there is one: the message is
+  English, and a page words the code and the place. Read a request body
+  with `readBody` and a query string with `readQuery`, each with its schema
+  from `packages/shared`; a schema's refusal names its place itself.
 - A check and the change it allows go in one `db.transaction(...).immediate()`,
   as in `src/groups/members.ts`, so that a revoke cannot land between them.
 - Every email address goes through `normaliseEmail` (`src/email.ts`) before
@@ -33,9 +36,11 @@
 - The only member leaving a group deletes it (`deleteGroup` in
   `src/groups/members.ts`), once `confirm` is its name, trimmed and case for
   case, else 409 `confirm_required`. In the same transaction it deletes the
-  held rows, settings and installs of the group (below), the pending
-  invitations as `withdrawInvitation` does, then the `spaces` row, whose
-  cascades take the members and their conversations. A new table with
+  held rows, settings and installs of the group (below), its metrics with
+  their entries (through `src/numbers/store.ts`, since no cascade from the
+  space reaches them), the pending invitations as `withdrawInvitation`
+  does, then the `spaces` row, whose cascades take the members and their
+  conversations. A new table with
   `space_id` must be emptied there: the test in `routes.test.ts` finds every
   such table from the schema, and fills the held ones. A name sent by
   someone leaving a group others are in is 409 `conflict`, never a plain

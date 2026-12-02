@@ -417,7 +417,11 @@ describe("leaving a group nobody else is in", () => {
   const rowsIn = (table: string, spaceId: string) =>
     (world.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE space_id = ?`).get(spaceId) as { n: number }).n;
 
-  /** What a space holds of the deleted apps' data, as `hold` writes it, and a conversation of the person's there. */
+  /**
+   * What a space holds of the deleted apps' data, as `hold` writes it, a
+   * conversation of the person's there, and a metric of Wealth's, the only
+   * kind a group keeps, with an entry the person logged.
+   */
   function fill(spaceId: string, appId: string, what: Held, userId: string, key: string, options: { removed?: boolean } = {}) {
     hold(spaceId, appId, what, userId, key, options);
     world.db
@@ -428,6 +432,18 @@ describe("leaving a group nobody else is in", () => {
         "INSERT INTO chat_entries (chat_id, seq, space_id, user_id, kind, data, created_at) VALUES (?, 1, ?, ?, 'user', '{\"text\":\"Hello\"}', ?)",
       )
       .run(`chat-${key}`, spaceId, userId, NOW);
+    world.db
+      .prepare(
+        `INSERT INTO metrics (space_id, id, created_by, kind, name, currency, daily, better, color, created_at, updated_at)
+         VALUES (?, ?, ?, 'balance', 'Sample account', 'USD', 'last', 'higher', 'green', ?, ?)`,
+      )
+      .run(spaceId, `k-${key}`, userId, NOW, NOW);
+    world.db
+      .prepare(
+        `INSERT INTO entries (space_id, id, metric_id, created_by, day, value, currency, source, source_key, created_at, updated_at)
+         VALUES (?, ?, ?, ?, '2026-01-01', 12345, 'USD', 'hand', ?, ?, ?)`,
+      )
+      .run(spaceId, `e-${key}`, `k-${key}`, userId, key, NOW, NOW);
   }
 
   beforeEach(async () => {
