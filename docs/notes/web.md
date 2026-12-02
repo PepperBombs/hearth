@@ -2,8 +2,6 @@
 
 The React app in `packages/web`: the session, the dashboard while it is a stub, dialogs, the UI kit it is drawn with, the two languages. The chat is in `docs/notes/chat.md`.
 
-Notes for whoever changes this part, people and agents alike. They are read when needed, not at the start of every session: add what you learn as one line, and correct a note in the change that makes it untrue.
-
 - Every interface string goes in both `packages/web/src/i18n/en.ts` and
   `zh.ts`; a missing key is a type error. Every Chinese string must hold
   Chinese text (an i18n test), so what is punctuation alone stays in code:
@@ -13,6 +11,10 @@ Notes for whoever changes this part, people and agents alike. They are read when
   (`packages/web/src/components/linked-text.tsx`), wherever they fall in
   each language; an i18n test checks that both languages mark the same
   link. A string with brackets must be drawn with `LinkedText`.
+- The server's Content-Security-Policy
+  (`packages/server/src/http/security.ts`) allows no outside host and no
+  inline script: scripts, fonts, images and requests come from the server
+  itself (images also as `data:` and `blob:`). Inline styles are allowed.
 - Home is a stub until Today takes its place (`pages/dashboard.tsx`,
   `docs/quantified.md`, "What goes"): the date, the chat, and a note for
   each thing that comes back, drawn from the session's `held`: Money's to
@@ -20,11 +22,6 @@ Notes for whoever changes this part, people and agents alike. They are read when
   Trending's to whoever's own space holds it (`dashboard.comingBack`). A
   group's GitHub Trending is never marked. Each note is a card with
   `data-held-note`, which the end-to-end tests find it by.
-- Hearth has no apps since December 2026: the sidebar leads to the
-  dashboard, the chat and Settings, the phone's tab bar is Home, Search and
-  Me, and the quick switcher finds pages and actions. The session still
-  carries `apps` (always `[]`) and each space's `canAddApps` (always
-  `false`) for one release; nothing in the web app reads them.
 - Every change to a group loads the session and the group's people again
   whatever the server answered (`useGroupChange`, `groups/queries.ts`): a
   refusal usually means the page was out of date. That reload can take a

@@ -914,7 +914,9 @@ The platform goes in three pull requests (steps 1 to 3), so that no later
 step keeps its tests passing; its data goes in migration 11, but Money's
 and GitHub Trending's, held until migrations 15 and 17 move it; migration
 18 drops the last of its tables, and a group's GitHub Trending with them.
-Inventory taken at 7d7b046 on 2026-12-01:
+Inventory taken at 7d7b046 on 2026-12-01, and every line number in this
+section is of that commit: steps 1 to 3 have since rewritten AGENTS.md and
+the documents, so a later step applies its rows here by their content:
 
 | Area | What | Fate | Step |
 |---|---|---|---|
@@ -1120,7 +1122,8 @@ cut (2): `docs/platform.md` becomes `docs/chat.md`, keeping 124-223;
 12-18, 21-29 and 52-53, its 37-39 moving with the transport. Rewritten:
 `docs/architecture.md` (its apps sections, 52-332, go in step 2, but
 "Groups, people and access", 261-296, rewritten with the people route);
-`docs/notes/server.md`, `web.md`, `e2e.md`, `layout.md`; `README.md:3-7`;
+`docs/notes/server.md`, `web.md` and `e2e.md` (`layout.md`, which repeated
+AGENTS.md, was deleted after step 3); `README.md:3-7`;
 `docs/self-hosting.md` 13-15, 51-63, 79-89 and 384-401, with what still
 holds the deleted apps' data (2), mainland China, backups of health
 numbers, teams and the law, and the second Access application. New:

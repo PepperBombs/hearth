@@ -2,15 +2,8 @@
 
 The Hearth server: a small [Hono](https://hono.dev) application on Node that
 answers the JSON API under `/api` and serves the built web app for every other
-path. It keeps its data in one SQLite file. Each person's own model works in
-the chat as their assistant (`src/model`; `docs/chat.md`), as far as a
-space's owners allow an assistant there (`src/assistant`). Groups can be
-created, and people added to them or invited (see "Groups and members").
-
-It holds no apps: the owner deleted them in December 2026
-(`docs/quantified.md`), and migration 11 deleted their data, but for
-Money's and GitHub Trending's, which it keeps until their own pages take
-them over (see "Database").
+path, with its data in one SQLite file. The rules it keeps are in
+`docs/architecture.md`, the chat in `docs/chat.md`.
 
 ## Run it in development
 
@@ -48,29 +41,21 @@ HEARTH_CONFIG=/path/to/hearth.json pnpm start
 
 `pnpm start` runs `node dist/main.js` in this package. The server listens on
 `127.0.0.1` and expects Cloudflare Access (through a tunnel on the same
-machine) in front of it. Before it listens it applies the migrations, and
-after migration 11 writes the database file anew (see "Database"). It
-stops cleanly on
-`SIGINT` and `SIGTERM`: it stops listening, lets the open connections
-finish, and closes the database, within 5 seconds whatever holds things up.
-
-On a server, `deploy/hearth-deploy.sh` does this for each release: it builds
-the framework, tries the result on a spare port against a copy of the
-database and then switches systemd's service to it. The script that does
-this is the one of the release's own framework commit: the copy installed
-on the server hands each run over to it (`docs/self-hosting.md`, step 5).
+machine) in front of it. Before it listens it applies the migrations (see
+"Database"). It stops cleanly on `SIGINT` and `SIGTERM`: it stops
+listening, lets the open connections finish, and closes the database,
+within 5 seconds whatever holds things up. On a server,
+`deploy/hearth-deploy.sh` builds, tries and starts each release
+(`docs/self-hosting.md`).
 
 ## Settings
 
 Settings are environment variables. They may also be put in a JSON file named
 by `HEARTH_CONFIG`, using the same names as keys; a variable set in the
 environment wins over the file. An empty value counts as not set. If anything
-is missing or wrong, the server prints what and exits before listening.
-
-A config file written for an earlier release may still hold
-`HEARTH_APPS_DIR`, which named the folders of mini-apps a build took in, or
-`HEARTH_JOBS`, which switched their jobs on or off. Both are accepted and
-their values ignored: Hearth has no apps any more.
+is missing or wrong, the server prints what and exits before listening. A key
+in the file that is not a setting is wrong too, but `HEARTH_APPS_DIR` and
+`HEARTH_JOBS`, settings of earlier releases, are accepted and ignored.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -143,9 +128,9 @@ Then, for the verified address:
 - Anyone else gets `403` with the code `not_a_member`.
 
 A request with no valid identity gets `401` with the code `unauthenticated`.
-People are invited by adding their address to a group (see "Groups and
-members"), which writes both rows. A row in `space_invitations` alone lets
-nobody in.
+People are invited by adding their address to a group, which writes both
+rows (`docs/architecture.md`, "Groups, people and access"). A row in
+`space_invitations` alone lets nobody in.
 
 A new user's language comes from the `Accept-Language` header (Chinese if it
 ranks Chinese above English, otherwise English), their theme is `system`, and
@@ -160,15 +145,15 @@ app.
 | Route | Sign-in | Answer |
 |---|---|---|
 | `GET /api/health` | no | `{ ok: true, version }` |
-| `GET /api/session` | yes | The user; their spaces, each with their role, its members (ID, name and role, no email address), `assistant`, what an assistant may do there (`none`, `view` or `edit`), and `held` where the space holds what the deleted apps left (`money` for anyone in it, `trending` in a personal space); `canCreateGroups` and `canInvitePeople`, from `groupRights` (see "Groups and members"); and the version. For one release it still sends `apps`, always `[]`, and each space's `canAddApps`, always `false`. |
+| `GET /api/session` | yes | The user; their spaces, each with their role, its members (ID, name and role, no email address), `assistant`, what an assistant may do there (`none`, `view` or `edit`), for a group's owners how many invitations it has pending (`pendingInvitations`), and `held` where the space holds what the deleted apps left (`money` for anyone in it, `trending` in a personal space); `canCreateGroups` and `canInvitePeople`, from `groupRights` (`docs/architecture.md`); and the version. For one release it still sends `apps`, always `[]`, and each space's `canAddApps`, always `false`. |
 | `PATCH /api/me` | yes | Takes any of `name`, `locale`, `theme`; answers with the updated user. |
 | `POST /api/spaces` | yes | Creates a group with the caller as its owner. Takes `{ name }`; answers `201` with the space as the session lists it. |
 | `PATCH /api/spaces/:spaceId` | yes | Renames a group: `{ name? }`. Owners only. Answers `204`. |
-| `POST /api/spaces/:spaceId/members` | yes | Adds someone by address: `{ email, role? }`. Answers `{ outcome: "added" }` for someone on the server, `{ outcome: "invited" }` for anyone else. Owners only. A `canAddApps` sent by a page from before December 2026 is taken and ignored, for one release. |
+| `POST /api/spaces/:spaceId/members` | yes | Adds someone by address: `{ email, role? }`. Answers `{ outcome: "added" }` for someone on the server, `{ outcome: "invited" }` for anyone else, if `groupRights` allows (else `403`). Owners only. `409` for someone already in the group or invited, `400` for an address Hearth does not accept. A `canAddApps` sent by an older page is taken and ignored, for one release. |
 | `PATCH /api/spaces/:spaceId/members/:userId` | yes | A member's `role`. Owners only. Answers `204`. `canAddApps` is taken and ignored, as above. |
-| `DELETE /api/spaces/:spaceId/members/:userId` | yes | Removes a member: an owner removing anyone, or anyone leaving. Takes an optional `{ confirm }`: when the caller is the group's only member, leaving deletes the group, and `confirm` must be its name (trimmed), else `409` `confirm_required`. Answers `204`. |
+| `DELETE /api/spaces/:spaceId/members/:userId` | yes | Removes a member, whose conversations there go too: an owner removing anyone, or anyone leaving. Takes an optional `{ confirm }`: when the caller is the group's only member, leaving deletes the group with everything in it, and `confirm` must be its name (trimmed, case for case), else `409` `confirm_required`; a name sent while anyone else is in the group is `409` `conflict`, and nothing changes. Answers `204`. |
 | `DELETE /api/spaces/:spaceId/invitations` | yes | Takes back an invitation: `{ email }`. Owners only. Answers `204`. |
-| `GET /api/spaces/:spaceId/people` | yes | A group's people: everyone in it with their address, the invitations not taken up yet, and `held`, how many of Money's rows the group holds (0 when none), which deleting the group deletes. Owners only: `403` for a member, `404` for anyone else, `409` for a personal space. |
+| `GET /api/spaces/:spaceId/people` | yes | A group's people: everyone in it with their address, the invitations not taken up yet, and `held`, how many of Money's rows the group holds (0 when none), which deleting the group deletes. Owners only. |
 | `PUT /api/spaces/:spaceId/assistant` | yes | What an assistant may do in the space: `{ level }`, `none` (off, where every space starts), `view` (read only) or `edit` (read and change). Owners only, a personal space's owner included: `404` outside the space, `403` for a member. Answers `204`. |
 | `GET /api/me/model` | yes | The caller's own model: `{ protocol, baseUrl, model, hasKey }`, or `null`. The key never leaves the server. |
 | `PUT /api/me/model` | yes | Saves the caller's model: `{ protocol, baseUrl, model, apiKey? }`; without `apiKey` the saved key is kept. Answers like the `GET`. |
@@ -177,6 +162,11 @@ app.
 | `GET /api/spaces/:spaceId/chats/:chatId` | yes | `{ chat, entries }`: one conversation of the caller's, whole, its entries in order (`ChatEntry` in `@hearth/shared`). `404` for anyone else's, or one of another space, as for one that is not there. |
 | `DELETE /api/spaces/:spaceId/chats/:chatId` | yes | Deletes one conversation of the caller's. Answers `204`. |
 | `POST /api/chat` | yes | `{ spaceId, chatId?, message }`: the caller's new message to their own model, in a conversation of theirs in the space, or in a new one without `chatId`. The server keeps the conversation and gives the model what was said before, with no tools (`docs/chat.md`); where the space's owners have not switched the assistant on, the stream ends with the error `assistant_off`. Answered as a stream of server-sent events (`ChatEvent` in `@hearth/shared`), the first `{ type: "chat", chatId, title }` for a new conversation. Before it: `404` for a space or conversation that is not the caller's, `409` while that conversation is answering already, when it holds 500 entries, or, for a new one, when the caller has 500 conversations in the space. |
+
+A route about a group answers `404` to someone not in the space, `403` to a
+plain member where it is for owners, and `409` for a personal space, which
+nobody joins, leaves or renames; and `409` to a change that would leave a
+group without an owner.
 
 Every failure has the shape `{ error: { code, message } }`. The message is
 English text for logs and network traces; the web app chooses what to show
@@ -188,35 +178,13 @@ stand.
 
 ## The way out to other hosts
 
-`src/outbound.ts` is how the server reaches a host outside: one per
-process, made when it starts, and used by nothing until GitHub Trending's
-searches come back (`docs/quantified.md`, step 8). Every request meets the
-same rules, then waits for its host's turn, then goes out through one
-transport:
+`src/outbound.ts` is how the server reaches a host outside: GET requests to
+`https://api.github.com` alone, with nothing of anyone's, paced and limited
+as its header says. Nothing uses it until step 8 of `docs/quantified.md`.
 
-- GET only, to `https` on the default port, without a user name or
-  password, to `api.github.com`, Hearth's one host. Anything else is
-  refused before it is sent.
-- It sends `User-Agent: Hearth`. Nothing of anyone's goes out: no cookie,
-  no sign-in, and no cookie is kept.
-- Redirects are followed up to 3 times while they stay on https and the
-  same host; any other is refused.
-- An answer must be whole within 20 seconds, its body included, and its
-  body may hold 2 MiB, counted after decompression; past that the
-  download stops.
-- Requests to one host start at least 6.5 seconds apart across the whole
-  server, the next request of a redirect too: at most 10 a minute,
-  GitHub's limit for searches without a token.
-- The answer comes whole: its address, status, headers (without
-  `set-cookie`) and text. A status that is not 2xx is an answer. When there
-  is none, the request fails with a `FetchError` whose code says why:
-  `refused`, `timeout`, `too_large`, `network` or `stopped`.
-
-On a server the transport is Node's own `fetch`, which follows no redirect
-itself. With `HEARTH_FETCH_STANDINS` nothing leaves the server: the file
-it names is a JSON list of answers, read again at every request, so that a
-test changes them by writing the file (whole: rename a new file into
-place).
+With `HEARTH_FETCH_STANDINS` nothing leaves the server: the file it names
+is a JSON list of answers, read again at every request, so that a test
+changes them by writing the file (whole: rename a new file into place).
 
 ```json
 [
@@ -236,65 +204,6 @@ as is when it is text, as JSON otherwise), or fails at once with its
 such a list, with a message that says which. Stand-ins answer at once and
 are not paced; the rules still come first, so a stand-in opens no other
 host.
-
-**Outgoing connections.** The server reaches out to two kinds of host
-today: Cloudflare Access, for the keys that sign its identity header
-(`https://<team domain>/cdn-cgi/access/certs`), and each person's own
-model, at the address they saved, when they use the chat; with
-`HEARTH_MODEL_STANDIN` the second goes to a stand-in. `api.github.com`
-joins them with GitHub Trending's page, answered from a file with
-`HEARTH_FETCH_STANDINS`. `docs/self-hosting.md` lists the connections of a
-whole server, the deploy's included.
-
-## Groups and members
-
-The code is in `src/groups`.
-
-**Who may create a group, and who may invite** someone who is not on the
-server yet, is `groupRights` in `src/groups/policy.ts`: the server's owner
-alone, unless `HEARTH_GROUP_POLICY=everyone` opens both to everyone on the
-server. The session says what it answers, and the routes ask it again. A
-refusal is `403`.
-
-**Managing a group** (`src/groups/members.ts`) is for its owners, and a
-group may have several. Any owner may rename it, add people, change their
-role, remove them (other owners too) and take invitations back. Anyone may
-leave. Each check and its change are one immediate transaction.
-
-- `404` for someone who is not in the space, `403` for a plain member,
-  `409` for a personal space, which nobody joins, leaves or renames.
-- Adding an address: someone on the server becomes a member at once;
-  anyone else is invited (a row in `invitations` and one in
-  `space_invitations`), if `groupRights` allows, and joins when they first
-  arrive. `409` for someone already in the group or already invited, `400`
-  for an address Hearth does not accept. Addresses go through
-  `normaliseEmail`.
-- A group keeps at least one owner: the database refuses to remove or
-  demote the last one, and that is answered with `409`.
-- Its only member may leave, which deletes the group for good
-  (`deleteGroup`): what it holds of Money's and GitHub Trending's (see
-  "Database"), everyone's conversations there, and its pending invitations
-  (an address whose last invitation that was is no longer let onto the
-  server).
-  The request must carry `{ confirm }`, the group's name, trimmed and case
-  for case; without it, or with another text, `409` `confirm_required`, and
-  nothing changes. `400` for a body that is not that shape. Someone leaving
-  who sends a name while anyone else is in the group (someone joined since
-  they were told leaving deletes it) gets `409` `conflict`, and nothing
-  changes: a deletion they confirmed never becomes a plain leave.
-- The session tells a group's owners how many invitations it has pending
-  (`pendingInvitations`); members and personal spaces get none.
-- Removing someone deletes their conversations there (the database
-  cascades).
-- Taking back an address's last invitation to a group also takes back its
-  invitation to the server.
-
-**A group's people** (`GET /api/spaces/:spaceId/people`, `listPeople`)
-are for its owners: everyone with their address, the invitations, and
-`held`, how many of Money's rows the group holds, which the dialog that
-deletes the group names. The session tells everyone in a space that it
-holds what the deleted apps left (`held`, see "API"), since a member cannot
-read this route.
 
 ## Web app files
 
@@ -348,39 +257,23 @@ start-up, each in its own transaction. Add a new migration with the next
 number; never change one that has shipped. The server refuses to start on a
 database that a newer build has migrated.
 
-Tables so far, from migration 1: `users`, `spaces`, `space_members`,
-`invitations`. Migration 2 added the tables of the mini-app contract, of
-which `space_invitations` stays; migration 4 added `spaces.assistant`
-(`none`, `view` or `edit`; every space starts at `none`), which only the
-level's route writes; migration 5 `user_models` (each person's own model,
-the key sealed); migration 8 `chats` and `chat_entries`: each person's
-conversations with their model in a space, theirs alone, which go when
-they leave it. The tables of apps that migrations 2 to 10 added went with
-the apps in migration 11 (`apps-deleted`), in one transaction: every app's
-data and installs but Money's and GitHub Trending's, the made apps and
-their versions, the app center's listings, the jobs, each person's
-switches and pins, the chat's requests to delete rows and its entries
-about apps, and the right to add apps (`can_add_apps`). Money's and GitHub
-Trending's installs are listed in `held_apps`, and their rows, settings,
-exceptions and installs stay untouched in `app_rows`, `app_settings`,
-`app_access` and `space_apps` until migrations 15 and 17 move them to
-Hearth's own tables and 18 drops these five (`docs/quantified.md`, "Held
-until moved"). Until then only `src/db/migrations.ts` and
-`src/groups/members.ts` name them, which `src/db/held-boundary.test.ts`
-checks in the source.
-
-The routes for groups write `spaces`, `space_members`, `invitations` and
-`space_invitations`, and deleting a group deletes its held rows, settings
-and installs before its space. SQL for `user_models` is in
-`src/model/settings.ts`, and for `chats` and `chat_entries` in
-`src/model/chats.ts`.
+The tables: `users`; `spaces`, with `assistant`, what an assistant may do
+there (`none`, `view` or `edit`); `space_members`, `invitations` and
+`space_invitations` (`docs/architecture.md`, "Groups, people and access");
+`user_models`, each person's own model with the key sealed, whose SQL is in
+`src/model/settings.ts`; and `chats` and `chat_entries`, each person's
+conversations with their model in a space, whose SQL is in
+`src/model/chats.ts`. `held_apps`, `app_rows`, `app_settings`, `app_access`
+and `space_apps` hold what the deleted apps left, Money's and GitHub
+Trending's, until migrations 15 and 17 move it to Hearth's own tables and
+18 drops them (`docs/quantified.md`, "Held until moved"); only
+`src/db/migrations.ts` and `src/groups/members.ts` name them.
 
 The database overwrites what is deleted (`secure_delete`, on before the
-first migration). When a start has just applied migration 11, the server
-also writes the file anew from what is live (`VACUUM`, before it listens)
-and empties its log, so that nothing of the deleted apps' data stays in
-the file; that needs free disk of up to twice the database's size. Any
-start that applied a migration empties the log.
+first migration). A start that has just applied migration 11 also writes
+the file anew from what is live (`VACUUM`, before it listens), which needs
+free disk of up to twice the database's size; any start that applied a
+migration empties the log.
 
 Rules the database keeps by itself:
 
