@@ -26,23 +26,31 @@ function watchForProblems(page: Page): string[] {
 }
 
 async function savePreferences(page: Page, action: () => Promise<void>): Promise<void> {
-  const saved = page.waitForResponse((response) => response.url().endsWith("/api/me") && response.request().method() === "PATCH");
+  // Not the zone the web app sets by itself while the owner has none: the save the action asks for.
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/me") &&
+      response.request().method() === "PATCH" &&
+      !("timeZone" in ((response.request().postDataJSON() as Record<string, unknown> | null) ?? {})),
+  );
   await action();
   expect((await saved).status()).toBe(200);
 }
 
 /** What the tests read of a session. */
-type SessionNow = { user: { id: string }; spaces: { id: string; kind: string; name: string; canAddApps: boolean; held?: string[] }[]; apps: unknown[] };
+type SessionNow = { user: { id: string; timeZone: string | null }; spaces: { id: string; kind: string; name: string; held?: string[] }[] };
 
 /** The owner's session as the server gives it now. */
 async function sessionOf(api: APIRequestContext): Promise<SessionNow> {
   return (await (await api.get("/api/session")).json()) as SessionNow;
 }
 
-test("the owner gets the shell, with nothing blocked by the server's security headers", async ({ page }) => {
+test("the owner gets the shell, with nothing blocked by the server's security headers", async ({ page, request }) => {
   const problems = watchForProblems(page);
   const response = await page.goto("/");
   expect(response?.headers()["content-security-policy"]).toContain("script-src 'self'");
+  // The owner's days follow the zone of the first browser they used, as the server knows it.
+  await expect.poll(async () => (await sessionOf(request)).user.timeZone).toBe("UTC");
 
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
@@ -61,7 +69,7 @@ test("the owner gets the shell, with nothing blocked by the server's security he
   expect(problems).toEqual([]);
 });
 
-test("theme, language and name are stored by the server, not just by the browser", async ({ page }) => {
+test("theme, language, name, units and jin are stored by the server, not just by the browser", async ({ page }) => {
   await page.goto("/settings");
   const theme = () => page.getByRole("group", { name: /^(Theme|主题)$/ });
   const language = () => page.getByRole("group", { name: /^(Language|语言)$/ });
@@ -71,6 +79,10 @@ test("theme, language and name are stored by the server, not just by the browser
   const name = page.getByLabel("名字");
   await name.fill("Sam Example");
   await savePreferences(page, () => name.press("Enter"));
+  const units = () => page.getByRole("group", { name: /^(Units|单位)$/ });
+  const jin = () => page.getByRole("checkbox", { name: /^(Body weight in jin \(斤\)|体重用斤)$/ });
+  await savePreferences(page, () => units().getByRole("button", { name: "英美制（磅、英里）" }).click());
+  await savePreferences(page, () => jin().check());
 
   // Forget everything this browser remembered: what comes back now comes from the server.
   await page.evaluate(() => localStorage.clear());
@@ -79,8 +91,12 @@ test("theme, language and name are stored by the server, not just by the browser
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
   await expect(page.getByLabel("名字")).toHaveValue("Sam Example");
+  await expect(units().getByRole("button", { name: "英美制（磅、英里）" })).toHaveAttribute("aria-pressed", "true");
+  await expect(jin()).toBeChecked();
 
   // Put things back for whoever runs next against the same server.
+  await savePreferences(page, () => jin().uncheck());
+  await savePreferences(page, () => units().getByRole("button", { name: "公制（千克、千米）" }).click());
   await savePreferences(page, () => language().getByRole("button", { name: "English" }).click());
   await savePreferences(page, () => theme().getByRole("button", { name: "System" }).click());
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
@@ -113,13 +129,13 @@ test("the only person in a group leaves it once they have typed its name, and th
     expect(people.status()).toBe(200);
     expect(await people.json()).toEqual({
       members: [expect.objectContaining({ email: OWNER_EMAIL, role: "owner" })],
-      invitations: [{ email: invited, role: "member", canAddApps: false }],
+      invitations: [{ email: invited, role: "member" }],
       held: 0,
     });
     const before = await sessionOf(request);
-    // The session lists no apps, lets nobody add one, and marks nothing as held.
-    expect(before.apps).toEqual([]);
-    expect(before.spaces.find((space) => space.id === groupId)).toMatchObject({ canAddApps: false });
+    // The session names no apps, nor a right to add one, and marks nothing as held.
+    expect(before).not.toHaveProperty("apps");
+    expect(before.spaces.find((space) => space.id === groupId)).not.toHaveProperty("canAddApps");
     expect(before.spaces.filter((space) => space.held !== undefined)).toEqual([]);
     const leave = `/api/spaces/${groupId}/members/${before.user.id}`;
 

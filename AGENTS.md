@@ -32,8 +32,8 @@ public, MIT. The database file and secrets live outside it.
 ## Where it stands
 
 `docs/quantified.md` is the plan the owner approved: Hearth becomes a
-family's numbers over time, in the build steps it lists. Steps 1 to 3 are
-built; step 4 is next. Money's and GitHub Trending's data are held until
+family's numbers over time, in the build steps it lists. Steps 1 to 4 are
+built; step 5 is next. Money's and GitHub Trending's data are held until
 steps 6 and 8 take them over ("Held until moved" there), and the chat only
 talks until step 13 gives it tools. The history is in git.
 
@@ -63,5 +63,6 @@ talks until step 13 gives it tools. The history is in git.
 - `deploy/hearth-deploy.sh` on `main` is live code: a server runs it about a minute after a merge.
 - Nothing automated may reach an outside host, a real model or Cloudflare. Tests answer from stand-ins.
 - The held tables are named only in `db/migrations.ts` and `groups/members.ts` (`deleteGroup` and `held`); a test reads the source.
+- A person's "today" is their own: work it out with `src/days.ts` in the zone `timeZoneOf` gives, never in the server's own zone.
 - A migration must work on a copy of real data, where the deploy tries each release first. Never change one that has shipped; a table nothing needs is dropped by a new migration, children first, in the release whose code stops using it.
 - TypeScript stays on version 6 until `typescript-eslint` supports 7.

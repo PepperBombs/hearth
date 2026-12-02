@@ -10,6 +10,7 @@ import { HTTPException } from "hono/http-exception";
 import { registerAssistantRoutes } from "./assistant/routes";
 import { identifyFromConfig, type Identify } from "./auth";
 import type { Config } from "./config";
+import { knowsTimeZone } from "./days";
 import type { Db } from "./db/database";
 import { listSpacesForUser, updatePreferences } from "./db/people";
 import { withHeld } from "./groups/members";
@@ -32,6 +33,8 @@ export type AppOptions = {
   logError?: (error: unknown) => void;
   /** For tests: the fetch every request to a person's model goes through (src/model/providers.ts). */
   modelFetch?: typeof fetch;
+  /** For tests: the time now, which the chat dates each person's today by. Defaults to the clock's. */
+  now?: () => Date;
 };
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -87,8 +90,6 @@ export function createApp(options: AppOptions): Hono<Env> {
       user,
       // Each marked with what it holds of the deleted apps' data, for the dashboard's notes.
       spaces: withHeld(db, user.id, listSpacesForUser(db, user.id)),
-      // Hearth has no apps: sent for one release, so that a page loaded before still reads the session.
-      apps: [],
       // The same answer the routes that create a group or invite someone ask for.
       ...groupRights(config, user),
       version: config.version,
@@ -98,6 +99,10 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   app.patch("/api/me", requireMember, async (c) => {
     const patch = await readBody(c, preferencesPatchSchema);
+    // Every "today" of the person's is worked out by Intl in this zone, so it must be one Intl knows.
+    if (patch.timeZone !== undefined && !knowsTimeZone(patch.timeZone)) {
+      throw new Refusal(400, "invalid_request", "timeZone: This server does not know a time zone by that name.");
+    }
     const user = updatePreferences(db, c.get("user").id, patch);
     if (!user) throw new Error("The signed-in user disappeared while being updated.");
     return c.json(user satisfies User);
@@ -105,7 +110,14 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   registerGroupRoutes(app, { db, config, requireMember });
   registerAssistantRoutes(app, { db, requireMember });
-  registerModelRoutes(app, { db, config, requireMember, logError, ...(options.modelFetch ? { fetch: options.modelFetch } : {}) });
+  registerModelRoutes(app, {
+    db,
+    config,
+    requireMember,
+    logError,
+    ...(options.modelFetch ? { fetch: options.modelFetch } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  });
 
   app.all("/api", (c) => apiError(c, 404, "not_found", NOTHING_HERE));
   app.all("/api/*", (c) => apiError(c, 404, "not_found", NOTHING_HERE));

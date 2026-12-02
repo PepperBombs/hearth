@@ -15,12 +15,11 @@ import { ROUTER_OPTIONS } from "../../lib/router";
 
 const me = { id: "u1", name: "Sam Example", role: "owner" as const };
 const session: Session = {
-  user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "light" },
+  user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null },
   spaces: [
-    { id: "p", kind: "personal", name: "", role: "owner", canAddApps: false, assistant: "none", members: [me] },
-    { id: "f", kind: "group", name: "Family", role: "owner", canAddApps: false, assistant: "none", members: [me] },
+    { id: "p", kind: "personal", name: "", role: "owner", assistant: "none", members: [me] },
+    { id: "f", kind: "group", name: "Family", role: "owner", assistant: "none", members: [me] },
   ],
-  apps: [],
   canCreateGroups: false,
   canInvitePeople: false,
   version: "dev",

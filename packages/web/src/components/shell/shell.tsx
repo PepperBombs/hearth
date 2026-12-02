@@ -7,11 +7,14 @@ import { SaveBanner } from "./save-banner";
 import { Sidebar } from "./sidebar";
 import { SwitcherContext, type SwitcherState } from "./switcher-state";
 import { TabBar } from "./tab-bar";
+import { TimeZoneCheck } from "./time-zone-check";
 
 /**
  * The frame around every screen: sidebar on wide screens, tab bar under 760px,
  * and the quick switcher on Ctrl+K or Cmd+K. Each screen renders its own top
- * bar and content through <Page>.
+ * bar and content through <Page>. Above it, when there is something to say:
+ * a theme or language that could not be saved, and a device in another time
+ * zone than the person's days.
  */
 export function Shell() {
   const { t } = useI18n();
@@ -40,6 +43,7 @@ export function Shell() {
         <Sidebar className="max-md:hidden" />
         <div className="@container/main flex min-w-0 flex-1 flex-col">
           <SaveBanner />
+          <TimeZoneCheck />
           <Outlet />
           <TabBar className="md:hidden" />
         </div>

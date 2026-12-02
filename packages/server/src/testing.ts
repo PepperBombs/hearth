@@ -48,6 +48,8 @@ export type TestAppOptions = {
   logError?: AppOptions["logError"];
   /** What answers in place of a person's model (src/model/providers.ts). */
   modelFetch?: AppOptions["modelFetch"];
+  /** The time now, as the chat reads it. */
+  now?: AppOptions["now"];
 };
 
 export function testApp(options: TestAppOptions = {}) {
@@ -60,6 +62,7 @@ export function testApp(options: TestAppOptions = {}) {
       options.identify === "from-config" ? undefined : (options.identify ?? identifyFromTestHeader),
     logError: options.logError ?? ((error) => errors.push(error)),
     ...(options.modelFetch ? { modelFetch: options.modelFetch } : {}),
+    ...(options.now ? { now: options.now } : {}),
   });
   return { app, db, errors };
 }

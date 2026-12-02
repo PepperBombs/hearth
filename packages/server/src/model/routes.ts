@@ -69,6 +69,8 @@ export function registerModelRoutes(
     requireMember: RequireMember;
     logError: (error: unknown) => void;
     fetch?: typeof fetch;
+    /** The time now, which the chat dates the person's today by; the clock's own unless a test gives one. */
+    now?: () => Date;
   },
 ): void {
   const { db, config, requireMember } = deps;

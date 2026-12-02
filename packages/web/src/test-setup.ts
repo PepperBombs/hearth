@@ -1,11 +1,21 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
+/**
+ * Every test's device is in UTC, wherever the tests run, as are the
+ * sessions written by hand (docs/notes/web.md): so no test is asked about
+ * its device's zone. A test of a device elsewhere sets `TZ` itself, which
+ * Node follows at once, and it is put back after each test.
+ */
+const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
+env.TZ = "UTC";
+
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
   document.documentElement.lang = "en";
+  env.TZ = "UTC";
 });
 
 // jsdom leaves out a few browser features the shell relies on.

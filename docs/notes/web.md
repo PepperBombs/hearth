@@ -41,8 +41,26 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
 - The kit's `Button` has a `danger` variant (red, for what cannot be undone: leaving a group that goes with it); `packages/web/tests/contrast.test.ts` holds its colours in light and dark.
 - A new required field in the session must also go into the sessions written
   by hand in `e2e/fixtures.ts`, `packages/web/src/session/api.test.ts`,
-  the dashboard's, sidebar's, groups' and assistant card's tests, and
-  `packages/web/src/components/switcher/quick-switcher.test.tsx`.
+  the dashboard's, sidebar's, groups', chat's and assistant card's tests, and
+  `packages/web/src/components/switcher/quick-switcher.test.tsx`. Their
+  `timeZone` is UTC, the zone every test's device is in: Playwright's
+  `timezoneId` (`playwright.config.ts`), and `TZ`, which
+  `src/test-setup.ts` sets for the unit tests and puts back after each, so
+  that no test is asked about its device's zone. A test of a device
+  elsewhere sets `TZ` itself (Node follows it at once) or `timezoneId`.
+- Each person's days follow their own zone, saved on the server
+  (`docs/quantified.md`, "Days, weeks and units"). `TimeZoneCheck` in the
+  shell sends the browser's while they have none, once a visit, and asks
+  on a device in another zone, once for that pair: "Keep" is remembered on
+  the device, for that person (`session/kept-zones.ts`,
+  `hearth.keptZones`). Zones are compared with `sameZone`
+  (`lib/zone.ts`), since a browser may write one zone under another name
+  (Chromium says "America/Buenos_Aires" for
+  "America/Argentina/Buenos_Aires").
+- Preferences that live on the server alone (zone, units, jin, currency)
+  are saved with `useSaveMe` (`session/save-me.ts`), which puts the change
+  in the session and reads it anew; the theme and language keep their own
+  path in `PreferencesProvider`, since the browser keeps them too.
 - The UI kit is `packages/web/src/ui`. Tailwind finds the classes it builds
   by reading the files of `packages/web`: a class used in a file it does
   not read is silently missing from the stylesheet; unit tests do not

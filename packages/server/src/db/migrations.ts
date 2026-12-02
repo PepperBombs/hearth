@@ -487,6 +487,22 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE space_invitations DROP COLUMN can_add_apps;
     `,
   },
+  {
+    // Each person's own day, units and currency (docs/quantified.md, "Days, weeks and units").
+    // Everyone already on the server starts with metric, no zone and no currency of their own.
+    id: 12,
+    name: "days-and-units",
+    sql: `
+      -- Migration 12: each person's own day, units and currency (docs/quantified.md).
+      -- An IANA name that the server's Intl knows, such as 'Asia/Shanghai'; NULL until first set.
+      ALTER TABLE users ADD COLUMN time_zone TEXT CHECK (time_zone IS NULL OR length(time_zone) BETWEEN 1 AND 64);
+      -- How numbers are shown to them and read from them; what is stored is always metric.
+      ALTER TABLE users ADD COLUMN units TEXT NOT NULL DEFAULT 'metric' CHECK (units IN ('metric', 'us'));
+      ALTER TABLE users ADD COLUMN jin INTEGER NOT NULL DEFAULT 0 CHECK (jin IN (0, 1));  -- body weight in 斤
+      -- The currency totals are shown to them in; NULL: by their language (zh: CNY, en: USD).
+      ALTER TABLE users ADD COLUMN currency TEXT CHECK (currency IS NULL OR length(currency) = 3);
+    `,
+  },
 ];
 
 /** Migration 11, which deletes the apps' data: the server writes the file anew once it has applied it (database.ts). */

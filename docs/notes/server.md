@@ -89,3 +89,15 @@
 - Server tests that need a group mostly insert it with SQL (`family()` in
   `src/test-world.ts`); `src/groups/routes.test.ts` makes groups through
   the routes, and writes held rows with SQL where a test needs them.
+- A person's days follow their own time zone, `users.time_zone`
+  (migration 12), UTC's while it is null (`timeZoneOf` in
+  `@hearth/shared`). SQLite knows no zones and the server's own zone is
+  nobody's: what an instant is for a person comes from `localTime` in
+  `src/days.ts`, by Intl in their zone. `PATCH /api/me` keeps a zone as
+  sent once the contract has refused anything but a name (an offset such
+  as `+08:00`, which Intl takes too) and `knowsTimeZone` has asked the
+  server's Intl; it never unsets one. Someone new gets US units when the
+  language their browser prefers is `en-US` (`unitsFromAcceptLanguage`).
+- A test of one migration applies the migrations up to it
+  (`MIGRATIONS.filter(...)`, `upTo(n)`): `migrate(db)` applies every later
+  one too, and each new migration would change what it sees.

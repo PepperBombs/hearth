@@ -3,13 +3,14 @@
  *
  * `api` stands in for the server: it answers GET /api/session and
  * PATCH /api/me from memory, checks both against the shared contract, and
- * remembers what was saved, so a reload sees it. Hearth has no apps since
- * December 2026 (docs/quantified.md): the session lists none, and a space
- * may be marked as holding what the deleted apps left (`held`), as a test
- * sets it. It keeps groups: creating one, renaming it, adding, changing and
- * removing people, invitations, and a group's people as its owners read
- * them (`groups`, `people`), and its only member leaving it, which deletes
- * it once its name is sent. The session tells a group's owners how many
+ * remembers what was saved, so a reload sees it: a person's own time zone,
+ * units, jin and currency among it. Hearth has no apps since December 2026
+ * (docs/quantified.md): the session names none, and a space may be marked
+ * as holding what the deleted apps left (`held`), as a test sets it. It
+ * keeps groups: creating one, renaming it, adding, changing and removing
+ * people, invitations, and a group's people as its owners read them
+ * (`groups`, `people`), and its only member leaving it, which deletes it
+ * once its name is sent. The session tells a group's owners how many
  * invitations it has pending. The people of a group no test set up are
  * drawn from the session. It answers for the chat too: the person's model
  * (`model`), their conversations in each space (`chats`), read, listed and
@@ -45,7 +46,11 @@ import {
 export const PERSONAL_SPACE = "space-personal";
 export const FAMILY_SPACE = "space-family";
 
-/** A member with nothing but their own space: what the shell looks like on a new server. */
+/**
+ * A member with nothing but their own space: what the shell looks like on a
+ * new server. Their days follow UTC, the zone every test's browser is in
+ * (playwright.config.ts), so that no test is asked about its device's zone.
+ */
 export function emptySession(overrides: Partial<Session["user"]> = {}): Session {
   const user: Session["user"] = {
     id: "user-1",
@@ -53,6 +58,10 @@ export function emptySession(overrides: Partial<Session["user"]> = {}): Session 
     name: "Sam Example",
     locale: "en",
     theme: "light",
+    timeZone: "UTC",
+    units: "metric",
+    jin: false,
+    currency: null,
     ...overrides,
   };
   return {
@@ -63,12 +72,10 @@ export function emptySession(overrides: Partial<Session["user"]> = {}): Session 
         kind: "personal",
         name: "",
         role: "owner",
-        canAddApps: false,
         assistant: "none",
         members: [{ id: user.id, name: user.name, role: "owner" }],
       },
     ],
-    apps: [],
     canCreateGroups: false,
     canInvitePeople: false,
     version: "a1b2c3d",
@@ -87,7 +94,6 @@ export function sessionWithFamily(overrides: Partial<Session["user"]> = {}): Ses
         kind: "group",
         name: "Family",
         role: "owner",
-        canAddApps: false,
         assistant: "none",
         members: [
           { id: session.user.id, name: session.user.name, role: "owner" },
@@ -284,12 +290,11 @@ export class FakeApi {
         kind: "group" as const,
         name: parsed.data.name,
         role: "owner" as const,
-        canAddApps: false,
         assistant: "none" as const,
         members: [{ id: me.id, name: me.name, role: "owner" as const }],
       };
       this.setSession({ ...this.current, spaces: [...this.current.spaces, space] });
-      this.groups[space.id] = { members: [{ ...space.members[0]!, email: me.email, canAddApps: false }], invitations: [], held: 0 };
+      this.groups[space.id] = { members: [{ ...space.members[0]!, email: me.email }], invitations: [], held: 0 };
       return { json: space, created: true };
     }
 
@@ -341,12 +346,12 @@ export class FakeApi {
       if (known) {
         if (space.members.some((member) => member.id === known.id)) return refuse(409, "conflict");
         changeSpace((members) => [...members, { id: known.id, name: known.name, role }]);
-        details.members.push({ ...known, role, canAddApps: false });
+        details.members.push({ ...known, role });
         return { json: { outcome: "added" } };
       }
       if (!this.current.canInvitePeople) return refuse(403, "forbidden");
       if (details.invitations.some((invitation) => invitation.email === email)) return refuse(409, "conflict");
-      details.invitations.push({ email, role, canAddApps: false });
+      details.invitations.push({ email, role });
       return { json: { outcome: "invited" } };
     }
     if (part === "invitations" && !id && method === "DELETE") {
@@ -417,7 +422,7 @@ export class FakeApi {
     return {
       members: space.members.map((member) => {
         const known = member.id === me.id ? me : this.people.find((person) => person.id === member.id);
-        return { ...member, email: known?.email ?? `${member.id}@example.com`, canAddApps: false };
+        return { ...member, email: known?.email ?? `${member.id}@example.com` };
       }),
       invitations: [],
       held: 0,
@@ -449,7 +454,6 @@ export function ownAFamily(api: FakeApi, user: Partial<Session["user"]> = {}): v
         kind: "group",
         name: "Family",
         role: "owner",
-        canAddApps: false,
         assistant: "none",
         members: [
           { id: me.id, name: me.name, role: "owner" },
@@ -461,11 +465,11 @@ export function ownAFamily(api: FakeApi, user: Partial<Session["user"]> = {}): v
   });
   api.groups[FAMILY_SPACE] = {
     members: [
-      { ...me, role: "owner", canAddApps: false },
-      { ...LIN, role: "member", canAddApps: false },
-      { ...KIM, role: "member", canAddApps: false },
+      { ...me, role: "owner" },
+      { ...LIN, role: "member" },
+      { ...KIM, role: "member" },
     ],
-    invitations: [{ email: "pat@example.com", role: "member", canAddApps: false }],
+    invitations: [{ email: "pat@example.com", role: "member" }],
     held: 0,
   };
 }

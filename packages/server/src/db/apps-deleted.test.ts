@@ -249,7 +249,7 @@ describe("migration 11 on a server at migration 10", () => {
   it("holds Money's and GitHub Trending's installs by what each app is, and their rows untouched", () => {
     const db = before();
     const kept = heldRows(db);
-    expect(migrate(db).map((migration) => migration.id)).toEqual([APPS_DELETED]);
+    expect(migrate(db, upTo(APPS_DELETED)).map((migration) => migration.id)).toEqual([APPS_DELETED]);
 
     expect(all(db, "SELECT * FROM held_apps ORDER BY space_id, app_id")).toEqual(HELD);
     expect(heldRows(db)).toEqual(kept);
@@ -277,7 +277,7 @@ describe("migration 11 on a server at migration 10", () => {
     const untouched = ["users", "spaces", "invitations", "user_models", "chats"];
     const was = Object.fromEntries(untouched.map((table) => [table, all(db, `SELECT * FROM ${table} ORDER BY rowid`)]));
     const people = all(db, "SELECT space_id, user_id, role, created_at FROM space_members ORDER BY rowid");
-    migrate(db);
+    migrate(db, upTo(APPS_DELETED));
 
     for (const table of ["made_apps", "made_app_versions", "published_apps", "app_jobs", "app_prefs", "chat_confirmations"]) {
       expect(tables(db), table).not.toContain(table);
@@ -370,7 +370,7 @@ describe("the file, written anew after migration 11", () => {
 
     const db = openDatabase(path);
     try {
-      const applied = migrate(db);
+      const applied = migrate(db, upTo(APPS_DELETED));
       expect(applied.map((migration) => migration.id)).toEqual([APPS_DELETED]);
       expect(afterMigrating(db, applied)).toBe(true);
       // The server still open: the file and its log as they are now. Without the VACUUM, the text of a

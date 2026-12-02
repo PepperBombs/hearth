@@ -523,13 +523,16 @@ means for this design.
 - **Hearth keeps each person's zone**, `users.time_zone`, an IANA name. The
   web app sets it from the browser
   (`Intl.DateTimeFormat().resolvedOptions().timeZone`) while it is unset,
-  and the server takes only a name its own `Intl` knows (400 otherwise). A
-  device in another zone asks, once for that pair, "This device is in
-  America/Los_Angeles. Your days follow Asia/Shanghai." /
+  and the server takes only a name its own `Intl` knows (400 otherwise),
+  kept as sent; the contract refuses an offset such as "+08:00", which
+  `Intl` takes too. A device in another zone asks, once for that pair,
+  "This device is in America/Los_Angeles. Your days follow Asia/Shanghai." /
   "这台设备在 America/Los_Angeles 时区。你的日期按 Asia/Shanghai 计算。",
-  with "Follow this device" / "改用这台设备的时区" and "Keep" / "保留". So
-  two devices never flip it, and a traveller moves their days when they
-  choose. Until it is set, a day is UTC's.
+  with "Follow this device" / "改用这台设备的时区" and "Keep" / "保留"; a
+  "Keep" is remembered on the device for that person (`hearth.keptZones`),
+  and two names of one zone are one. So two devices never flip it, and a
+  traveller moves their days when they choose. Until it is set, a day is
+  UTC's.
 - **What uses it:** every "today" (the sheet's, the chat's), the days a
   leaderboard counts, and an Apple Health mood's day, so the phone, the
   chat and the leaderboard agree.
@@ -621,7 +624,8 @@ checks two taps and a number.
   "重新登录后发送", with a button into Access; "Waiting to send" / "等待发送"
   only when no answer came.
 - **A shared tablet.** Waiting entries are sent only under their own
-  person's session; "Sign out" clears that person's copy and queue.
+  person's session; "Sign out" clears that person's copy and queue, and
+  their answers to the time zone's question (`hearth.keptZones`, step 4).
 - **From mainland China.** Cloudflare says traffic from China to servers
   outside it "faces significant latency and reliability issues", and its
   China Network is an Enterprise add-on needing an ICP filing ([China
@@ -2394,17 +2398,18 @@ is a plain request. Sample people and numbers only.
   worth carried, ≈ at the space's rate, assets and debts by sign, never
   across spaces.
 - **GitHub** (step 8): under its section.
-- **`src/db/numbers-schema.test.ts`**: migrations 11 to 21, each on a
-  database the one before made, with rows in it; `database.test.ts` and the
-  group-delete test's `fill` list every new table.
-- **`src/model/chat.test.ts`** (step 13). "Today" and the time in the
-  person's zone (23:30 UTC is the next day in Asia/Shanghai, 05:00 UTC the
-  day before in America/Los_Angeles), and no zone's name; metric lines with
-  no value, the target only at Log and read, Hidden ones absent; `log`
-  converting kg, lb and 斤, refusing a double without `again`, answering
-  only "logged" at Log only; `read_numbers` refused below Log and read;
-  tool-call IDs repeated across turns and people changing nothing; every
-  new action kept and read back.
+- **`src/db/numbers-schema.test.ts`**: migrations 12 to 21 (11 is
+  `db/apps-deleted.test.ts`'s), each on a database the one before made,
+  with rows in it; `database.test.ts` and the group-delete test's `fill`
+  list every new table.
+- **`src/model/chat.test.ts`.** "Today" and the time in the person's zone
+  (23:30 UTC is the next day in Asia/Shanghai, 05:00 UTC the day before in
+  America/Los_Angeles), and no zone's name (step 4); then (step 13) metric
+  lines with no value, the target only at Log and read, Hidden ones
+  absent; `log` converting kg, lb and 斤, refusing a double without
+  `again`, answering only "logged" at Log only; `read_numbers` refused
+  below Log and read; tool-call IDs repeated across turns and people
+  changing nothing; every new action kept and read back.
 - **`src/ingest/apple-health.test.ts`** (phase 2), with payloads written
   by hand in Health Auto Export's shape and sample numbers; the phone is a
   plain request. No token, a wrong one, an ended one, or a right secret
@@ -2505,8 +2510,10 @@ only a personal space holds (`rest_days`, GitHub's four, and in phase 2
 `ingest_tokens`) is named there as one a group never has. A step that
 adds a field to the session's user (steps 4 and 14) adds it to the
 hand-written sessions of `e2e/fixtures.ts` and the web's unit tests, which
-`sessionSchema` checks, with a zone of UTC, so that no test is asked about
-its device's zone, and to `app.test.ts`, which reads the session strictly.
+`sessionSchema` checks, with a zone of UTC, the zone of every test's device
+(Playwright's `timezoneId`, and `TZ` in `packages/web/src/test-setup.ts`),
+so that no test is asked about its device's zone, and to `app.test.ts`,
+which reads the session strictly.
 
 1. **The app center goes,** as "What goes" lists it. Done when no route,
    page, string, test or document of it is left but `db/migrations.ts` and

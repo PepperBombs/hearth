@@ -147,7 +147,6 @@ test.describe("groups in Settings", () => {
           kind: "group",
           name: "Family",
           role: "member",
-          canAddApps: false,
           assistant: "none",
           members: [
             { id: LIN.id, name: LIN.name, role: "owner" },
@@ -282,7 +281,7 @@ test.describe("groups in Settings", () => {
 
     test("fits the screen, and every control is large enough to tap", async ({ page, api }) => {
       ownAFamily(api, { locale: "zh" });
-      api.groups[FAMILY_SPACE]!.members.push({ id: "user-4", name: "Noa Example", email: "noa@example.com", role: "member", canAddApps: false });
+      api.groups[FAMILY_SPACE]!.members.push({ id: "user-4", name: "Noa Example", email: "noa@example.com", role: "member" });
       api.setSession({
         ...api.session,
         spaces: api.session.spaces.map((space) =>
@@ -315,7 +314,7 @@ test.describe("groups in Settings", () => {
 
     test("the only member leaves and deletes the group: the dialog fits, its controls are large enough to tap", async ({ page, api }) => {
       aloneInTheFamily(api, { locale: "zh" });
-      api.groups[FAMILY_SPACE]!.invitations.push({ email: "noa@example.com", role: "member", canAddApps: false });
+      api.groups[FAMILY_SPACE]!.invitations.push({ email: "noa@example.com", role: "member" });
       await page.goto("/settings");
       const family = card(page, "Family");
       await family.getByRole("button", { name: "退出群组" }).tap();

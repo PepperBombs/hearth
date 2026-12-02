@@ -54,14 +54,61 @@ export const MEMBER_ACCESS_LEVELS = ["none", ...ACCESS_LEVELS] as const;
 export const memberAccessSchema = z.enum(MEMBER_ACCESS_LEVELS);
 export type MemberAccess = z.infer<typeof memberAccessSchema>;
 
+/**
+ * How a person reads and types numbers (docs/quantified.md, "Days, weeks and
+ * units"): metric, or US (pounds and miles). What is stored is always metric.
+ */
+export const UNITS = ["metric", "us"] as const;
+export const unitsSchema = z.enum(UNITS);
+export type Units = z.infer<typeof unitsSchema>;
+
+/** The currencies Hearth keeps money in and adds up: US dollars and Chinese yuan. */
+export const CURRENCIES = ["USD", "CNY"] as const;
+export const currencySchema = z.enum(CURRENCIES);
+export type Currency = z.infer<typeof currencySchema>;
+
+/**
+ * The name of an IANA time zone, such as "Asia/Shanghai" or "Etc/GMT+8": a
+ * letter first, then letters, digits, "/", "_", "-" or "+", so never an
+ * offset such as "+08:00". The server takes only one its own Intl knows.
+ */
+export const timeZoneSchema = z
+  .string()
+  .max(64)
+  .regex(/^[A-Za-z][A-Za-z0-9_+/-]*$/, "Not the name of a time zone, such as Asia/Shanghai.");
+
 export const userSchema = z.object({
   id: z.string(),
   email: z.string(),
   name: z.string(),
   locale: localeSchema,
   theme: themeSchema,
+  /**
+   * The time zone the person's days follow, such as "Asia/Shanghai": what
+   * "today" is for them on every device (docs/quantified.md, "Days, weeks
+   * and units"). Null until it is first set, and until then a day is UTC's
+   * (`timeZoneOf`). The web app sets it from the browser while it is unset,
+   * and asks before following a device in another zone.
+   */
+  timeZone: z.string().nullable(),
+  /** How numbers are shown to them and read from them. */
+  units: unitsSchema,
+  /** Body weight in jin (斤, half a kilogram), whatever `units` says. */
+  jin: z.boolean(),
+  /** The currency totals of money are shown in; null until they choose one, and then by their language (`currencyOf`). */
+  currency: currencySchema.nullable(),
 });
 export type User = z.infer<typeof userSchema>;
+
+/** The zone a person's days follow: theirs, or UTC until it is set. */
+export function timeZoneOf(user: Pick<User, "timeZone">): string {
+  return user.timeZone ?? "UTC";
+}
+
+/** The currency a person's totals of money are shown in: theirs, or until they choose one, yuan in Chinese and dollars in English. */
+export function currencyOf(user: Pick<User, "currency" | "locale">): Currency {
+  return user.currency ?? (user.locale === "zh" ? "CNY" : "USD");
+}
 
 /** Someone in a space, as the other people in it see them: no email address. */
 export const spaceMemberSchema = z.object({
@@ -89,12 +136,6 @@ export const spaceSchema = z.object({
   name: z.string(),
   /** The role of the person the session is for. */
   role: spaceRoleSchema,
-  /**
-   * Always false: Hearth has no apps to add since December 2026. Sent for
-   * one release, so that a page loaded before then still reads the session
-   * (docs/quantified.md, "Migration and rollout").
-   */
-  canAddApps: z.boolean(),
   /** Everyone in the space, that person included, in the order they joined. */
   members: z.array(spaceMemberSchema),
   /**
@@ -127,12 +168,6 @@ export const sessionSchema = z.object({
   user: userSchema,
   spaces: z.array(spaceSchema),
   /**
-   * Always empty: Hearth has no apps since December 2026. Sent for one
-   * release, so that a page loaded before then still reads the session
-   * (docs/quantified.md, "Migration and rollout").
-   */
-  apps: z.array(z.never()),
-  /**
    * Whether this person may create a group, and whether they may add someone
    * to a group who is not on this server yet. The server decides, by one
    * policy and one setting: the server's owner alone unless that setting
@@ -146,12 +181,21 @@ export const sessionSchema = z.object({
 });
 export type Session = z.infer<typeof sessionSchema>;
 
-/** PATCH /api/me */
+/**
+ * PATCH /api/me: any of these, and what is left out stays as it is. Answers
+ * with the user as they now are. A time zone the server's Intl does not
+ * know is refused (400). A zone or a currency, once set, is changed but
+ * never unset.
+ */
 export const preferencesPatchSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
     locale: localeSchema,
     theme: themeSchema,
+    timeZone: timeZoneSchema,
+    units: unitsSchema,
+    jin: z.boolean(),
+    currency: currencySchema,
   })
   .partial()
   .strict();
@@ -240,12 +284,6 @@ export const addMemberRequestSchema = z.strictObject({
   email: z.string().trim().min(1).max(254),
   /** Left out: "member". */
   role: spaceRoleSchema.optional(),
-  /**
-   * Ignored: Hearth has no apps to add since December 2026. Taken for one
-   * release, so that a page loaded before then still adds people
-   * (docs/quantified.md, "Migration and rollout").
-   */
-  canAddApps: z.boolean().optional(),
 });
 export type AddMemberRequest = z.infer<typeof addMemberRequestSchema>;
 
@@ -256,16 +294,13 @@ export type AddMemberResponse = z.infer<typeof addMemberResponseSchema>;
 /**
  * PATCH /api/spaces/:spaceId/members/:userId. Owners of a group only.
  * Taking "owner" away from the last owner of a space answers 409
- * `conflict`. `canAddApps` is ignored, as in `addMemberRequestSchema`.
- * Answers 204 with no body.
+ * `conflict`. Answers 204 with no body.
  *
  * DELETE on the same address (an owner, or the member themselves, which is
  * leaving the group) answers 204 with no body; see `leaveGroupRequestSchema`
  * for its body.
  */
-export const memberPatchSchema = z
-  .strictObject({ role: spaceRoleSchema, canAddApps: z.boolean() })
-  .partial();
+export const memberPatchSchema = z.strictObject({ role: spaceRoleSchema }).partial();
 export type MemberPatch = z.infer<typeof memberPatchSchema>;
 
 /**
@@ -301,18 +336,16 @@ export type LeaveGroupRequest = z.infer<typeof leaveGroupRequestSchema>;
 export const withdrawInvitationRequestSchema = z.strictObject({ email: z.string().trim().min(1).max(254) });
 export type WithdrawInvitationRequest = z.infer<typeof withdrawInvitationRequestSchema>;
 
-/** A member as the owners of a space see them. `canAddApps` is always false, as on `Space`. */
+/** A member as the owners of a space see them. */
 export const spaceMemberDetailSchema = spaceMemberSchema.extend({
   email: z.string(),
-  canAddApps: z.boolean(),
 });
 export type SpaceMemberDetail = z.infer<typeof spaceMemberDetailSchema>;
 
-/** Someone added to a group who has not arrived on the server yet. `canAddApps` is always false, as on `Space`. */
+/** Someone added to a group who has not arrived on the server yet. */
 export const spaceInvitationSchema = z.object({
   email: z.string(),
   role: spaceRoleSchema,
-  canAddApps: z.boolean(),
 });
 export type SpaceInvitation = z.infer<typeof spaceInvitationSchema>;
 

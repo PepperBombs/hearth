@@ -141,13 +141,20 @@ describe("afterMigrating", () => {
       expect(statSync(wal).size).toBeGreaterThan(0);
 
       // Migration 11 drops tables, whose pages are free until the file is written anew.
-      const deleting = migrate(db);
+      const deleting = migrate(db, MIGRATIONS.filter((migration) => migration.id <= APPS_DELETED));
       expect(deleting.map((migration) => migration.id)).toEqual([APPS_DELETED]);
       expect(db.pragma("freelist_count", { simple: true })).toBeGreaterThan(0);
       expect(afterMigrating(db, deleting)).toBe(true);
       expect(db.pragma("freelist_count", { simple: true })).toBe(0);
       expect(statSync(wal).size).toBe(0);
       expect(db.prepare("SELECT email FROM users").all()).toEqual([{ email: "sam@example.com" }]);
+
+      // A later migration empties the log, and writes nothing anew.
+      const later = migrate(db);
+      expect(later.length).toBeGreaterThan(0);
+      expect(statSync(wal).size).toBeGreaterThan(0);
+      expect(afterMigrating(db, later)).toBe(false);
+      expect(statSync(wal).size).toBe(0);
     } finally {
       db.close();
     }

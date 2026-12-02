@@ -72,9 +72,9 @@ class FakeServer {
     const me = this.me;
     const mine = this.groups.filter((group) => group.members.some((member) => member.id === me.id));
     return {
-      user: { ...me, locale: this.locale, theme: "light" },
+      user: { ...me, locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null },
       spaces: [
-        { id: PERSONAL, kind: "personal", name: "", role: "owner", canAddApps: false, assistant: "none", members: [{ id: me.id, name: me.name, role: "owner" }] },
+        { id: PERSONAL, kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: me.id, name: me.name, role: "owner" }] },
         ...mine.map((group) => {
           const mine = group.members.find((member) => member.id === me.id)!;
           return {
@@ -82,7 +82,6 @@ class FakeServer {
             kind: "group" as const,
             name: group.name,
             role: mine.role,
-            canAddApps: false,
             assistant: "none" as const,
             members: group.members.map((member) => ({ id: member.id, name: this.person(member.id).name, role: member.role })),
             ...(mine.role === "owner" ? { pendingInvitations: group.invitations.length } : {}),
@@ -90,7 +89,6 @@ class FakeServer {
           };
         }),
       ],
-      apps: [],
       canCreateGroups: this.canCreateGroups,
       canInvitePeople: this.canInvitePeople,
       version: "test",
@@ -99,8 +97,8 @@ class FakeServer {
 
   people(group: Group): SpacePeople {
     return {
-      members: group.members.map((member) => ({ ...member, name: this.person(member.id).name, email: this.person(member.id).email, canAddApps: false })),
-      invitations: group.invitations.map((invitation) => ({ ...invitation, canAddApps: false })),
+      members: group.members.map((member) => ({ ...member, name: this.person(member.id).name, email: this.person(member.id).email })),
+      invitations: group.invitations.map((invitation) => ({ ...invitation })),
       held: group.held,
     };
   }

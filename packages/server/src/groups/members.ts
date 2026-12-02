@@ -176,8 +176,7 @@ export function addMember(
 }
 
 /**
- * Changes a member's role. Leaving it out changes nothing; `canAddApps`, of a
- * page loaded before Hearth's apps were deleted, is ignored.
+ * Changes a member's role. Leaving it out changes nothing.
  *
  * Throws a Refusal: 404, 403 and 409 as `requireGroupOwner`; 404 when the
  * person to change is not in the group; 409 when it would leave the group
@@ -339,12 +338,11 @@ export function listPeople(db: Db, request: SpaceRequest): SpacePeople {
 
 /**
  * Everyone in a space as its owners see them, in the order they joined, with
- * their email address, which the session does not tell other members.
- * `canAddApps` is false, for a page loaded before Hearth's apps were
- * deleted. The caller has checked that the person asking owns the space.
+ * their email address, which the session does not tell other members. The
+ * caller has checked that the person asking owns the space.
  */
 function listMemberDetails(db: Db, spaceId: string): SpaceMemberDetail[] {
-  const rows = db
+  return db
     .prepare(
       `SELECT u.id, u.name, u.email, m.role
          FROM space_members m
@@ -352,21 +350,19 @@ function listMemberDetails(db: Db, spaceId: string): SpaceMemberDetail[] {
         WHERE m.space_id = ?
         ORDER BY m.created_at, u.id`,
     )
-    .all(spaceId) as Omit<SpaceMemberDetail, "canAddApps">[];
-  return rows.map((row) => ({ ...row, canAddApps: false }));
+    .all(spaceId) as SpaceMemberDetail[];
 }
 
 /** The people invited to a space who have not arrived yet, oldest invitation first. The caller has checked who asks. */
 function listInvitations(db: Db, spaceId: string): SpaceInvitation[] {
-  const rows = db
+  return db
     .prepare(
       `SELECT email, role
          FROM space_invitations
         WHERE space_id = ?
         ORDER BY created_at, email`,
     )
-    .all(spaceId) as Omit<SpaceInvitation, "canAddApps">[];
-  return rows.map((row) => ({ ...row, canAddApps: false }));
+    .all(spaceId) as SpaceInvitation[];
 }
 
 /**

@@ -148,7 +148,6 @@ describe("creating a group", () => {
       kind: "group",
       name: "Book club",
       role: "owner",
-      canAddApps: false,
       members: [{ id: world.sam.id, name: world.sam.name, role: "owner" }],
       assistant: "none",
       pendingInvitations: 0,
@@ -212,21 +211,18 @@ describe("adding someone who is on the server", () => {
     await expectOutcome(await addMember(SAM, world.family, { email: " Noa@Example.COM " }), "added");
     expect(familyMembers()).toEqual([`${SAM} owner`, `${LIN} member`, `${KIM} member`, `${NOA} member`]);
     const noa = await sessionOf(NOA);
-    expect(noa.spaces.map((space) => [space.name, space.role, space.canAddApps])).toEqual([
-      ["", "owner", false],
-      ["Family", "member", false],
+    expect(noa.spaces.map((space) => [space.name, space.role])).toEqual([
+      ["", "owner"],
+      ["Family", "member"],
     ]);
     // Everyone in the group sees them, last, by name.
     expect((await sessionOf(LIN)).spaces[1]?.members.at(-1)).toEqual({ id: world.noa.id, name: "noa", role: "member" });
   });
 
-  it("may make them an owner from the start, and takes the right to add apps a page loaded before sends, which is ignored", async () => {
+  it("may make them an owner from the start", async () => {
     await expectOutcome(await addMember(SAM, world.family, { email: NOA, role: "owner" }), "added");
     expect(familyMembers().at(-1)).toBe(`${NOA} owner`);
-    await removeMember(SAM, world.family, world.noa.id);
-    await expectOutcome(await addMember(SAM, world.family, { email: NOA, canAddApps: true }), "added");
-    expect(familyMembers().at(-1)).toBe(`${NOA} member`);
-    expect((await sessionOf(NOA)).spaces[1]?.canAddApps).toBe(false);
+    expect((await sessionOf(NOA)).spaces[1]).toMatchObject({ name: "Family", role: "owner" });
   });
 
   it("is for any owner of the group, also one who is not the server's owner", async () => {
@@ -246,16 +242,16 @@ describe("inviting someone who is not on the server yet", () => {
   const PAT = "pat@example.com";
 
   it("lets them in, and makes them a member with what was asked for when they first arrive", async () => {
-    await expectOutcome(await addMember(SAM, world.family, { email: "Pat@Example.com", role: "member", canAddApps: true }), "invited");
+    await expectOutcome(await addMember(SAM, world.family, { email: "Pat@Example.com", role: "member" }), "invited");
     expect(spaceInvitations()).toEqual([{ spaceId: world.family, email: PAT, role: "member", invitedBy: world.sam.id }]);
     expect(hasInvitation(world.db, PAT)).toBe(true);
     // Not a member until they arrive: the group lists the people in it.
     expect(familyMembers()).toEqual([`${SAM} owner`, `${LIN} member`, `${KIM} member`]);
 
     const pat = await sessionOf(PAT);
-    expect(pat.spaces.map((space) => [space.kind, space.name, space.role, space.canAddApps])).toEqual([
-      ["personal", "", "owner", false],
-      ["group", "Family", "member", false],
+    expect(pat.spaces.map((space) => [space.kind, space.name, space.role])).toEqual([
+      ["personal", "", "owner"],
+      ["group", "Family", "member"],
     ]);
     expect(familyMembers().at(-1)).toBe(`${PAT} member`);
     // Both invitations are used up.
@@ -315,6 +311,7 @@ describe("who may add people", () => {
     ["an empty address", { email: "" }],
     ["a role that does not exist", { email: NOA, role: "admin" }],
     ["a property the contract does not name", { email: NOA, spaceId: "nowhere" }],
+    ["the right to add apps, which went with the apps", { email: NOA, canAddApps: true }],
   ])("refuses %s", async (_label, body) => {
     await expectError(await addMember(SAM, world.family, body), 400, "invalid_request");
     expect(familyMembers()).toHaveLength(3);
@@ -322,11 +319,9 @@ describe("who may add people", () => {
 });
 
 describe("changing a member", () => {
-  it("lets an owner make a member an owner, and ignores the right to add apps a page loaded before sends", async () => {
-    await expectDone(await changeMember(SAM, world.family, world.lin.id, { canAddApps: true }));
-    expect((await sessionOf(LIN)).spaces[1]).toMatchObject({ role: "member", canAddApps: false });
-    await expectDone(await changeMember(SAM, world.family, world.lin.id, { role: "owner", canAddApps: false }));
-    expect((await sessionOf(LIN)).spaces[1]).toMatchObject({ role: "owner", canAddApps: false });
+  it("lets an owner make a member an owner", async () => {
+    await expectDone(await changeMember(SAM, world.family, world.lin.id, { role: "owner" }));
+    expect((await sessionOf(LIN)).spaces[1]).toMatchObject({ role: "owner" });
     expect(familyMembers()).toEqual([`${SAM} owner`, `${LIN} owner`, `${KIM} member`]);
     // What is left out stays as it is.
     await expectDone(await changeMember(SAM, world.family, world.kim.id, {}));
@@ -336,7 +331,7 @@ describe("changing a member", () => {
 
   it("lets the new owner manage the group, and an owner step down while another remains", async () => {
     await changeMember(SAM, world.family, world.lin.id, { role: "owner" });
-    await expectDone(await changeMember(LIN, world.family, world.kim.id, { canAddApps: false }));
+    await expectDone(await changeMember(LIN, world.family, world.kim.id, { role: "member" }));
     await expectDone(await changeMember(SAM, world.family, world.sam.id, { role: "member" }));
     expect(familyMembers()).toEqual([`${SAM} member`, `${LIN} owner`, `${KIM} member`]);
     await expectError(await changeMember(SAM, world.family, world.kim.id, { role: "owner" }), 403, "forbidden");
@@ -345,9 +340,9 @@ describe("changing a member", () => {
   it("never leaves a group without an owner", async () => {
     await expectError(await changeMember(SAM, world.family, world.sam.id, { role: "member" }), 409, "conflict");
     expect(familyMembers()[0]).toBe(`${SAM} owner`);
-    // Nothing of a refused request is kept, the part that was allowed included.
-    await expectError(await changeMember(SAM, world.family, world.sam.id, { role: "member", canAddApps: true }), 409, "conflict");
-    expect(familyMembers()[0]).toBe(`${SAM} owner`);
+    // Nothing of a refused request is kept, its role included: the right to add apps went with the apps.
+    await expectError(await changeMember(SAM, world.family, world.lin.id, { role: "owner", canAddApps: true }), 400, "invalid_request");
+    expect(familyMembers()).toEqual([`${SAM} owner`, `${LIN} member`, `${KIM} member`]);
   });
 
   it.each([
@@ -357,13 +352,13 @@ describe("changing a member", () => {
     ["an owner, about nobody", SAM, (): string => world.family, (): string => "nobody", 404, "not_found"],
     ["the owner of a personal space", SAM, (): string => world.samsSpace, (): string => world.sam.id, 409, "conflict"],
   ] as const)("is refused to %s", async (_label, who, space, member, status, code) => {
-    await expectError(await changeMember(who, space(), member(), { canAddApps: true }), status, code);
+    await expectError(await changeMember(who, space(), member(), { role: "owner" }), status, code);
     expect(familyMembers()).toEqual([`${SAM} owner`, `${LIN} member`, `${KIM} member`]);
   });
 
   it.each([
     ["a role that does not exist", { role: "admin" }],
-    ["a right that is not a switch", { canAddApps: 1 }],
+    ["the right to add apps, which went with the apps", { canAddApps: false }],
     ["a property the contract does not name", { name: "Lin" }],
   ])("refuses %s", async (_label, body) => {
     await expectError(await changeMember(SAM, world.family, world.lin.id, body), 400, "invalid_request");
@@ -563,11 +558,11 @@ describe("the people of a group, for its owners", () => {
     expect(response.status).toBe(200);
     expect(spacePeopleSchema.strict().parse(await response.json())).toEqual({
       members: [
-        { id: world.sam.id, name: world.sam.name, role: "owner", email: SAM, canAddApps: false },
-        { id: world.lin.id, name: world.lin.name, role: "member", email: LIN, canAddApps: false },
-        { id: world.kim.id, name: world.kim.name, role: "member", email: KIM, canAddApps: false },
+        { id: world.sam.id, name: world.sam.name, role: "owner", email: SAM },
+        { id: world.lin.id, name: world.lin.name, role: "member", email: LIN },
+        { id: world.kim.id, name: world.kim.name, role: "member", email: KIM },
       ],
-      invitations: [{ email: "pat@example.com", role: "owner", canAddApps: false }],
+      invitations: [{ email: "pat@example.com", role: "owner" }],
       held: 0,
     });
 

@@ -19,7 +19,10 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
 - The tests against the real server are `real-server.spec.ts` and
   `chat-history.spec.ts` (`REAL_SERVER_TESTS`). They share the owner's
   preferences, model and spaces, so the "server" project runs them in one
-  worker, one file after another. A test there that changes the owner's
+  worker, one file after another. The first page they load sets the
+  owner's time zone from the browser, UTC, with a `PATCH /api/me` of its
+  own: a test that waits for its own save must not take that one
+  (`savePreferences` skips it). A test there that changes the owner's
   model, the assistant's switch of a space or its conversations puts them
   back when it ends. A group a test creates stays for the tests after it
   unless its only member leaves it, which deletes it with the typed name:

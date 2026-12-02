@@ -134,8 +134,13 @@ rows (`docs/architecture.md`, "Groups, people and access"). A row in
 
 A new user's language comes from the `Accept-Language` header (Chinese if it
 ranks Chinese above English, otherwise English), their theme is `system`, and
-their name is the part of the address before the `@`. They can change all
-three.
+their name is the part of the address before the `@`. Their units are US
+(pounds and miles) if the language their browser prefers is `en-US`, else
+metric; they have no time zone until the web app sets it from their browser,
+and their days are UTC's until then; and no currency of their own, so their
+totals of money are in yuan in Chinese and dollars in English until they
+choose (`docs/quantified.md`, "Days, weeks and units"). They can change all
+of it.
 
 ## API
 
@@ -145,12 +150,12 @@ app.
 | Route | Sign-in | Answer |
 |---|---|---|
 | `GET /api/health` | no | `{ ok: true, version }` |
-| `GET /api/session` | yes | The user; their spaces, each with their role, its members (ID, name and role, no email address), `assistant`, what an assistant may do there (`none`, `view` or `edit`), for a group's owners how many invitations it has pending (`pendingInvitations`), and `held` where the space holds what the deleted apps left (`money` for anyone in it, `trending` in a personal space); `canCreateGroups` and `canInvitePeople`, from `groupRights` (`docs/architecture.md`); and the version. For one release it still sends `apps`, always `[]`, and each space's `canAddApps`, always `false`. |
-| `PATCH /api/me` | yes | Takes any of `name`, `locale`, `theme`; answers with the updated user. |
+| `GET /api/session` | yes | The user, with their `timeZone` (an IANA name, or `null` until set), `units` (`metric` or `us`), `jin` and `currency` (`USD`, `CNY` or `null`); their spaces, each with their role, its members (ID, name and role, no email address), `assistant`, what an assistant may do there (`none`, `view` or `edit`), for a group's owners how many invitations it has pending (`pendingInvitations`), and `held` where the space holds what the deleted apps left (`money` for anyone in it, `trending` in a personal space); `canCreateGroups` and `canInvitePeople`, from `groupRights` (`docs/architecture.md`); and the version. |
+| `PATCH /api/me` | yes | Takes any of `name`, `locale`, `theme`, `timeZone`, `units`, `jin` and `currency`; answers with the updated user. A time zone is the name of one, kept as sent, and `400` unless the server's own `Intl` knows it; a zone or a currency is changed, never unset. |
 | `POST /api/spaces` | yes | Creates a group with the caller as its owner. Takes `{ name }`; answers `201` with the space as the session lists it. |
 | `PATCH /api/spaces/:spaceId` | yes | Renames a group: `{ name? }`. Owners only. Answers `204`. |
-| `POST /api/spaces/:spaceId/members` | yes | Adds someone by address: `{ email, role? }`. Answers `{ outcome: "added" }` for someone on the server, `{ outcome: "invited" }` for anyone else, if `groupRights` allows (else `403`). Owners only. `409` for someone already in the group or invited, `400` for an address Hearth does not accept. A `canAddApps` sent by an older page is taken and ignored, for one release. |
-| `PATCH /api/spaces/:spaceId/members/:userId` | yes | A member's `role`. Owners only. Answers `204`. `canAddApps` is taken and ignored, as above. |
+| `POST /api/spaces/:spaceId/members` | yes | Adds someone by address: `{ email, role? }`. Answers `{ outcome: "added" }` for someone on the server, `{ outcome: "invited" }` for anyone else, if `groupRights` allows (else `403`). Owners only. `409` for someone already in the group or invited, `400` for an address Hearth does not accept. |
+| `PATCH /api/spaces/:spaceId/members/:userId` | yes | A member's `role`. Owners only. Answers `204`. |
 | `DELETE /api/spaces/:spaceId/members/:userId` | yes | Removes a member, whose conversations there go too: an owner removing anyone, or anyone leaving. Takes an optional `{ confirm }`: when the caller is the group's only member, leaving deletes the group with everything in it, and `confirm` must be its name (trimmed, case for case), else `409` `confirm_required`; a name sent while anyone else is in the group is `409` `conflict`, and nothing changes. Answers `204`. |
 | `DELETE /api/spaces/:spaceId/invitations` | yes | Takes back an invitation: `{ email }`. Owners only. Answers `204`. |
 | `GET /api/spaces/:spaceId/people` | yes | A group's people: everyone in it with their address, the invitations not taken up yet, and `held`, how many of Money's rows the group holds (0 when none), which deleting the group deletes. Owners only. |
@@ -161,7 +166,7 @@ app.
 | `GET /api/spaces/:spaceId/chats` | yes | `{ chats }`: the caller's own conversations with their model in the space, the one used last first, each `{ id, title, createdAt, updatedAt }`. Nobody else's, in a group too. |
 | `GET /api/spaces/:spaceId/chats/:chatId` | yes | `{ chat, entries }`: one conversation of the caller's, whole, its entries in order (`ChatEntry` in `@hearth/shared`). `404` for anyone else's, or one of another space, as for one that is not there. |
 | `DELETE /api/spaces/:spaceId/chats/:chatId` | yes | Deletes one conversation of the caller's. Answers `204`. |
-| `POST /api/chat` | yes | `{ spaceId, chatId?, message }`: the caller's new message to their own model, in a conversation of theirs in the space, or in a new one without `chatId`. The server keeps the conversation and gives the model what was said before, with no tools (`docs/chat.md`); where the space's owners have not switched the assistant on, the stream ends with the error `assistant_off`. Answered as a stream of server-sent events (`ChatEvent` in `@hearth/shared`), the first `{ type: "chat", chatId, title }` for a new conversation. Before it: `404` for a space or conversation that is not the caller's, `409` while that conversation is answering already, when it holds 500 entries, or, for a new one, when the caller has 500 conversations in the space. |
+| `POST /api/chat` | yes | `{ spaceId, chatId?, message }`: the caller's new message to their own model, in a conversation of theirs in the space, or in a new one without `chatId`. The server keeps the conversation and gives the model what was said before, and today's date and time in the caller's own time zone, with no tools (`docs/chat.md`); where the space's owners have not switched the assistant on, the stream ends with the error `assistant_off`. Answered as a stream of server-sent events (`ChatEvent` in `@hearth/shared`), the first `{ type: "chat", chatId, title }` for a new conversation. Before it: `404` for a space or conversation that is not the caller's, `409` while that conversation is answering already, when it holds 500 entries, or, for a new one, when the caller has 500 conversations in the space. |
 
 A route about a group answers `404` to someone not in the space, `403` to a
 plain member where it is for owners, and `409` for a personal space, which
@@ -257,7 +262,8 @@ start-up, each in its own transaction. Add a new migration with the next
 number; never change one that has shipped. The server refuses to start on a
 database that a newer build has migrated.
 
-The tables: `users`; `spaces`, with `assistant`, what an assistant may do
+The tables: `users`, with each person's own `time_zone`, `units`, `jin`
+and `currency` (migration 12); `spaces`, with `assistant`, what an assistant may do
 there (`none`, `view` or `edit`); `space_members`, `invitations` and
 `space_invitations` (`docs/architecture.md`, "Groups, people and access");
 `user_models`, each person's own model with the key sealed, whose SQL is in

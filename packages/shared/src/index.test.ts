@@ -10,12 +10,16 @@ import {
   chatRequestSchema,
   chatSchema,
   createSpaceRequestSchema,
+  currencyOf,
   leaveGroupRequestSchema,
   memberPatchSchema,
+  preferencesPatchSchema,
   sessionSchema,
   spacePatchSchema,
   spacePeopleSchema,
   spaceSchema,
+  timeZoneOf,
+  userSchema,
   withdrawInvitationRequestSchema,
   type Json,
   type Session,
@@ -29,7 +33,6 @@ const space: Session["spaces"][number] = {
   kind: "group",
   name: "Family",
   role: "member",
-  canAddApps: false,
   assistant: "none",
   members: [
     { id: "user-1", name: "Sam Example", role: "owner" },
@@ -38,9 +41,18 @@ const space: Session["spaces"][number] = {
 };
 
 const session: Session = {
-  user: { id: "user-2", email: "lin@example.com", name: "Lin Example", locale: "zh", theme: "system" },
+  user: {
+    id: "user-2",
+    email: "lin@example.com",
+    name: "Lin Example",
+    locale: "zh",
+    theme: "system",
+    timeZone: "Asia/Shanghai",
+    units: "metric",
+    jin: true,
+    currency: null,
+  },
   spaces: [space],
-  apps: [],
   canCreateGroups: false,
   canInvitePeople: false,
   version: "a1b2c3d",
@@ -57,18 +69,32 @@ describe("the session", () => {
     expect(sessionSchema.parse(session)).toEqual(session);
   });
 
-  it.each(["canCreateGroups", "canInvitePeople", "spaces", "apps"] as const)(
+  it.each(["canCreateGroups", "canInvitePeople", "spaces"] as const)(
     "needs %s",
     (key) => {
       expect(accepts(sessionSchema, without(session, key))).toBe(false);
     },
   );
 
-  it("lists no apps, since Hearth has none, and still names the list for a page loaded before", () => {
-    expect(accepts(sessionSchema, { ...session, apps: [{ id: "checklist", spaceId: "space-1" }] })).toBe(false);
+  it.each(["timeZone", "units", "jin", "currency"] as const)("needs the person's %s", (key) => {
+    expect(accepts(userSchema, without(session.user, key))).toBe(false);
   });
 
-  it.each(["canAddApps", "members", "role", "assistant"] as const)("needs %s on every space", (key) => {
+  it("gives the person's zone, units and currency, the zone and the currency null until they are set", () => {
+    const unset = { ...session.user, timeZone: null, currency: null };
+    expect(userSchema.parse(unset)).toEqual(unset);
+    expect(userSchema.parse({ ...session.user, units: "us", jin: false, currency: "USD" })).toMatchObject({ units: "us", jin: false, currency: "USD" });
+    for (const wrong of [{ units: "imperial" }, { jin: 1 }, { currency: "EUR" }, { currency: "usd" }, { timeZone: 8 }]) {
+      expect(accepts(userSchema, { ...session.user, ...wrong }), JSON.stringify(wrong)).toBe(false);
+    }
+  });
+
+  it("names no apps, nor a right to add them: Hearth has none, and what an older server sent is dropped", () => {
+    const parsed = sessionSchema.parse({ ...session, apps: [], spaces: [{ ...space, canAddApps: false }] });
+    expect(parsed).toEqual(session);
+  });
+
+  it.each(["members", "role", "assistant"] as const)("needs %s on every space", (key) => {
     expect(accepts(spaceSchema, without(space, key))).toBe(false);
   });
 
@@ -151,9 +177,11 @@ describe("request bodies", () => {
     expect(accepts(spacePatchSchema, { name: "" })).toBe(false);
   });
 
-  it("add a member by address, as a member or an owner", () => {
+  it("add a member by address, as a member or an owner, and nothing more", () => {
     expect(addMemberRequestSchema.parse({ email: " lin@example.com " })).toEqual({ email: "lin@example.com" });
-    expect(accepts(addMemberRequestSchema, { email: "lin@example.com", role: "owner", canAddApps: true })).toBe(true);
+    expect(accepts(addMemberRequestSchema, { email: "lin@example.com", role: "owner" })).toBe(true);
+    // The right to add apps went with the apps.
+    expect(accepts(addMemberRequestSchema, { email: "lin@example.com", role: "owner", canAddApps: true })).toBe(false);
     expect(accepts(addMemberRequestSchema, { email: "lin@example.com", role: "admin" })).toBe(false);
     expect(accepts(addMemberRequestSchema, { email: "" })).toBe(false);
     expect(accepts(addMemberRequestSchema, { role: "member" })).toBe(false);
@@ -176,11 +204,12 @@ describe("request bodies", () => {
     expect(accepts(leaveGroupRequestSchema, { confirm: 1 })).toBe(false);
   });
 
-  it("change a member's role, and take the right to add apps of a page loaded before, which is ignored", () => {
+  it("change a member's role, and nothing else: the right to add apps went with the apps", () => {
     expect(accepts(memberPatchSchema, { role: "owner" })).toBe(true);
-    expect(accepts(memberPatchSchema, { canAddApps: false })).toBe(true);
+    expect(accepts(memberPatchSchema, {})).toBe(true);
     expect(accepts(memberPatchSchema, { role: "guest" })).toBe(false);
-    expect(accepts(memberPatchSchema, { canAddApps: 1 })).toBe(false);
+    expect(accepts(memberPatchSchema, { canAddApps: false })).toBe(false);
+    expect(accepts(memberPatchSchema, { role: "owner", canAddApps: false })).toBe(false);
   });
 
   it("set what an assistant may do in a space", () => {
@@ -190,6 +219,58 @@ describe("request bodies", () => {
     for (const body of [{}, { level: "admin" }, { level: null }, { level: true }]) {
       expect(accepts(assistantLevelRequestSchema, body), JSON.stringify(body)).toBe(false);
     }
+  });
+});
+
+describe("a person's own preferences (PATCH /api/me)", () => {
+  it("takes any of them, alone or together, and nothing is a change of nothing", () => {
+    const all = { name: "Lin", locale: "zh", theme: "dark", timeZone: "Asia/Shanghai", units: "us", jin: true, currency: "CNY" };
+    expect(preferencesPatchSchema.parse(all)).toEqual(all);
+    for (const [key, value] of Object.entries(all)) {
+      expect(preferencesPatchSchema.parse({ [key]: value }), key).toEqual({ [key]: value });
+    }
+    expect(preferencesPatchSchema.parse({})).toEqual({});
+  });
+
+  it.each(["Asia/Shanghai", "America/Los_Angeles", "America/Argentina/Buenos_Aires", "America/Port-au-Prince", "Etc/GMT+8", "UTC"])(
+    "takes the zone %s by its name",
+    (timeZone) => {
+      expect(preferencesPatchSchema.parse({ timeZone })).toEqual({ timeZone });
+    },
+  );
+
+  it.each([
+    ["an offset", "+08:00"],
+    ["nothing", ""],
+    ["a space around it", " Asia/Shanghai"],
+    ["a space inside it", "Asia/Shang hai"],
+    ["a name too long", `Asia/${"x".repeat(60)}`],
+    ["null, which would unset it", null],
+    ["a number", 8],
+  ])("refuses as a zone %s", (_label, timeZone) => {
+    expect(accepts(preferencesPatchSchema, { timeZone })).toBe(false);
+  });
+
+  it("takes metric or US units, jin as a switch, and dollars or yuan", () => {
+    for (const units of ["metric", "us"]) expect(accepts(preferencesPatchSchema, { units }), units).toBe(true);
+    for (const currency of ["USD", "CNY"]) expect(accepts(preferencesPatchSchema, { currency }), currency).toBe(true);
+    for (const wrong of [{ units: "imperial" }, { units: "US" }, { jin: 1 }, { jin: "true" }, { currency: "EUR" }, { currency: "cny" }, { currency: null }]) {
+      expect(accepts(preferencesPatchSchema, wrong), JSON.stringify(wrong)).toBe(false);
+    }
+  });
+});
+
+describe("what follows from a person's preferences", () => {
+  it("dates their days in UTC until their zone is set", () => {
+    expect(timeZoneOf({ timeZone: null })).toBe("UTC");
+    expect(timeZoneOf({ timeZone: "Asia/Shanghai" })).toBe("Asia/Shanghai");
+  });
+
+  it("shows their totals in yuan in Chinese and in dollars in English, until they choose", () => {
+    expect(currencyOf({ currency: null, locale: "zh" })).toBe("CNY");
+    expect(currencyOf({ currency: null, locale: "en" })).toBe("USD");
+    expect(currencyOf({ currency: "USD", locale: "zh" })).toBe("USD");
+    expect(currencyOf({ currency: "CNY", locale: "en" })).toBe("CNY");
   });
 });
 
@@ -230,10 +311,10 @@ describe("the chat", () => {
 describe("what the owners of a group see", () => {
   const people = {
     members: [
-      { id: "user-1", name: "Sam Example", role: "owner", email: "sam@example.com", canAddApps: false },
-      { id: "user-2", name: "Lin Example", role: "member", email: "lin@example.com", canAddApps: false },
+      { id: "user-1", name: "Sam Example", role: "owner", email: "sam@example.com" },
+      { id: "user-2", name: "Lin Example", role: "member", email: "lin@example.com" },
     ],
-    invitations: [{ email: "kim@example.com", role: "member", canAddApps: false }],
+    invitations: [{ email: "kim@example.com", role: "member" }],
     held: 3,
   };
 

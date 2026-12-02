@@ -20,7 +20,18 @@ const MONEY_BACK = "Money comes back as Wealth. What it held is kept until then.
 const TRENDING_BACK = "GitHub Trending comes back as a page of its own, in your personal space. What it held there is kept until then.";
 
 function sessionWith(held: { personal?: Held[]; family?: Held[] } = {}, user: Partial<Session["user"]> = {}): Session {
-  const me = { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en" as const, theme: "light" as const, ...user };
+  const me: Session["user"] = {
+    id: "u1",
+    email: "sam@example.com",
+    name: "Sam Example",
+    locale: "en",
+    theme: "light",
+    timeZone: "UTC",
+    units: "metric",
+    jin: false,
+    currency: null,
+    ...user,
+  };
   return {
     user: me,
     spaces: [
@@ -29,7 +40,6 @@ function sessionWith(held: { personal?: Held[]; family?: Held[] } = {}, user: Pa
         kind: "personal",
         name: "",
         role: "owner",
-        canAddApps: false,
         assistant: "none",
         members: [{ id: me.id, name: me.name, role: "owner" }],
         ...(held.personal ? { held: held.personal } : {}),
@@ -39,7 +49,6 @@ function sessionWith(held: { personal?: Held[]; family?: Held[] } = {}, user: Pa
         kind: "group",
         name: "Family",
         role: "member",
-        canAddApps: false,
         assistant: "none",
         members: [
           { id: "u2", name: "Lin Example", role: "owner" },
@@ -48,7 +57,6 @@ function sessionWith(held: { personal?: Held[]; family?: Held[] } = {}, user: Pa
         ...(held.family ? { held: held.family } : {}),
       },
     ],
-    apps: [],
     canCreateGroups: false,
     canInvitePeople: false,
     version: "test",

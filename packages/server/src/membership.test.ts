@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./db/database";
 import { addInvitation, hasInvitation, listSpacesForUser } from "./db/people";
-import { localeFromAcceptLanguage, resolveMember } from "./membership";
+import { localeFromAcceptLanguage, resolveMember, unitsFromAcceptLanguage } from "./membership";
 import { OWNER_EMAIL, testDatabase } from "./testing";
 
 describe("localeFromAcceptLanguage", () => {
@@ -29,6 +29,29 @@ describe("localeFromAcceptLanguage", () => {
   });
 });
 
+describe("unitsFromAcceptLanguage", () => {
+  it.each([
+    ["en-US,en;q=0.9", "us"],
+    ["EN-us", "us"],
+    ["en-US", "us"],
+    ["en;q=0.5, en-US;q=0.9", "us"],
+    ["en-GB,en;q=0.9,en-US;q=0.8", "metric"],
+    ["en", "metric"],
+    ["zh-CN,zh;q=0.9,en-US;q=0.8", "metric"],
+    ["fr-FR,en-US;q=0.8", "metric"],
+    ["en-US;q=0, en-GB", "metric"],
+    ["*", "metric"],
+    ["", "metric"],
+  ] as const)("%s -> %s", (header, units) => {
+    expect(unitsFromAcceptLanguage(header)).toBe(units);
+  });
+
+  it("is metric when the header is absent", () => {
+    expect(unitsFromAcceptLanguage(undefined)).toBe("metric");
+    expect(unitsFromAcceptLanguage(null)).toBe("metric");
+  });
+});
+
 describe("resolveMember", () => {
   let db: Db;
   const count = (table: "users" | "spaces" | "space_members" | "invitations") =>
@@ -44,11 +67,17 @@ describe("resolveMember", () => {
       ownerEmail: OWNER_EMAIL,
       acceptLanguage: "zh-CN,zh;q=0.9",
     });
-    expect(user).toMatchObject({
+    expect(user).toEqual({
+      id: expect.any(String),
       email: OWNER_EMAIL,
       name: "owner",
       locale: "zh",
       theme: "system",
+      // Their days are UTC's until the web app sets their zone; their totals in yuan, by their language.
+      timeZone: null,
+      units: "metric",
+      jin: false,
+      currency: null,
     });
     expect(listSpacesForUser(db, user!.id)).toEqual([
       {
@@ -56,11 +85,22 @@ describe("resolveMember", () => {
         kind: "personal",
         name: "",
         role: "owner",
-        canAddApps: false,
         assistant: "none",
         members: [{ id: user!.id, name: "owner", role: "owner" }],
       },
     ]);
+  });
+
+  it("gives someone new US units when their browser prefers American English, and keeps what they had after", () => {
+    const owner = resolveMember(db, { email: OWNER_EMAIL, ownerEmail: OWNER_EMAIL, acceptLanguage: "en-US,en;q=0.9" })!;
+    expect(owner).toMatchObject({ locale: "en", units: "us" });
+    addInvitation(db, { email: "lin@example.com", invitedBy: owner.id });
+    expect(resolveMember(db, { email: "lin@example.com", ownerEmail: OWNER_EMAIL, acceptLanguage: "zh-CN,en-US;q=0.8" })).toMatchObject({
+      locale: "zh",
+      units: "metric",
+    });
+    // Known people keep their units, whatever their browser says now.
+    expect(resolveMember(db, { email: OWNER_EMAIL, ownerEmail: OWNER_EMAIL, acceptLanguage: "en-GB" })).toMatchObject({ units: "us" });
   });
 
   it("returns the same user afterwards and creates nothing more", () => {
@@ -98,7 +138,6 @@ describe("resolveMember", () => {
         kind: "personal",
         name: "",
         role: "owner",
-        canAddApps: false,
         assistant: "none",
         // Their own space holds them alone: the owner of the server is not in it.
         members: [{ id: lin.id, name: "lin", role: "owner" }],
