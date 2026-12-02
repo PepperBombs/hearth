@@ -247,6 +247,36 @@ describe("GitHub Trending's page", () => {
     expect(await shown("Past day · All")).toEqual(["sample-org/quill", "sample-org/day-all", "sample-org/day-all-more"]);
   });
 
+  it("after Show again, puts the keyboard on Hidden (n) when the repository is not on the list shown, and never takes it there later", async () => {
+    const server = turnedOn(new FakeServer());
+    start(server);
+    await screen.findByRole("list", { name: "Past week · All" });
+    // The week's own two, on no other list: week-all (14) and week-all-more (24).
+    for (const name of ["sample-org/week-all", "sample-org/week-all-more"]) {
+      const row = screen.getAllByRole("listitem").find((item) => within(item).queryByRole("link", { name }) !== null);
+      fireEvent.click(within(row ?? document.body).getByRole("button", { name: "Hide" }));
+      await waitFor(() => expect(screen.queryByRole("link", { name })).toBeNull());
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Past day" }));
+    expect(await shown("Past day · All")).toEqual(["sample-org/quill", "sample-org/day-all", "sample-org/day-all-more"]);
+    fireEvent.click(screen.getByRole("button", { name: "Hidden (2)" }));
+    const again = (name: string) => within(screen.getByRole("link", { name }).closest("li") ?? document.body).getByRole("button", { name: "Show again" });
+
+    // Not on the day's list: the keyboard goes to what is left of the Hide list.
+    fireEvent.click(again("sample-org/week-all"));
+    const toggle = await screen.findByRole("button", { name: "Hidden (1)" });
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
+    // The last: nothing of it is left on the page, and the keyboard stays where the person puts it.
+    fireEvent.click(again("sample-org/week-all-more"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Hidden/ })).toBeNull());
+    const week = screen.getByRole("button", { name: "Past week" });
+    week.focus();
+    fireEvent.click(week);
+    expect(await shown("Past week · All")).toEqual(["sample-org/quill", "sample-org/week-all", "sample-org/week-all-more"]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Past week" }));
+  });
+
   it("says when the Hide list is full", async () => {
     const server = turnedOn(new FakeServer());
     server.fullHideList = true;

@@ -276,8 +276,12 @@ describe("a run", () => {
       world.later(60 * MINUTE);
       const failedAt = world.now().toISOString();
       let searches = 0;
-      // The fifth search of six fails; the four before answered well.
-      world.state.answer = (request) => (++searches === 5 ? failing(request) : byQuery(request));
+      // The fifth search of six fails; the four before answered well, each with a repository the good run never found,
+      // which a run that kept what it found as it went would have put in the lists.
+      world.state.answer = (request) =>
+        ++searches === 5
+          ? failing(request)
+          : Response.json({ incomplete_results: false, items: [found(500 + searches, `sample-org/${what.replace(/\W/g, "-")}-${searches}`)] });
       expect((await world.ask(LIN, world.linsSpace)).status, what).toBe(202);
       await world.runs.settled();
       const after = await world.read(LIN, world.linsSpace);

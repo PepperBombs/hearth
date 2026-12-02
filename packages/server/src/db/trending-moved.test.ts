@@ -279,6 +279,32 @@ describe("migration 17 on a server at migration 16", () => {
     expect(all(db, "SELECT space_id FROM github_spaces WHERE space_id IN ('s-noa', 's-sam')")).toEqual([]);
   });
 
+  it("skips a Hide row whose GitHub ID JavaScript cannot hold exactly, which the page could neither read nor show again", async () => {
+    const db = serverAt16();
+    const kims = heldTrending(db, "s-kim", "m-kimtrend01", "u-kim", { addedAt: at(2, 0) });
+    // GitHub's own IDs are far smaller; a row the chat wrote could hold any number. The largest JavaScript holds exactly is kept.
+    kims.hide({ githubId: Number.MAX_SAFE_INTEGER, fullName: "sample-org/largest" }, at(3, 0), "u-kim");
+    kims.hide({ githubId: 2 ** 53, fullName: "sample-org/past-exact" }, at(3, 1), "u-kim");
+    kims.hide({ githubId: 2 ** 62, fullName: "sample-org/far-past" }, at(3, 2), "u-kim");
+    migrate(db);
+
+    expect(all(db, "SELECT github_id, full_name FROM github_hidden")).toEqual([{ github_id: Number.MAX_SAFE_INTEGER, full_name: "sample-org/largest" }]);
+    expect(all(db, "SELECT json_extract(counts, '$.hidden') AS hidden, json_extract(counts, '$.skipped') AS skipped FROM moves")).toEqual([
+      { hidden: 1, skipped: 2 },
+    ]);
+    // Kim's page reads her GitHub Trending, and she can show the one kept again.
+    const { app, errors } = testApp({ db, config: testConfig(), now: () => new Date("2026-12-01T04:00:00.000Z") });
+    const read = await app.request("http://hearth.example.com/api/spaces/s-kim/github", { headers: as("kim@example.com") });
+    expect(githubSchema.parse(await read.json()).hidden.map((hidden) => hidden.fullName)).toEqual(["sample-org/largest"]);
+    const shown = await app.request(`http://hearth.example.com/api/spaces/s-kim/github/hidden/${Number.MAX_SAFE_INTEGER}`, {
+      method: "DELETE",
+      headers: as("kim@example.com"),
+    });
+    expect(shown.status).toBe(204);
+    expect(all(db, "SELECT * FROM github_hidden")).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   it("never fails on a stored value", () => {
     const db = serverAt16();
     // Settings that are no object, languages that are no list, rows that are no object.

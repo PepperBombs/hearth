@@ -940,8 +940,10 @@ silent:
 
 - Migration 17 takes the languages of the installs not removed, and of the
   kept one alone when all were removed; Hide rows are merged by GitHub ID,
-  the newest hiding of each kept, an owner/name checked as the page's
-  `FULL_NAME` checked it (a NUL refused), then the newest 1000; range and
+  the newest hiding of each kept, an ID JavaScript holds exactly (at most
+  2^53 − 1, as the routes and the page read one; the chat could have
+  written any number) and an owner/name checked as the page's `FULL_NAME`
+  checked it (a NUL refused), then the newest 1000; range and
   descriptions each from the first install, in the kept one's order, that
   has it, and no `github_prefs` row where none has either. Its `moves` row
   is one per install: `kept`, `off`, `languages`, `unknownLanguages`,

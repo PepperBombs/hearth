@@ -126,6 +126,15 @@ function TurnOn({ spaceId, github }: { spaceId: string; github: Github }) {
 /** A repository on the screen that was just hidden, for "Hid owner/name. Undo" where it stood. */
 type Hid = { githubId: number; fullName: string; range: GithubRange; language: "" | GithubLanguage; place: number };
 
+/**
+ * Where the keyboard goes once a change to the Hide list is drawn: the
+ * first of `keys` (`data-focus`) on the page then, or nowhere, so that it
+ * is never taken there later, when the person has gone on.
+ */
+type FocusNext = { keys: readonly string[]; drawn: (github: Github) => boolean };
+
+const isHidden = (github: Github, githubId: number) => github.hidden.some((entry) => entry.githubId === githubId);
+
 function Lists({ spaceId, github }: { spaceId: string; github: Github }) {
   const { t, locale } = usePreferences();
   const now = useNow();
@@ -135,8 +144,8 @@ function Lists({ spaceId, github }: { spaceId: string; github: Github }) {
   const [hid, setHid] = useState<Hid | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
-  const [focusNext, setFocusNext] = useState<string | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const [focusNext, setFocusNext] = useState<FocusNext | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const newTab = useId();
 
   const range = picked !== null && picked.own === github.range ? picked.range : github.range;
@@ -145,13 +154,17 @@ function Lists({ spaceId, github }: { spaceId: string; github: Github }) {
   const run = github.run;
   const failure = failureText(t, run, now, locale);
 
-  // Where the keyboard goes once a change is drawn: Undo after Hide, the repository's Hide after Undo.
+  // Where the keyboard goes once a change is drawn: Undo after Hide, the repository's Hide after Undo, and after
+  // Show again the repository's Hide, or "Hidden (n)" when it is not on the list shown.
   useEffect(() => {
-    if (focusNext === null) return;
-    const target = listRef.current?.querySelector<HTMLElement>(`[data-focus="${focusNext}"]`);
-    if (target) {
-      target.focus();
-      setFocusNext(null);
+    if (focusNext === null || !focusNext.drawn(github)) return;
+    setFocusNext(null);
+    for (const key of focusNext.keys) {
+      const target = rootRef.current?.querySelector<HTMLElement>(`[data-focus="${key}"]`);
+      if (target) {
+        target.focus();
+        return;
+      }
     }
   });
 
@@ -187,18 +200,18 @@ function Lists({ spaceId, github }: { spaceId: string; github: Github }) {
       {
         onSuccess: () => {
           setHid({ githubId: repo.githubId, fullName: repo.fullName, range, language: shownLanguage, place });
-          setFocusNext("undo");
+          setFocusNext({ keys: ["undo"], drawn: (next) => isHidden(next, repo.githubId) });
         },
         onError: (error) => setNotice(error instanceof ApiRequestError && error.code === "conflict" ? t("github.hiddenFull") : t("github.changeFailed")),
       },
     );
   };
-  const showOne = (githubId: number, focus: string) => {
+  const showOne = (githubId: number, focus: readonly string[]) => {
     setNotice(null);
     show.mutate(githubId, {
       onSuccess: () => {
         if (hid?.githubId === githubId) setHid(null);
-        setFocusNext(focus);
+        setFocusNext({ keys: focus, drawn: (next) => !isHidden(next, githubId) });
       },
       onError: () => setNotice(t("github.changeFailed")),
     });
@@ -220,7 +233,7 @@ function Lists({ spaceId, github }: { spaceId: string; github: Github }) {
         <p role="status" className="min-w-0 flex-1 text-sm text-fg-2 wrap-anywhere">
           {t("github.hid", { name: undo.fullName })}
         </p>
-        <Button size="sm" data-focus="undo" disabled={show.isPending} onClick={() => showOne(undo.githubId, `hide:${undo.githubId}`)}>
+        <Button size="sm" data-focus="undo" disabled={show.isPending} onClick={() => showOne(undo.githubId, [`hide:${undo.githubId}`])}>
           {t("github.undo")}
         </Button>
       </li>,
@@ -228,7 +241,7 @@ function Lists({ spaceId, github }: { spaceId: string; github: Github }) {
   }
 
   return (
-    <>
+    <div ref={rootRef} className="contents">
       <Card data-testid="github-lists">
         <div className="flex flex-col gap-4">
           <div
@@ -268,7 +281,7 @@ function Lists({ spaceId, github }: { spaceId: string; github: Github }) {
             </p>
           ) : null}
 
-          <div ref={listRef}>
+          <div>
             <span id={newTab} hidden>
               {t("github.newTab")}
             </span>
@@ -286,7 +299,13 @@ function Lists({ spaceId, github }: { spaceId: string; github: Github }) {
       {github.hidden.length > 0 ? (
         <Card data-testid="github-hidden">
           <div className="flex flex-col items-start gap-2">
-            <Button size="sm" aria-expanded={hiddenOpen} aria-controls={`${newTab}-hidden`} onClick={() => setHiddenOpen((open) => !open)}>
+            <Button
+              size="sm"
+              data-focus="hidden-toggle"
+              aria-expanded={hiddenOpen}
+              aria-controls={`${newTab}-hidden`}
+              onClick={() => setHiddenOpen((open) => !open)}
+            >
               {t("github.hidden", { count: github.hidden.length })}
             </Button>
             <ul id={`${newTab}-hidden`} hidden={!hiddenOpen} className="flex w-full flex-col">
@@ -295,7 +314,7 @@ function Lists({ spaceId, github }: { spaceId: string; github: Github }) {
                   <span className="min-w-0 flex-1 wrap-anywhere">
                     <RepoName fullName={entry.fullName} newTab={newTab} strong={false} />
                   </span>
-                  <Button size="sm" disabled={show.isPending} onClick={() => showOne(entry.githubId, `hide:${entry.githubId}`)}>
+                  <Button size="sm" disabled={show.isPending} onClick={() => showOne(entry.githubId, [`hide:${entry.githubId}`, "hidden-toggle"])}>
                     {t("github.show")}
                   </Button>
                 </li>
@@ -304,7 +323,7 @@ function Lists({ spaceId, github }: { spaceId: string; github: Github }) {
           </div>
         </Card>
       ) : null}
-    </>
+    </div>
   );
 }
 

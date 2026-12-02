@@ -1191,8 +1191,10 @@ export const MIGRATIONS: readonly Migration[] = [
        WHERE known AND (removed_at IS NULL OR n = 1 AND NOT EXISTS
                (SELECT 1 FROM tm_apps a WHERE a.space_id = tm_languages.space_id AND a.removed_at IS NULL));
 
-      -- Their Hide lists: a positive whole ID and an owner/name GitHub could have given (no NUL
-      -- character, which SQLite's length() and GLOB stop at), else skipped.
+      -- Their Hide lists: a positive whole ID that JavaScript holds exactly (at most 2^53 - 1, as
+      -- GitHub's are and as the routes and the page read one; the chat could write any number) and an
+      -- owner/name GitHub could have given (no NUL character, which SQLite's length() and GLOB stop
+      -- at), else skipped.
       CREATE TEMP TABLE tm_hidden AS
       SELECT r.space_id, r.app_id, r.rowid AS rid, r.created_by, r.created_at,
              CASE WHEN json_type(r.data, '$.githubId') = 'integer' THEN json_extract(r.data, '$.githubId') END AS github_id,
@@ -1202,7 +1204,8 @@ export const MIGRATIONS: readonly Migration[] = [
        WHERE r.collection = 'hidden';
       ALTER TABLE tm_hidden ADD COLUMN ok INTEGER NOT NULL DEFAULT 0;
       UPDATE tm_hidden SET ok = 1
-       WHERE github_id > 0 AND full_name IS NOT NULL AND instr(full_name, char(0)) = 0 AND instr(full_name, '/') > 0
+       WHERE github_id > 0 AND github_id <= 9007199254740991
+         AND full_name IS NOT NULL AND instr(full_name, char(0)) = 0 AND instr(full_name, '/') > 0
          AND length(substr(full_name, 1, instr(full_name, '/') - 1)) BETWEEN 1 AND 39
          AND substr(full_name, 1, instr(full_name, '/') - 1) GLOB '[A-Za-z0-9]*'
          AND substr(full_name, 1, instr(full_name, '/') - 1) NOT GLOB '*[^A-Za-z0-9-]*'
