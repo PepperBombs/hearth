@@ -8,8 +8,11 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   does as the server does: a group's only member leaving deletes it once
   `confirm` is its name (else 409 `confirm_required`), anyone else leaving
   with a name gets 409 `conflict`, and a personal space's people are 409.
-  A test marks a space as holding what the deleted apps left with `held`,
-  and the dashboard's notes follow.
+  A test marks a personal space as holding GitHub Trending's data with
+  `held`, and the dashboard's note follows. Each space's Wealth is
+  `wealth` (none set: no account; `sampleWealth()` gives two), its accounts
+  answer `GET .../metrics`, and `myEntries` is what a person logged in a
+  group's Wealth, which leaving with `deleteMyEntries` deletes.
 - A phone test checks that nothing reaches past the screen's edge with
   `expectNothingPastTheEdge` (`e2e/fixtures.ts`), never with the document's
   width: the shell clips and the content area scrolls by itself, so the
@@ -24,7 +27,8 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   own: a test that waits for its own save must not take that one
   (`savePreferences` skips it). A test there that changes the owner's
   model, the assistant's switch of a space or its conversations puts them
-  back when it ends. A group a test creates stays for the tests after it
+  back when it ends, as the Wealth test does its accounts and the rate,
+  having first checked the owner's own Wealth holds none. A group a test creates stays for the tests after it
   unless its only member leaves it, which deletes it with the typed name:
   give it a name of its own and do not count groups.
 - Three copies of the real server run: the owner's, a family member's (Lin,

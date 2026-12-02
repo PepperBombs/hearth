@@ -1,10 +1,10 @@
 /**
  * Groups in Settings: creating a group, its people, adding someone or
  * inviting them, changing a member's role, removing them, leaving, taking an
- * invitation back, renaming, and the only person's leaving, which deletes
- * the group with what it holds of Money's (docs/quantified.md, "Held until
- * moved"). The whole web app is drawn against a stand-in for the server
- * that keeps one small family.
+ * invitation back, renaming, leaving with or without what one logged in
+ * the group's Wealth, and the only person's leaving, which deletes the
+ * group with its metrics (docs/quantified.md, "Wealth"). The whole web app
+ * is drawn against a stand-in for the server that keeps one small family.
  */
 import type { Session, SpacePeople, SpaceRole } from "@hearth/shared";
 import { QueryClient } from "@tanstack/react-query";
@@ -25,16 +25,23 @@ const NOA: Person = { id: "u4", email: "noa@example.com", name: "Noa Example" };
 const PEOPLE = [SAM, LIN, KIM, NOA];
 
 type Member = { id: string; role: SpaceRole };
-/** `held`: how many rows of Money's the group holds, kept for Wealth. */
-type Group = { id: string; name: string; members: Member[]; invitations: { email: string; role: SpaceRole }[]; held: number };
+/** `metrics`: how many metrics the group holds; `entries`: how many entries each person logged in its Wealth. */
+type Group = {
+  id: string;
+  name: string;
+  members: Member[];
+  invitations: { email: string; role: SpaceRole }[];
+  metrics: number;
+  entries: Record<string, number>;
+};
 type Failure = { status: number; code: string };
 
 /**
  * Stands in for the server. Sam is signed in; the family has Sam as its
- * owner, Lin and Kim as members, and some of Money's rows. Noa uses the
- * server and is in no group. It answers the session, the routes for groups
- * and members and the people route, and records every change as "METHOD
- * path body".
+ * owner, Lin and Kim as members, and accounts in its Wealth, where Lin
+ * logged 12 balances. Noa uses the server and is in no group. It answers
+ * the session, the routes for groups and members, the people route and how
+ * many entries one logged, and records every change as "METHOD path body".
  */
 class FakeServer {
   me: Person = SAM;
@@ -51,7 +58,8 @@ class FakeServer {
         { id: KIM.id, role: "member" },
       ],
       invitations: [],
-      held: 12,
+      metrics: 4,
+      entries: { [LIN.id]: 12 },
     },
   ];
   /** Answer requests whose "METHOD path" ends like this with a failure, until cleared. */
@@ -85,7 +93,6 @@ class FakeServer {
             assistant: "none" as const,
             members: group.members.map((member) => ({ id: member.id, name: this.person(member.id).name, role: member.role })),
             ...(mine.role === "owner" ? { pendingInvitations: group.invitations.length } : {}),
-            ...(group.held > 0 ? { held: ["money" as const] } : {}),
           };
         }),
       ],
@@ -99,7 +106,7 @@ class FakeServer {
     return {
       members: group.members.map((member) => ({ ...member, name: this.person(member.id).name, email: this.person(member.id).email })),
       invitations: group.invitations.map((invitation) => ({ ...invitation })),
-      held: group.held,
+      metrics: group.metrics,
     };
   }
 
@@ -119,7 +126,7 @@ class FakeServer {
     if (path === "/api/session") return json(200, this.session());
     if (path === "/api/spaces" && method === "POST") {
       if (!this.canCreateGroups) return refuse(403, "forbidden");
-      const group: Group = { id: `space-${String(body?.name).toLowerCase().replace(/\W+/g, "-")}`, name: String(body?.name), members: [{ id: this.me.id, role: "owner" }], invitations: [], held: 0 };
+      const group: Group = { id: `space-${String(body?.name).toLowerCase().replace(/\W+/g, "-")}`, name: String(body?.name), members: [{ id: this.me.id, role: "owner" }], invitations: [], metrics: 0, entries: {} };
       this.groups.push(group);
       return json(201, this.session().spaces.find((space) => space.id === group.id));
     }
@@ -138,6 +145,7 @@ class FakeServer {
       return json(204, null);
     }
     if (rest === "people" && method === "GET") return owner ? json(200, this.people(group)) : refuse(403, "forbidden");
+    if (rest === "my-entries" && method === "GET") return json(200, { count: group.entries[this.me.id] ?? 0 });
     if (rest === "members" && method === "POST") {
       if (!owner) return refuse(403, "forbidden");
       const email = String(body?.email).trim().toLowerCase();
@@ -182,6 +190,7 @@ class FakeServer {
       if (target.id === this.me.id && typeof body?.confirm === "string" && body.confirm.trim() !== "") return refuse(409, "conflict");
       if (target.role === "owner" && owners() === 1) return refuse(409, "conflict");
       group.members = group.members.filter((member) => member !== target);
+      if (target.id === this.me.id && body?.deleteMyEntries === true) delete group.entries[target.id];
       return json(204, null);
     }
     return refuse(404, "not_found");
@@ -189,14 +198,15 @@ class FakeServer {
 }
 
 const SOLO = "space-book-club";
-/** A group Sam alone is in, with some of Money's rows and an invitation. */
+/** A group Sam alone is in, with three metrics and an invitation. */
 function soloGroup(): Group {
   return {
     id: SOLO,
     name: "Book club",
     members: [{ id: SAM.id, role: "owner" }],
     invitations: [{ email: "pat@example.com", role: "member" }],
-    held: 3,
+    metrics: 3,
+    entries: { [SAM.id]: 5 },
   };
 }
 
@@ -507,6 +517,41 @@ describe("groups in Settings", () => {
     expect(within(await card("Groups")).getByText(/You are not in a group yet/)).toBeTruthy();
   });
 
+  it("offers to take what one logged in the group's Wealth along when leaving, unticked at first", async () => {
+    const server = new FakeServer();
+    server.me = LIN;
+    start(server);
+    const family = await card("Family");
+
+    fireEvent.click(within(family).getByRole("button", { name: "Leave the group" }));
+    const leave = await dialog("Leave Family?");
+    const tick = (await within(leave).findByRole("checkbox", { name: "Also delete the 12 entries I logged in Family's Wealth" })) as HTMLInputElement;
+    expect(tick.checked).toBe(false);
+    expect(within(leave).getByText("Left unticked, they stay with the group, shown as by a former member.")).toBeTruthy();
+    expect(server.reads).toContain(`/api/spaces/${FAMILY}/my-entries`);
+    fireEvent.click(tick);
+    fireEvent.click(within(leave).getByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(server.changes).toEqual([`DELETE /api/spaces/${FAMILY}/members/${LIN.id} {"deleteMyEntries":true}`]));
+    expect(server.groups[0]?.entries[LIN.id]).toBeUndefined();
+  });
+
+  it("leaves what one logged with the group when the tick stays off, and says so in Chinese", async () => {
+    const server = new FakeServer();
+    server.me = LIN;
+    server.locale = "zh";
+    server.groups[0]!.entries[LIN.id] = 1;
+    start(server);
+    const family = await card("Family");
+
+    fireEvent.click(within(family).getByRole("button", { name: "退出群组" }));
+    const leave = await dialog("退出Family？");
+    const tick = (await within(leave).findByRole("checkbox", { name: "同时删除我在 Family 的“财富”中记录的 1 条" })) as HTMLInputElement;
+    expect(tick.checked).toBe(false);
+    fireEvent.click(within(leave).getByRole("button", { name: "退出" }));
+    await waitFor(() => expect(server.changes).toEqual([`DELETE /api/spaces/${FAMILY}/members/${LIN.id} null`]));
+    expect(server.groups[0]?.entries[LIN.id]).toBe(1);
+  });
+
   it("lets the only person in a group leave it, deleting it once they have typed its name", async () => {
     const server = new FakeServer();
     server.groups.push(soloGroup());
@@ -515,10 +560,10 @@ describe("groups in Settings", () => {
 
     fireEvent.click(within(solo).getByRole("button", { name: "Leave the group" }));
     const leave = await dialog("Leave and delete Book club?");
-    // What it holds of Money's, the person's conversations and its one invitation go.
+    // Its metrics, the person's conversations and its one invitation go.
     expect(await within(leave).findByText(/You are the only person in this group/)).toBeTruthy();
     expect(within(leave).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Money's data, kept for Wealth",
+      "its 3 metrics, with their history",
       "your conversations in it",
       "its pending invitation",
     ]);
@@ -620,7 +665,7 @@ describe("groups in Settings", () => {
     // Refused for want of the name; the session loaded again makes it the delete dialog, with nothing typed and no error.
     const leave = await dialog("Leave and delete Book club?");
     expect(within(leave).getByText("Nobody else is in this group any more, so leaving it now deletes it.")).toBeTruthy();
-    expect(await within(leave).findByText("Money's data, kept for Wealth")).toBeTruthy();
+    expect(await within(leave).findByText("its 3 metrics, with their history")).toBeTruthy();
     expect((within(leave).getByLabelText("Type “Book club” to confirm") as HTMLInputElement).value).toBe("");
     expect(within(leave).queryByText("That is not the group's name. Type it as shown.")).toBeNull();
     expect(within(leave).queryByText("You could not leave the group. Try again.")).toBeNull();
@@ -650,14 +695,14 @@ describe("groups in Settings", () => {
 
     server.fail = null;
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-    expect(await within(leave).findByText("Money's data, kept for Wealth")).toBeTruthy();
+    expect(await within(leave).findByText("its 3 metrics, with their history")).toBeTruthy();
     expect((within(leave).getByRole("button", { name: "Leave and delete" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("says in Chinese what goes when the only person leaves a group, leaving out what it does not have", async () => {
     const server = new FakeServer();
     server.locale = "zh";
-    server.groups.push({ ...soloGroup(), held: 0, invitations: [] });
+    server.groups.push({ ...soloGroup(), metrics: 0, invitations: [] });
     start(server);
     const solo = await card("Book club");
     fireEvent.click(within(solo).getByRole("button", { name: "退出群组" }));

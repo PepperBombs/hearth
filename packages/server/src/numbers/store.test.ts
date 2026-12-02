@@ -5,13 +5,16 @@
  * key, changing and deleting an entry, and reading a metric's entries; who
  * writes, by space and role; and what is refused: a group's metric of any
  * kind but Wealth's (the database refuses it too: db/numbers-schema.test.ts),
- * Wealth's kinds until Wealth, 30 February, a day too far ahead and a value
- * out of its kind's range. Sample people and numbers only.
+ * Spending and Income until step 7, 30 February, a day too far ahead and a
+ * value out of its kind's range. Accounts came with Wealth (step 6): who
+ * sees and logs a group's money is in seen.test.ts, net worth in
+ * src/wealth. Sample people and numbers only.
  */
 import {
   entryListSchema,
   entrySchema,
   KINDS,
+  LATER_KINDS,
   METRIC_COLORS,
   METRIC_KINDS,
   metricListSchema,
@@ -116,15 +119,49 @@ describe("defining a metric in one's own space", () => {
     expect((await metricsOf(LIN, w.linsSpace)).map((metric) => metric.daily)).toEqual(["sum"]);
   });
 
-  it("refuses Wealth's kinds, which come with Wealth", async () => {
-    for (const kind of WEALTH_KINDS) {
+  it("refuses Spending and Income, which come with step 7", async () => {
+    for (const kind of LATER_KINDS) {
       await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.linsSpace}/metrics`, { kind }), 400, "invalid_request", "kind");
     }
     expect(numbers().metrics).toEqual([]);
   });
 
+  it("takes an account with its name, currency and type, seen and logged by its person alone", async () => {
+    const savings = await w.define(LIN, w.linsSpace, { kind: "balance", name: "  Sample savings ", currency: "CNY", account: "savings" });
+    const cash = await w.define(LIN, w.linsSpace, { kind: "balance", name: "Wallet", currency: "USD" });
+    expect((await metricsOf(LIN, w.linsSpace)).map(({ id, kind, name, currency, account, daily, better, seenBy, loggers, people }) => ({ id, kind, name, currency, account, daily, better, seenBy, loggers, people }))).toEqual([
+      { id: savings, kind: "balance", name: "Sample savings", currency: "CNY", account: "savings", daily: "last", better: "higher", seenBy: "members", loggers: "members", people: [] },
+      { id: cash, kind: "balance", name: "Wallet", currency: "USD", account: "other", daily: "last", better: "higher", seenBy: "members", loggers: "members", people: [] },
+    ]);
+    // An account logs whole cents or fen, owed below zero, its currency kept with each entry.
+    const owed = await w.log(LIN, w.linsSpace, savings, { key: "b1", day: "2026-12-01", value: -250_000 });
+    expect(owed.value).toBe(-250_000);
+    expect(rows("SELECT currency FROM entries WHERE id = ?", owed.id)).toEqual([{ currency: "CNY" }]);
+    await expectRefusal(await w.call(LIN, "POST", `${metricPath(w.linsSpace, savings)}/entries`, { key: "b2", day: "2026-12-01", value: 12.5 }), 400, "invalid_request", "value");
+    // Every other metric keeps no currency, as before.
+    const sleep = await w.define(LIN, w.linsSpace, { kind: "sleep" });
+    const slept = await w.log(LIN, w.linsSpace, sleep, { key: "s1", day: "2026-12-01", value: 420 });
+    expect(rows("SELECT currency FROM entries WHERE id = ?", slept.id)).toEqual([{ currency: null }]);
+  });
+
   it.each([
-    ["a property it does not know", { kind: "sleep", seenBy: "owners" }, undefined],
+    ["an account without a name", { kind: "balance", currency: "USD" }, "name"],
+    ["an account without its currency", { kind: "balance", name: "Wallet" }, "currency"],
+    ["a currency for any other kind", { kind: "sleep", currency: "USD" }, "currency"],
+    ["an account's type for any other kind", { kind: "sleep", account: "cash" }, "account"],
+    ["a currency it does not keep", { kind: "balance", name: "Wallet", currency: "EUR" }, "currency"],
+    ["an account's type it does not know", { kind: "balance", name: "Wallet", currency: "USD", account: "wallet" }, "account"],
+    ["owners to see a metric of one's own space", { kind: "sleep", seenBy: "owners" }, "seenBy"],
+    ["owners to log a metric of one's own space", { kind: "balance", name: "Wallet", currency: "USD", loggers: "owners" }, "loggers"],
+    ["people named on a metric of one's own space", { kind: "balance", name: "Wallet", currency: "USD", people: [{ userId: "anyone", mayLog: true }] }, "people"],
+  ])("refuses %s", async (_label, body, place) => {
+    await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.linsSpace}/metrics`, body), 400, "invalid_request", place);
+    expect(numbers().metrics).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
+
+  it.each([
+    ["a property it does not know", { kind: "sleep", via: "family" }, undefined],
     ["a kind it does not know", { kind: "temperature" }, "kind"],
     ["no kind", { name: "Sleep" }, "kind"],
     ["a colour that is not one of the kit's", { kind: "sleep", color: "red" }, "color"],
@@ -206,16 +243,31 @@ describe("who writes, by space and role", () => {
     expect(w.errors).toEqual([]);
   });
 
-  it("in a group, its owners define its metrics, and only of Wealth's kinds, which come with Wealth", async () => {
+  it("in a group, its owners define its metrics, and only accounts until Spending and Income come", async () => {
+    const account = { kind: "balance", name: "Joint account", currency: "USD" };
     await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.family}/metrics`, { kind: "spending" }), 403, "forbidden");
     await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.family}/metrics`, { kind: "steps" }), 403, "forbidden");
+    await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.family}/metrics`, account), 403, "forbidden");
     await expectRefusal(await w.call(SAM, "POST", `/api/spaces/${w.family}/metrics`, { kind: "steps" }), 400, "invalid_request", "kind");
-    await expectRefusal(await w.call(SAM, "POST", `/api/spaces/${w.family}/metrics`, { kind: "balance" }), 400, "invalid_request", "kind");
-    await expectRefusal(await w.call(NOA, "POST", `/api/spaces/${w.family}/metrics`, { kind: "balance" }), 404, "not_found");
+    await expectRefusal(await w.call(SAM, "POST", `/api/spaces/${w.family}/metrics`, { kind: "spending" }), 400, "invalid_request", "kind");
+    await expectRefusal(await w.call(SAM, "POST", `/api/spaces/${w.family}/metrics`, { kind: "balance" }), 400, "invalid_request", "name");
+    await expectRefusal(await w.call(NOA, "POST", `/api/spaces/${w.family}/metrics`, account), 404, "not_found");
+    expect(numbers().metrics).toEqual([]);
+    const id = await w.define(SAM, w.family, { ...account, seenBy: "listed", loggers: "owners", people: [{ userId: w.lin.id, mayLog: true }] });
+    expect((await metricsOf(SAM, w.family)).map(({ id, seenBy, loggers, people }) => ({ id, seenBy, loggers, people }))).toEqual([
+      { id, seenBy: "listed", loggers: "owners", people: [{ userId: w.lin.id, mayLog: true }] },
+    ]);
+  });
+
+  it("in a group, names only its members who are not its owners on its money", async () => {
+    const account = { kind: "balance", name: "Joint account", currency: "USD", seenBy: "listed" };
+    for (const userId of [w.sam.id, w.noa.id, "nobody"]) {
+      await expectRefusal(await w.call(SAM, "POST", `/api/spaces/${w.family}/metrics`, { ...account, people: [{ userId, mayLog: false }] }), 400, "invalid_request", "people");
+    }
     expect(numbers().metrics).toEqual([]);
   });
 
-  describe("a group's metric, as Wealth will hold one", () => {
+  describe("a group's metric, as Wealth holds one", () => {
     const ACCOUNT = "k-account001";
     beforeEach(() => {
       w.db
@@ -239,21 +291,40 @@ describe("who writes, by space and role", () => {
       expect(entries.map((entry) => entry.id)).toEqual(["e-lins000001", "e-kims000001"]);
     });
 
-    it("is changed and deleted by the group's owners, and logged to once Wealth comes", async () => {
+    it("is changed and deleted by the group's owners, and logged to by everyone who sees it", async () => {
       await expectRefusal(await w.call(LIN, "PATCH", metricPath(w.family, ACCOUNT), { name: "Lin's now" }), 403, "forbidden");
       await expectRefusal(await w.call(KIM, "DELETE", metricPath(w.family, ACCOUNT), { confirm: "Joint account" }), 403, "forbidden");
       await expectRefusal(await w.call(NOA, "PATCH", metricPath(w.family, ACCOUNT), { name: "Noa's now" }), 404, "not_found");
-      await expectRefusal(
-        await w.call(SAM, "POST", `${metricPath(w.family, ACCOUNT)}/entries`, { key: "k1", day: "2026-12-01", value: 100 }),
-        400,
-        "invalid_request",
-        "kind",
-      );
+      // Its loggers are its members, where every metric starts: an owner and a member log alike.
+      for (const [who, key] of [[SAM, "k1"], [KIM, "k2"]] as const) {
+        const logged = await w.call(who, "POST", `${metricPath(w.family, ACCOUNT)}/entries`, { key, day: "2026-12-01", value: 100 });
+        expect(logged.status).toBe(201);
+      }
       const changed = await w.call(SAM, "PATCH", metricPath(w.family, ACCOUNT), { name: "Household" });
       expect(changed.status).toBe(200);
       expect(((await changed.json()) as Metric).name).toBe("Household");
+      // An account keeps a name.
+      await expectRefusal(await w.call(SAM, "PATCH", metricPath(w.family, ACCOUNT), { name: null }), 400, "invalid_request", "name");
       expect((await w.call(SAM, "DELETE", metricPath(w.family, ACCOUNT), { confirm: "Household" })).status).toBe(204);
       expect(numbers()).toEqual({ metrics: [], entries: [] });
+    });
+
+    it("is logged by its owners and the people they chose, once its owners log it", async () => {
+      expect((await w.call(SAM, "PATCH", metricPath(w.family, ACCOUNT), { loggers: "owners", people: [{ userId: w.lin.id, mayLog: true }, { userId: w.kim.id, mayLog: false }] })).status).toBe(200);
+      const log = (who: string, key: string) => w.call(who, "POST", `${metricPath(w.family, ACCOUNT)}/entries`, { key, day: "2026-12-01", value: 100 });
+      expect((await log(SAM, "k1")).status).toBe(201);
+      expect((await log(LIN, "k2")).status).toBe(201);
+      await expectRefusal(await log(KIM, "k3"), 403, "forbidden");
+      // Kim still sees it, as every member does, and what she wrote before stays hers to change.
+      expect((await metricsOf(KIM, w.family)).map((metric) => metric.id)).toEqual([ACCOUNT]);
+      expect((await w.call(KIM, "PATCH", entryPath(w.family, "e-kims000001"), { value: 121_000 })).status).toBe(200);
+      expect(rows("SELECT created_by AS writer, count(*) AS n FROM entries WHERE space_id = ? GROUP BY created_by", w.family)).toEqual(
+        expect.arrayContaining([
+          { writer: w.kim.id, n: 1 },
+          { writer: w.lin.id, n: 2 },
+          { writer: w.sam.id, n: 1 },
+        ]),
+      );
     });
 
     it("has each entry changed and deleted by its writer or an owner, and by no other member", async () => {

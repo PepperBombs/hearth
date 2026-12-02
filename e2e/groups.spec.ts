@@ -1,9 +1,10 @@
 /**
  * Groups in Settings, against the stand-in server (e2e/fixtures.ts):
  * creating a group, adding and inviting people, an owner's controls for a
- * member, taking an invitation back, leaving, and the only member's
- * leaving, which deletes the group with what it holds of Money's
- * (docs/quantified.md, "Held until moved"), on a desktop and on a phone, in
+ * member, taking an invitation back, leaving with what one logged in the
+ * group's Wealth when one ticks it, and the only member's leaving, which
+ * deletes the group with its metrics (docs/quantified.md, "Wealth"), on a
+ * desktop and on a phone, in
  * English and in Chinese. The only member's leaving is done on the real
  * server too, in e2e/real-server.spec.ts.
  */
@@ -13,13 +14,9 @@ import { FAMILY_SPACE, FakeApi, KIM, LIN, PHONE, emptySession, expect, expectNot
 
 const card = (page: Page, name: string) => page.getByRole("main").getByRole("region", { name });
 
-/** What the dashboard says while a space the person is in holds Money's data. */
-const MONEY_BACK = "Money comes back as Wealth. What it held is kept until then.";
-
 /**
  * The family after Lin and Kim left it: Sam is its only member. It still
- * holds some of Money's rows, kept for Wealth, a conversation of Sam's and
- * Pat's invitation.
+ * holds four metrics, a conversation of Sam's and Pat's invitation.
  */
 function aloneInTheFamily(api: FakeApi, user: Partial<Session["user"]> = {}): void {
   ownAFamily(api, user);
@@ -27,12 +24,12 @@ function aloneInTheFamily(api: FakeApi, user: Partial<Session["user"]> = {}): vo
   api.setSession({
     ...api.session,
     spaces: api.session.spaces.map((space) =>
-      space.id === FAMILY_SPACE ? { ...space, members: [{ id: me.id, name: me.name, role: "owner" }], held: ["money"] } : space,
+      space.id === FAMILY_SPACE ? { ...space, members: [{ id: me.id, name: me.name, role: "owner" }] } : space,
     ),
   });
   const family = api.groups[FAMILY_SPACE]!;
   family.members = family.members.filter((member) => member.id === me.id);
-  family.held = 4;
+  family.metrics = 4;
   api.chats[FAMILY_SPACE] = [{ chat: { id: "chat-1", title: "Plans", createdAt: "2026-11-02T09:00:00.000Z", updatedAt: "2026-11-02T09:00:00.000Z" }, entries: [] }];
 }
 
@@ -136,7 +133,7 @@ test.describe("groups in Settings", () => {
     expect(api.groupChanges).toEqual([]);
   });
 
-  test("a member sees who is in the group and leaves it, and with it the note about what the group holds", async ({ page, api }) => {
+  test("a member sees who is in the group and leaves it, taking what they logged in its Wealth along once they tick it", async ({ page, api }) => {
     const session = emptySession();
     api.setSession({
       ...session,
@@ -152,26 +149,27 @@ test.describe("groups in Settings", () => {
             { id: LIN.id, name: LIN.name, role: "owner" },
             { id: session.user.id, name: session.user.name, role: "member" },
           ],
-          // A member cannot read the group's people: the session says that it holds Money's data.
-          held: ["money"],
         },
       ],
     });
-    api.groups[FAMILY_SPACE] = { members: [], invitations: [], held: 4 };
-    await page.goto("/");
-    await expect(page.getByText(MONEY_BACK)).toBeVisible();
-    await page.getByRole("link", { name: "Settings" }).click();
+    api.groups[FAMILY_SPACE] = { members: [], invitations: [], metrics: 4 };
+    api.myEntries[FAMILY_SPACE] = 3;
+    await page.goto("/settings");
     const family = card(page, "Family");
     await expect(family.getByRole("listitem")).toHaveText(["LLin ExampleOwner", "SSam Example (you)"]);
 
     await family.getByRole("button", { name: "Leave the group" }).click();
-    await page.getByRole("dialog", { name: "Leave Family?" }).getByRole("button", { name: "Leave" }).click();
+    const leave = page.getByRole("dialog", { name: "Leave Family?" });
+    // Off at first: left unticked, what they logged stays with the group, shown as by a former member.
+    const tick = leave.getByRole("checkbox", { name: "Also delete the 3 entries I logged in Family's Wealth" });
+    await expect(tick).not.toBeChecked();
+    await expect(leave.getByText("Left unticked, they stay with the group, shown as by a former member.")).toBeVisible();
+    await tick.check();
+    await leave.getByRole("button", { name: "Leave" }).click();
     await expect(family).toHaveCount(0);
     await expect(card(page, "Groups").getByText("You are not in a group yet.", { exact: false })).toBeVisible();
-    // No space of theirs holds Money's data now.
-    await page.getByRole("link", { name: "Dashboard" }).click();
-    await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible();
-    await expect(page.getByText(MONEY_BACK)).toHaveCount(0);
+    expect(api.groupChanges).toEqual([`DELETE /api/spaces/${FAMILY_SPACE}/members/user-1 {"deleteMyEntries":true}`]);
+    expect(api.myEntries[FAMILY_SPACE]).toBeUndefined();
   });
 
   test("the only person in a group leaves it once they have typed its name, which deletes it with everything in it", async ({ page, api }) => {
@@ -180,8 +178,8 @@ test.describe("groups in Settings", () => {
     const family = card(page, "Family");
     await family.getByRole("button", { name: "Leave the group" }).click();
     const dialog = page.getByRole("dialog", { name: "Leave and delete Family?" });
-    // What goes: Money's data, kept for Wealth until now, the conversations, and Pat's invitation, for good.
-    await expect(dialog.getByRole("listitem")).toHaveText(["Money's data, kept for Wealth", "your conversations in it", "its pending invitation"]);
+    // What goes: its four metrics with their history, the conversations, and Pat's invitation, for good.
+    await expect(dialog.getByRole("listitem")).toHaveText(["its 4 metrics, with their history", "your conversations in it", "its pending invitation"]);
     await expect(dialog.getByText("This cannot be undone.")).toBeVisible();
 
     const box = dialog.getByLabel("Type “Family” to confirm");
@@ -209,11 +207,6 @@ test.describe("groups in Settings", () => {
     expect(api.session.spaces.map((space) => space.id)).not.toContain(FAMILY_SPACE);
     expect(api.groups[FAMILY_SPACE]).toBeUndefined();
     expect(api.chats[FAMILY_SPACE]).toBeUndefined();
-
-    // Gone from everywhere: the dashboard says nothing of Money's data any more.
-    await page.getByRole("link", { name: "Dashboard" }).click();
-    await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible();
-    await expect(page.getByText(MONEY_BACK)).toHaveCount(0);
   });
 
   test("the stand-in, as the server, refuses the only member's leave without the group's name and keeps the group", async ({ page, api }) => {
@@ -319,7 +312,7 @@ test.describe("groups in Settings", () => {
       const family = card(page, "Family");
       await family.getByRole("button", { name: "退出群组" }).tap();
       const dialog = page.getByRole("dialog", { name: "要退出并删除Family吗？" });
-      await expect(dialog.getByRole("listitem")).toHaveText(["为“财富”保留的“记账”数据", "你在其中的对话", "它的 2 个待接受的邀请"]);
+      await expect(dialog.getByRole("listitem")).toHaveText(["它的 4 个指标及其全部记录", "你在其中的对话", "它的 2 个待接受的邀请"]);
       await expect(dialog.getByText("此操作无法撤销。")).toBeVisible();
       await dialog.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
       const box = (await dialog.boundingBox())!;

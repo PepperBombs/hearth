@@ -4,11 +4,13 @@
  * `entries_by_day`, then weeks (from Monday) and months (from the 1st) made
  * from the days, and whether each met the metric's target. Nothing is
  * stored beside the entries, so a new rule or target needs no rewrite.
- * Streaks and rest days come with Today (step 10).
+ * Streaks and rest days come with Today (step 10). Wealth reads its
+ * accounts' balances here too (`balanceDays`), for src/wealth/worth.ts.
  */
 import type { DayValuePeriod, DayValues, Metric, Period } from "@hearth/shared";
 import { addDays, dayNumber, monthEnd, monthsBetween, monthStart, weekStart } from "../days";
 import type { Db } from "../db/database";
+import { SEEN, type Looking } from "./seen";
 
 /** The most periods one read gives: ten years of days. */
 export const MAX_PERIODS = 3700;
@@ -119,4 +121,38 @@ export function dayValues(
   const { from, to } = rangeFor(range.by, range.from, range.to);
   const rows = dayRows(db, { spaceId: range.spaceId, metricId: metric.id, from, to });
   return { by: range.by, from, to, periods: periodsOf(rows, metric, range.by) };
+}
+
+/**
+ * Each day's balance of every account of a space the person sees whole, up
+ * to `@to`: the value written last that day (a balance's day is its last,
+ * `KINDS.balance.daily`), and whether that one was Money's, moved by its
+ * entries (`money_ledger`), which Wealth's line does not draw a slope to or
+ * from (src/wealth/worth.ts).
+ */
+export const BALANCE_DAYS = `WITH seen AS (${SEEN}),
+newest AS (
+  SELECT e.metric_id, e.day, e.value, e.source,
+         row_number() OVER (PARTITION BY e.metric_id, e.day ORDER BY e.created_at DESC, e.id DESC) AS n
+    FROM entries e
+    JOIN metrics x ON x.space_id = e.space_id AND x.id = e.metric_id
+   WHERE e.space_id = @spaceId AND x.kind = 'balance' AND e.day <= @to
+     AND EXISTS (SELECT 1 FROM seen s WHERE s.space_id = e.space_id AND s.metric_id = e.metric_id AND s.detail = 'all')
+)
+SELECT metric_id AS metricId, day, value, source = 'money_ledger' AS moved
+  FROM newest WHERE n = 1 ORDER BY metric_id, day`;
+
+/** One account's balance at the end of a day. */
+export type BalanceDay = { day: string; value: number; moved: boolean };
+
+/** Each account's balances by day up to `to`, the oldest first, by account, for the accounts of a space the person sees. */
+export function balanceDays(db: Db, looking: Looking & { to: string }): Map<string, BalanceDay[]> {
+  const rows = db.prepare(BALANCE_DAYS).all(looking) as { metricId: string; day: string; value: number; moved: 0 | 1 }[];
+  const days = new Map<string, BalanceDay[]>();
+  for (const { metricId, day, value, moved } of rows) {
+    const list = days.get(metricId) ?? [];
+    list.push({ day, value, moved: moved === 1 });
+    days.set(metricId, list);
+  }
+  return days;
 }

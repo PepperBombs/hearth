@@ -354,6 +354,13 @@ Going back to a release before that one means copying the before-copy over
 the database, as under "When a deployment fails": nothing else brings the
 deleted data back.
 
+The release that brought Wealth (step 6) moves Money's accounts, balances,
+spending, income, budgets and rate into Wealth the first time it starts
+(migration 15), seen by exactly whoever could open each Money, and tells
+each space's owners on its Wealth page what was moved and what was not
+carried over. Money's own rows stay in the database, unread, until the
+release that brings GitHub Trending back drops them.
+
 ## What the server connects to
 
 Nothing connects to the server from outside: the tunnel carries every

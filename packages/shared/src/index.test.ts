@@ -24,7 +24,14 @@ import {
   metricSchema,
   newEntryRequestSchema,
   WEALTH_KINDS,
+  balancesOnDaySchema,
+  balancesQuerySchema,
+  balancesRequestSchema,
   leaveGroupRequestSchema,
+  myEntriesSchema,
+  rateRequestSchema,
+  wealthQuerySchema,
+  wealthSchema,
   memberPatchSchema,
   preferencesPatchSchema,
   sessionSchema,
@@ -125,12 +132,11 @@ describe("the session", () => {
     expect(accepts(spaceSchema, { ...space, pendingInvitations: 1.5 })).toBe(false);
   });
 
-  it("says what a space holds of the deleted apps' data, kept for what brings it back", () => {
-    for (const held of [["money"], ["trending"], ["money", "trending"]]) {
-      expect(spaceSchema.parse({ ...space, held })).toEqual({ ...space, held });
+  it("says what a space holds of the deleted apps' data, kept for what brings it back: GitHub Trending's alone, since Money came back as Wealth", () => {
+    expect(spaceSchema.parse({ ...space, held: ["trending"] })).toEqual({ ...space, held: ["trending"] });
+    for (const held of [["money"], ["money", "trending"], ["ideas"], "trending"]) {
+      expect(accepts(spaceSchema, { ...space, held }), JSON.stringify(held)).toBe(false);
     }
-    expect(accepts(spaceSchema, { ...space, held: ["ideas"] })).toBe(false);
-    expect(accepts(spaceSchema, { ...space, held: "money" })).toBe(false);
   });
 
   it("drops what it does not name, such as a member's email address", () => {
@@ -179,6 +185,7 @@ describe("request bodies", () => {
       [memberPatchSchema, { role: "owner" }],
       [withdrawInvitationRequestSchema, { email: "kim@example.com" }],
       [leaveGroupRequestSchema, { confirm: "Family" }],
+      [leaveGroupRequestSchema, { deleteMyEntries: true }],
       [assistantLevelRequestSchema, { level: "view" }],
     ];
     for (const [schema, body] of cases) {
@@ -221,6 +228,15 @@ describe("request bodies", () => {
     expect(accepts(leaveGroupRequestSchema, { confirm: "x".repeat(200) })).toBe(true);
     expect(accepts(leaveGroupRequestSchema, { confirm: "x".repeat(201) })).toBe(false);
     expect(accepts(leaveGroupRequestSchema, { confirm: 1 })).toBe(false);
+  });
+
+  it("leave a group taking one's entries in its Wealth, or leaving them with it", () => {
+    expect(leaveGroupRequestSchema.parse({ deleteMyEntries: true })).toEqual({ deleteMyEntries: true });
+    expect(leaveGroupRequestSchema.parse({ deleteMyEntries: false })).toEqual({ deleteMyEntries: false });
+    expect(leaveGroupRequestSchema.parse({ confirm: "Family", deleteMyEntries: true })).toEqual({ confirm: "Family", deleteMyEntries: true });
+    for (const value of ["yes", 1, null]) {
+      expect(accepts(leaveGroupRequestSchema, { deleteMyEntries: value }), JSON.stringify(value)).toBe(false);
+    }
   });
 
   it("change a member's role, and nothing else: the right to add apps went with the apps", () => {
@@ -334,18 +350,20 @@ describe("what the owners of a group see", () => {
       { id: "user-2", name: "Lin Example", role: "member", email: "lin@example.com" },
     ],
     invitations: [{ email: "kim@example.com", role: "member" }],
-    held: 3,
+    metrics: 3,
   };
 
-  it("lists members with their addresses, people still to arrive, and how much of Money's it holds", () => {
+  it("lists members with their addresses, people still to arrive, and how many metrics it holds", () => {
     expect(spacePeopleSchema.parse(people)).toEqual(people);
-    expect(spacePeopleSchema.parse({ ...people, held: 0 })).toEqual({ ...people, held: 0 });
+    expect(spacePeopleSchema.parse({ ...people, metrics: 0 })).toEqual({ ...people, metrics: 0 });
+    // Money's data, held until Wealth came, is counted no more: it is the group's metrics now.
+    expect(spacePeopleSchema.strict().safeParse({ ...people, held: 3 }).success).toBe(false);
   });
 
-  it("refuses a negative or fractional count of what it holds, and a list without it", () => {
-    expect(accepts(spacePeopleSchema, { ...people, held: -1 })).toBe(false);
-    expect(accepts(spacePeopleSchema, { ...people, held: 1.5 })).toBe(false);
-    expect(accepts(spacePeopleSchema, without(people, "held"))).toBe(false);
+  it("refuses a negative or fractional count of its metrics, and a list without it", () => {
+    expect(accepts(spacePeopleSchema, { ...people, metrics: -1 })).toBe(false);
+    expect(accepts(spacePeopleSchema, { ...people, metrics: 1.5 })).toBe(false);
+    expect(accepts(spacePeopleSchema, without(people, "metrics"))).toBe(false);
   });
 });
 
@@ -365,6 +383,11 @@ describe("numbers", () => {
     archivedAt: null,
     createdAt: "2026-12-01T04:00:00.000Z",
     updatedAt: "2026-12-01T04:00:00.000Z",
+    currency: null,
+    account: null,
+    seenBy: "members",
+    loggers: "members",
+    people: [],
   };
   const entry = {
     id: "e-7k2m9p4q1x",
@@ -399,6 +422,27 @@ describe("numbers", () => {
     expect(accepts(metricSchema, { ...metric, color: "red" })).toBe(false);
   });
 
+  it("read a group's account with its currency, type, who sees it and who logs it", () => {
+    const account = {
+      ...metric,
+      kind: "balance",
+      name: "Sample savings",
+      daily: "last",
+      currency: "CNY",
+      account: "savings",
+      seenBy: "listed",
+      loggers: "owners",
+      people: [{ userId: "user-2", mayLog: true }],
+    };
+    expect(metricSchema.parse(account)).toEqual(account);
+    for (const change of [{ currency: "EUR" }, { account: "wallet" }, { seenBy: "everyone" }, { loggers: "listed" }, { people: [{ userId: "user-2" }] }]) {
+      expect(accepts(metricSchema, { ...account, ...change }), JSON.stringify(change)).toBe(false);
+    }
+    for (const key of ["currency", "account", "seenBy", "loggers", "people"] as const) {
+      expect(accepts(metricSchema, without(account, key)), key).toBe(false);
+    }
+  });
+
   it("define a metric by its kind alone, or with the person's choices, and nothing more", () => {
     expect(createMetricRequestSchema.parse({ kind: "steps" })).toEqual({ kind: "steps" });
     expect(createMetricRequestSchema.parse({ kind: "own", name: "  Cups of tea ", unit: " cups ", daily: "sum", target: 8 })).toEqual({
@@ -410,7 +454,7 @@ describe("numbers", () => {
     });
     for (const body of [
       {},
-      { kind: "steps", seenBy: "owners" },
+      { kind: "steps", via: "space-family" },
       { kind: "steps", name: "" },
       { kind: "steps", target: -1 },
       { kind: "steps", color: "red" },
@@ -422,10 +466,31 @@ describe("numbers", () => {
     }
   });
 
-  it("change a metric's name, target, colour, level, place or archive, never its kind or its way of adding up a day", () => {
+  it("define an account with its currency and type, and in a group who sees it and who logs it", () => {
+    const account = { kind: "balance", name: " Sample savings ", currency: "CNY", account: "savings" };
+    expect(createMetricRequestSchema.parse(account)).toEqual({ ...account, name: "Sample savings" });
+    const shared = { ...account, seenBy: "listed", loggers: "owners", people: [{ userId: "user-2", mayLog: true }, { userId: "user-3", mayLog: false }] };
+    expect(createMetricRequestSchema.parse(shared)).toEqual({ ...shared, name: "Sample savings" });
+    for (const change of [
+      { currency: "EUR" },
+      { account: "wallet" },
+      { seenBy: "everyone" },
+      { loggers: "listed" },
+      { people: [{ userId: "user-2" }] },
+      { people: [{ userId: "user-2", mayLog: true }, { userId: "user-2", mayLog: false }] },
+      { people: [{ userId: "", mayLog: true }] },
+      { people: [{ userId: "user-2", mayLog: true, role: "owner" }] },
+    ]) {
+      expect(accepts(createMetricRequestSchema, { ...shared, ...change }), JSON.stringify(change)).toBe(false);
+    }
+  });
+
+  it("change a metric's name, target, colour, level, place, archive, an account's type and who sees and logs it, never its kind, currency or way of adding up a day", () => {
     expect(metricPatchSchema.parse({})).toEqual({});
     expect(metricPatchSchema.parse({ name: null, target: null, archived: true })).toEqual({ name: null, target: null, archived: true });
-    for (const body of [{ kind: "steps" }, { daily: "mean" }, { unit: "h" }, { position: -1 }, { name: "Night\u0000" }]) {
+    const audience = { account: "loan", seenBy: "owners", loggers: "owners", people: [] };
+    expect(metricPatchSchema.parse(audience)).toEqual(audience);
+    for (const body of [{ kind: "steps" }, { daily: "mean" }, { unit: "h" }, { position: -1 }, { name: "Night\u0000" }, { currency: "CNY" }, { seenBy: null }]) {
       expect(accepts(metricPatchSchema, body), JSON.stringify(body)).toBe(false);
     }
     expect(deleteMetricRequestSchema.parse({})).toEqual({});
@@ -471,6 +536,99 @@ describe("numbers", () => {
     };
     expect(dayValuesSchema.parse(values)).toEqual(values);
     expect(accepts(dayValuesSchema, { ...values, periods: [{ ...values.periods[0], days: -1 }] })).toBe(false);
+  });
+});
+
+describe("wealth", () => {
+  const account = {
+    id: "k-3f9x2q7ab4",
+    kind: "balance",
+    name: "Sample checking",
+    unit: null,
+    daily: "last",
+    better: "higher",
+    target: null,
+    targetPer: "day",
+    color: "teal",
+    model: "log",
+    position: 0,
+    archivedAt: null,
+    createdAt: "2026-12-01T04:00:00.000Z",
+    updatedAt: "2026-12-01T04:00:00.000Z",
+    currency: "USD",
+    account: "checking",
+    seenBy: "members",
+    loggers: "members",
+    people: [],
+  };
+  const wealth = {
+    today: "2026-12-01",
+    rate: 7.2,
+    accounts: [{ metric: account, balance: 123456, day: "2026-11-30" }],
+    byCurrency: [{ currency: "USD", assets: 123456, debts: 0, total: 123456 }],
+    worth: { currency: "CNY", assets: 888883, debts: 0, total: 888883, approximate: true },
+    line: { range: "3m", currency: "CNY", points: [{ day: "2026-09-01", value: 800000 }, { day: "2026-12-01", value: 888883 }] },
+    notices: [
+      {
+        movedAt: "2026-12-02T03:00:00.000Z",
+        accounts: 2,
+        entries: 40,
+        upcoming: 1,
+        notes: 3,
+        later: 0,
+        after: "2026-12-03",
+        unread: 0,
+        shortened: 1,
+        dates: 0,
+        rateDropped: false,
+        seenBy: "listed",
+        listed: ["user-2"],
+      },
+    ],
+  };
+
+  it("reads a space's Wealth: accounts with today's balances, totals by currency and in one, the line and the move's notices", () => {
+    expect(wealthSchema.parse(wealth)).toEqual(wealth);
+    // Without a rate, dollars and yuan are not added together: no total in one currency, and no line.
+    expect(wealthSchema.parse({ ...wealth, rate: null, worth: null, line: null })).toEqual({ ...wealth, rate: null, worth: null, line: null });
+    expect(accepts(wealthSchema, { ...wealth, accounts: [{ metric: account, balance: null, day: null }] })).toBe(true);
+    for (const change of [{ line: { ...wealth.line, range: "5y" } }, { worth: { ...wealth.worth, currency: "EUR" } }, { notices: [{ ...wealth.notices[0], accounts: -1 }] }]) {
+      expect(accepts(wealthSchema, { ...wealth, ...change }), JSON.stringify(change)).toBe(false);
+    }
+    expect(wealthQuerySchema.parse({})).toEqual({});
+    expect(wealthQuerySchema.parse({ range: "all" })).toEqual({ range: "all" });
+    expect(accepts(wealthQuerySchema, { range: "6m" })).toBe(false);
+  });
+
+  it("updates balances on a day that exists, each account once, each with its device's key", () => {
+    const update = { day: "2026-12-01", balances: [{ metricId: "k-3f9x2q7ab4", value: -2500, key: "device-1" }] };
+    expect(balancesRequestSchema.parse(update)).toEqual(update);
+    const twice = { ...update, balances: [update.balances[0], { ...update.balances[0], key: "device-2" }] };
+    for (const body of [
+      twice,
+      { ...update, balances: [] },
+      { ...update, balances: Array.from({ length: 101 }, (_, n) => ({ metricId: `k-${n}`, value: 1, key: `key-${n}` })) },
+      { ...update, day: "2026-02-30" },
+      { ...update, balances: [{ ...update.balances[0], key: "\u0000" }] },
+      { ...update, balances: [{ ...update.balances[0], value: "12" }] },
+      { ...update, note: "Sunday" },
+    ]) {
+      expect(accepts(balancesRequestSchema, body), JSON.stringify(body).slice(0, 80)).toBe(false);
+    }
+    expect(balancesQuerySchema.parse({ day: "2026-12-01" })).toEqual({ day: "2026-12-01" });
+    expect(accepts(balancesQuerySchema, {})).toBe(false);
+    expect(accepts(balancesOnDaySchema, { day: "2026-12-01", balances: [{ metricId: "k-1", value: null }] })).toBe(true);
+  });
+
+  it("sets a rate between 0.01 and 1000 yuan to a dollar, or none", () => {
+    for (const cnyPerUsd of [0.01, 7.2, 1000, null]) expect(rateRequestSchema.parse({ cnyPerUsd })).toEqual({ cnyPerUsd });
+    for (const cnyPerUsd of [0, 0.009, 1000.5, -7.2, "7.2"]) expect(accepts(rateRequestSchema, { cnyPerUsd }), String(cnyPerUsd)).toBe(false);
+    expect(accepts(rateRequestSchema, {})).toBe(false);
+  });
+
+  it("counts the entries a person wrote in a group", () => {
+    expect(myEntriesSchema.parse({ count: 12 })).toEqual({ count: 12 });
+    expect(accepts(myEntriesSchema, { count: -1 })).toBe(false);
   });
 });
 

@@ -9,22 +9,22 @@ import { useToday } from "../lib/use-today";
 import { useI18n } from "../session/preferences";
 import { useSession } from "../session/session";
 import { EmptyState, buttonClass } from "../ui";
+import { WealthCard } from "../wealth/card";
 
 /**
  * Home, a stub until Today takes its place (docs/quantified.md, "What
- * goes"): the date, the chat, and a note for what comes back. Money comes
- * back as Wealth to whoever is in a space that holds Money's data, and
- * GitHub Trending as a page of its own to whoever's own space holds its
- * data (the session's `held`); a card for each new form takes its note's
- * place as it lands.
+ * goes"): the date, the chat, a card for each new form as it lands, and a
+ * note for what comes back. Wealth's card shows the person's own net worth
+ * (step 6, in place of Money's note); GitHub Trending comes back as a page
+ * of its own to whoever's own space holds its data (the session's `held`).
  */
 export function Dashboard() {
   const session = useSession();
   const { locale, t } = useI18n();
   const date = useToday();
   const today = useMemo(() => formatToday(date, locale), [date, locale]);
+  const own = session.spaces.find((space) => space.kind === "personal");
   const notes: PlainMessageKey[] = [];
-  if (session.spaces.some((space) => space.held?.includes("money"))) notes.push("dashboard.moneyBack");
   if (session.spaces.some((space) => space.kind === "personal" && space.held?.includes("trending"))) notes.push("dashboard.comingBack");
 
   return (
@@ -45,6 +45,7 @@ export function Dashboard() {
             {t("dashboard.emptyBody")}
           </EmptyState>
         </Card>
+        {own ? <WealthCard space={own} /> : null}
         {notes.map((key) => (
           <Card key={key} className="flex-row items-start gap-3" data-held-note="">
             <Hourglass size={16} aria-hidden="true" className="mt-[3px] flex-none text-fg-3" />

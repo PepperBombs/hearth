@@ -52,11 +52,12 @@
   exceptions untouched in `app_rows`, `app_settings`, `app_access` and
   `space_apps` until migrations 15 and 17 move them and 18 drops the five
   tables. Only `db/migrations.ts` and `groups/members.ts` may name them
-  (`deleteGroup`, `listPeople` and `withHeld`, which marks the session's
-  spaces): `db/held-boundary.test.ts` reads the source, comments included.
-  The session marks a space `held: ["money"]` for everyone in it, and
-  `["trending"]` only in a personal space, since a group's GitHub Trending
-  does not come back.
+  (`deleteGroup` and `withHeld`, which marks the session's spaces):
+  `db/held-boundary.test.ts` reads the source, comments included. Migration
+  15 moved Money's into Wealth in step 6, leaving its rows held until 18
+  drops them: the session marks only a personal space, `held: ["trending"]`,
+  since a group's GitHub Trending does not come back, and the people route
+  counts a group's metrics (`metrics`), which deleting it deletes.
 - A migration deletes children before their parents and drops a table only
   once nothing refers to it: `ON DELETE RESTRICT` acts at once, whatever
   `defer_foreign_keys` says, and `foreign_keys = OFF` is ignored inside the

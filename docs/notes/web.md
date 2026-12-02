@@ -16,12 +16,30 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   inline script: scripts, fonts, images and requests come from the server
   itself (images also as `data:` and `blob:`). Inline styles are allowed.
 - Home is a stub until Today takes its place (`pages/dashboard.tsx`,
-  `docs/quantified.md`, "What goes"): the date, the chat, and a note for
-  each thing that comes back, drawn from the session's `held`: Money's to
-  whoever is in a space that holds it (`dashboard.moneyBack`), GitHub
-  Trending's to whoever's own space holds it (`dashboard.comingBack`). A
-  group's GitHub Trending is never marked. Each note is a card with
-  `data-held-note`, which the end-to-end tests find it by.
+  `docs/quantified.md`, "What goes"): the date, the chat, Wealth's card
+  (`wealth/card.tsx`, the person's own net worth with three months' line,
+  in place of Money's note since step 6), and a note while the person's own
+  space holds GitHub Trending's data (the session's `held`,
+  `dashboard.comingBack`). A group's GitHub Trending is never marked. The
+  note is a card with `data-held-note`, which the end-to-end tests find it
+  by.
+- Wealth is `src/wealth/` (`/wealth`, the person's own, and
+  `/wealth/:spaceId`, a group's): `page.tsx`, `update-balances.tsx`,
+  `account-dialog.tsx`, `card.tsx`; `money.ts` writes and reads amounts in
+  cents as Money did (`formatMoney` gives "CN¥" for yuan in English, as
+  `Intl` writes it), `rules.ts` holds the server's rules of who may change
+  and log an account, for the page alone. The switch at its top lists a
+  group its person owns, or one with an account they see (`GET .../metrics`,
+  `useWealthGroups`). Its forms are `noValidate`: a date past `max` would
+  otherwise stop the submit with the browser's own words, not the page's.
+  "Update balances" sends only the boxes changed from the day's balance,
+  each with a key made once per account, day and value.
+- A chart is `numbers/line-chart.tsx` (step 9 reuses its standard): an SVG
+  with `role="img"` named by a title and described by a sentence, and a
+  table of every value, inside `<details>`, or for screen readers alone on
+  a card. That table sits inside an `sr-only` box, never is one: a table is
+  as wide as its cells whatever its own width, and reached past a phone's
+  edge.
 - Every change to a group loads the session and the group's people again
   whatever the server answered (`useGroupChange`, `groups/queries.ts`): a
   refusal usually means the page was out of date. That reload can take a
@@ -37,7 +55,7 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   owner who steps down stops showing what was read before.
 - The router draws a navigation at once, not in a React transition (`ROUTER_OPTIONS` in `src/lib/router.ts`, `useTransitions: false`): in a transition the page that was left keeps its handlers until the new one is drawn, and a message sent right after New conversation went into the conversation open before. Every test's `MemoryRouter` spreads `ROUTER_OPTIONS` too. A test of what happens between two inputs dispatches them itself, outside `act()` (which draws everything first), with only microtasks in between, as `chat.test.tsx` does. Something written into state in the person's language must wait for `usePreferences().adopted`: until `SessionGate` takes the session's choices, in an effect just after the first draw, the page is in what this browser remembered or prefers. Do not wait for `locale` to equal the session's: after a failed save the two stay apart.
 - The kit's `Dialog` closes itself when it is taken off the page while open (a parent that draws it only while some state is set), so the browser gives focus back to what had it. When that control goes too, as a deleted conversation's delete button does, move focus to something that stays, in an effect once it is gone (`chat.tsx`, `refocus`).
-- When the person is a group's only member, Leave in `groups/groups.tsx` (`DeleteGroupForm`) deletes the group: it lists what goes (Money's data, kept for Wealth, when the people route's `held` counts any; the person's conversations; `pendingInvitations` from the session) and enables its red button only once the name typed, trimmed and case for case, matches and `held` is known. It reloads the session alone (`useGroupChange(null, …)`), since the group's people now answer 404, and the Groups card says the group was deleted and takes the focus. The session is not loaded again on focus, so the dialog can open in the wrong form: the server refuses (409 `conflict` for a name sent by someone not alone, `confirm_required` for a plain leave by someone alone), the session reloads, and `LeaveGroup` changes form in place, dropping the old refusal in a layout effect (`leave.reset()`, which also detaches a request still settling) and saying what changed (`groups.notAlone`, `groups.nowAlone`). Never call `onDeleted` on anything but a 204 to a request with the name.
+- When the person is a group's only member, Leave in `groups/groups.tsx` (`DeleteGroupForm`) deletes the group: it lists what goes (its metrics with their history, when the people route's `metrics` counts any; the person's conversations; `pendingInvitations` from the session) and enables its red button only once the name typed, trimmed and case for case, matches and `metrics` is known. Leaving a group others are in asks `GET .../my-entries` once the dialog opens, and offers the tick that sends `deleteMyEntries` (off at first) only when the person logged something in its Wealth. It reloads the session alone (`useGroupChange(null, …)`), since the group's people now answer 404, and the Groups card says the group was deleted and takes the focus. The session is not loaded again on focus, so the dialog can open in the wrong form: the server refuses (409 `conflict` for a name sent by someone not alone, `confirm_required` for a plain leave by someone alone), the session reloads, and `LeaveGroup` changes form in place, dropping the old refusal in a layout effect (`leave.reset()`, which also detaches a request still settling) and saying what changed (`groups.notAlone`, `groups.nowAlone`). Never call `onDeleted` on anything but a 204 to a request with the name.
 - The kit's `Button` has a `danger` variant (red, for what cannot be undone: leaving a group that goes with it); `packages/web/tests/contrast.test.ts` holds its colours in light and dark.
 - A new required field in the session must also go into the sessions written
   by hand in `e2e/fixtures.ts`, `packages/web/src/session/api.test.ts`,

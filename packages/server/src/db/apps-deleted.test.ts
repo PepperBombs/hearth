@@ -314,27 +314,28 @@ describe("migration 11 on a server at migration 10", () => {
       app.request(`http://hearth.example.com${path}`, { ...init, headers: as(who, init.body ? { "content-type": "application/json" } : {}) });
     const held = async (who: string) =>
       sessionSchema.parse(await (await call(who, "/api/session")).json()).spaces.map((space) => [space.id, space.held ?? []]);
-    // A group's GitHub Trending, which does not come back, is never named.
+    // A group's GitHub Trending, which does not come back, is never named; nor is Money's, which migration 15
+    // moved into Wealth (db/money-moved.test.ts), though its rows stay until migration 18.
     expect(await held("sam@example.com")).toEqual([
-      ["s-sam", ["money", "trending"]],
-      ["family", ["money"]],
-      ["flat", ["money"]],
+      ["s-sam", ["trending"]],
+      ["family", []],
+      ["flat", []],
     ]);
     expect(await held("lin@example.com")).toEqual([
-      ["s-lin", ["money", "trending"]],
-      ["family", ["money"]],
+      ["s-lin", ["trending"]],
+      ["family", []],
     ]);
     expect(await held("kim@example.com")).toEqual([
-      ["s-kim", ["money"]],
-      ["family", ["money"]],
+      ["s-kim", []],
+      ["family", []],
     ]);
-    // The people route counts Money's rows of the family, the copy's: its GitHub Trending's do not count.
-    expect(await (await call("sam@example.com", "/api/spaces/family/people")).json()).toMatchObject({ held: 1 });
+    // The people route counts the family's metrics: the account its copy of Money held.
+    expect(await (await call("sam@example.com", "/api/spaces/family/people")).json()).toMatchObject({ metrics: 1 });
 
     const others = heldRows(db);
     const response = await call("sam@example.com", "/api/spaces/flat/members/u-sam", { method: "DELETE", body: JSON.stringify({ confirm: "Flat" }) });
     expect(response.status).toBe(204);
-    for (const table of ["held_apps", "space_apps", "app_rows", "app_settings", "app_access", "space_members"]) {
+    for (const table of ["held_apps", "space_apps", "app_rows", "app_settings", "app_access", "space_members", "metrics", "entries", "moves"]) {
       expect(all(db, `SELECT * FROM ${table} WHERE space_id = 'flat'`), table).toEqual([]);
     }
     const notFlat = (rows: Record<string, unknown>[]) => rows.filter((row) => row["space_id"] !== "flat");

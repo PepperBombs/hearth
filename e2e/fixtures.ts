@@ -5,14 +5,16 @@
  * PATCH /api/me from memory, checks both against the shared contract, and
  * remembers what was saved, so a reload sees it: a person's own time zone,
  * units, jin and currency among it. Hearth has no apps since December 2026
- * (docs/quantified.md): the session names none, and a space may be marked
- * as holding what the deleted apps left (`held`), as a test sets it. It
+ * (docs/quantified.md): the session names none, and a personal space may be
+ * marked as holding GitHub Trending's data (`held`), as a test sets it. It
  * keeps groups: creating one, renaming it, adding, changing and removing
  * people, invitations, and a group's people as its owners read them
- * (`groups`, `people`), and its only member leaving it, which deletes it
- * once its name is sent. The session tells a group's owners how many
- * invitations it has pending. The people of a group no test set up are
- * drawn from the session. It answers for the chat too: the person's model
+ * (`groups`, `people`), a person leaving with or without what they logged
+ * in its Wealth (`myEntries`), and its only member leaving it, which
+ * deletes it once its name is sent. The session tells a group's owners how
+ * many invitations it has pending. The people of a group no test set up
+ * are drawn from the session. Each space's Wealth is answered as a test
+ * sets it (`wealth`), with no account where none did. It answers for the chat too: the person's model
  * (`model`), their conversations in each space (`chats`), read, listed and
  * deleted, and a message, which its own made-up model answers with
  * "Noted: " and the message. All names and addresses are made up.
@@ -26,11 +28,13 @@ import {
   createSpaceRequestSchema,
   leaveGroupRequestSchema,
   memberPatchSchema,
+  metricListSchema,
   modelSettingsSchema,
   preferencesPatchSchema,
   sessionSchema,
   spacePatchSchema,
   spacePeopleSchema,
+  wealthSchema,
   withdrawInvitationRequestSchema,
   type ApiErrorCode,
   type Chat,
@@ -41,6 +45,7 @@ import {
   type Session,
   type SpaceMember,
   type SpacePeople,
+  type Wealth,
 } from "../packages/shared/src/index.ts";
 
 export const PERSONAL_SPACE = "space-personal";
@@ -124,9 +129,13 @@ export class FakeApi {
    * GET /api/spaces/:spaceId/people answers them, by space ID, and the
    * people on the server besides them. Groups and their members are the
    * session's; this holds what only owners see: addresses, invitations, and
-   * how many rows of Money's the group holds (`held`).
+   * how many metrics the group holds (`metrics`).
    */
   groups: Record<string, SpacePeople> = {};
+  /** How many entries the person logged in each group's Wealth, by space ID: none where a test set none. */
+  myEntries: Record<string, number> = {};
+  /** What GET /api/spaces/:spaceId/wealth answers, by space ID: a Wealth with no account where a test set none. Checked against the contract. */
+  wealth: Record<string, Wealth> = {};
   people: KnownPerson[] = [];
   /** Every change asked of the routes for groups, as "METHOD path body". */
   readonly groupChanges: string[] = [];
@@ -204,6 +213,9 @@ export class FakeApi {
       return route.fulfill({ status: 200, contentType: "text/event-stream", body: stream });
     }
 
+    const forWealth = /^\/api\/spaces\/([^/]+)\/(wealth|metrics|my-entries)$/.exec(path);
+    if (forWealth && method === "GET") return answer(this.answerForWealth(forWealth[1] ?? "", forWealth[2] ?? ""));
+
     const forGroups = this.answerForGroups(path, method, body);
     if (forGroups) {
       if ("status" in forGroups) return fail(forGroups);
@@ -211,6 +223,29 @@ export class FakeApi {
     }
 
     return fail({ status: 404, code: "not_found", message: "No such route" });
+  }
+
+  /**
+   * A space's Wealth, its accounts as its metrics, and how many entries the
+   * person logged in a group's, as the server answers them: 404 for a space
+   * not theirs, 409 for the entries of a personal one.
+   */
+  private answerForWealth(spaceId: string, part: string): { json?: unknown; status?: number } | Failure {
+    const space = this.current.spaces.find((candidate) => candidate.id === spaceId);
+    if (!space) return { status: 404, code: "not_found", message: "Sample failure" };
+    const wealth = this.wealth[spaceId] ?? {
+      today: new Date().toISOString().slice(0, 10),
+      rate: null,
+      accounts: [],
+      byCurrency: [],
+      worth: null,
+      line: null,
+      notices: [],
+    };
+    if (part === "wealth") return { json: wealthSchema.parse(wealth) };
+    if (part === "metrics") return { json: metricListSchema.parse({ metrics: wealth.accounts.map((account) => account.metric) }) };
+    if (space.kind !== "group") return { status: 409, code: "conflict", message: "Sample failure" };
+    return { json: { count: this.myEntries[spaceId] ?? 0 } };
   }
 
   /** The person's conversations in a space of theirs, or undefined when they are not in it. */
@@ -294,7 +329,7 @@ export class FakeApi {
         members: [{ id: me.id, name: me.name, role: "owner" as const }],
       };
       this.setSession({ ...this.current, spaces: [...this.current.spaces, space] });
-      this.groups[space.id] = { members: [{ ...space.members[0]!, email: me.email }], invitations: [], held: 0 };
+      this.groups[space.id] = { members: [{ ...space.members[0]!, email: me.email }], invitations: [], metrics: 0 };
       return { json: space, created: true };
     }
 
@@ -388,6 +423,7 @@ export class FakeApi {
       if (target.id === me.id && (parsed.data.confirm?.trim() ?? "") !== "") return refuse(409, "conflict");
       if (lastOwner) return refuse(409, "conflict");
       details.members = details.members.filter((member) => member.id !== target.id);
+      if (target.id === me.id && parsed.data.deleteMyEntries === true) delete this.myEntries[spaceId];
       changeSpace((members) => members.filter((member) => member.id !== target.id));
       return {};
     }
@@ -409,9 +445,11 @@ export class FakeApi {
     };
   }
 
-  /** A group its only member left: it goes with everything in it, what it holds of Money's, the person's conversations and its invitations. */
+  /** A group its only member left: it goes with everything in it, its metrics, the person's conversations and its invitations. */
   private deleteGroup(spaceId: string): void {
     delete this.groups[spaceId];
+    delete this.wealth[spaceId];
+    delete this.myEntries[spaceId];
     delete this.chats[spaceId];
     this.setSession({ ...this.current, spaces: this.current.spaces.filter((space) => space.id !== spaceId) });
   }
@@ -425,9 +463,63 @@ export class FakeApi {
         return { ...member, email: known?.email ?? `${member.id}@example.com` };
       }),
       invitations: [],
-      held: 0,
+      metrics: 0,
     };
   }
+}
+
+/**
+ * A Wealth of the person's own with two accounts, checking in dollars and
+ * savings in yuan, at 7.2 yuan to a dollar, and three months of its line,
+ * for pages that should look lived in. Checked against the contract.
+ */
+export function sampleWealth(today = new Date().toISOString().slice(0, 10)): Wealth {
+  const account = (id: string, name: string, currency: "USD" | "CNY", type: "checking" | "savings", balance: number) => ({
+    metric: {
+      id,
+      kind: "balance" as const,
+      name,
+      unit: null,
+      daily: "last" as const,
+      better: "higher" as const,
+      target: null,
+      targetPer: "day" as const,
+      color: currency === "USD" ? ("green" as const) : ("purple" as const),
+      model: "log" as const,
+      position: 0,
+      archivedAt: null,
+      createdAt: "2026-09-01T08:00:00.000Z",
+      updatedAt: "2026-09-01T08:00:00.000Z",
+      currency,
+      account: type,
+      seenBy: "members" as const,
+      loggers: "members" as const,
+      people: [],
+    },
+    balance,
+    day: today,
+  });
+  const start = new Date(`${today}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() - 91);
+  return wealthSchema.parse({
+    today,
+    rate: 7.2,
+    accounts: [account("k-sample0001", "Everyday checking", "USD", "checking", 120000), account("k-sample0002", "Savings", "CNY", "savings", 720000)],
+    byCurrency: [
+      { currency: "USD", assets: 120000, debts: 0, total: 120000 },
+      { currency: "CNY", assets: 720000, debts: 0, total: 720000 },
+    ],
+    worth: { currency: "USD", assets: 220000, debts: 0, total: 220000, approximate: true },
+    line: {
+      range: "1y",
+      currency: "USD",
+      points: [
+        { day: start.toISOString().slice(0, 10), value: 195500 },
+        { day: today, value: 220000 },
+      ],
+    },
+    notices: [],
+  });
 }
 
 /** Two people on the stand-in server besides the signed-in one: the family's other members. */
@@ -437,7 +529,7 @@ export const KIM: KnownPerson = { id: "user-3", name: "Kim Example", email: "kim
 /**
  * The signed-in person as the server's owner, who owns the family: Lin and
  * Kim are members, and Pat is invited and has not arrived. The family holds
- * nothing of Money's unless a test says so.
+ * no metric unless a test says so.
  */
 export function ownAFamily(api: FakeApi, user: Partial<Session["user"]> = {}): void {
   const session = emptySession(user);
@@ -470,7 +562,7 @@ export function ownAFamily(api: FakeApi, user: Partial<Session["user"]> = {}): v
       { ...KIM, role: "member" },
     ],
     invitations: [{ email: "pat@example.com", role: "member" }],
-    held: 0,
+    metrics: 0,
   };
 }
 

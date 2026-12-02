@@ -1,13 +1,14 @@
 /**
  * Home while it is a stub (docs/quantified.md, "What goes"): the date, the
- * chat, and a note where a space holds what a page to come brings back:
- * Money's data, to whoever is in a space that holds it, and GitHub
- * Trending's, to whoever's own space holds it. The whole web app is drawn
- * against a stand-in for the server that answers the session.
+ * chat, Wealth's card with the person's own net worth (step 6, in place of
+ * Money's note), and a note where the person's own space holds GitHub
+ * Trending's data, which a page to come brings back. The whole web app is
+ * drawn against a stand-in for the server that answers the session and the
+ * person's own Wealth.
  */
-import type { Held, Session } from "@hearth/shared";
+import type { Currency, Held, Metric, Session, Wealth, WealthAccount } from "@hearth/shared";
 import { QueryClient } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
@@ -16,8 +17,57 @@ import { ROUTER_OPTIONS } from "../lib/router";
 const PERSONAL = "space-personal";
 const FAMILY = "space-family";
 
-const MONEY_BACK = "Money comes back as Wealth. What it held is kept until then.";
 const TRENDING_BACK = "GitHub Trending comes back as a page of its own, in your personal space. What it held there is kept until then.";
+
+/** A Wealth with no account yet. */
+const NO_WEALTH: Wealth = { today: "2026-12-02", rate: null, accounts: [], byCurrency: [], worth: null, line: null, notices: [] };
+
+/** An account of Sam's own, with its balance today. */
+function account(id: string, name: string, currency: Currency, balance: number): WealthAccount {
+  const metric: Metric = {
+    id,
+    kind: "balance",
+    name,
+    unit: null,
+    daily: "last",
+    better: "higher",
+    target: null,
+    targetPer: "day",
+    color: "green",
+    model: "log",
+    position: 0,
+    archivedAt: null,
+    createdAt: "2026-09-02T08:00:00.000Z",
+    updatedAt: "2026-09-02T08:00:00.000Z",
+    currency,
+    account: currency === "USD" ? "checking" : "savings",
+    seenBy: "members",
+    loggers: "members",
+    people: [],
+  };
+  return { metric, balance, day: "2026-12-02" };
+}
+
+/** Sam's own Wealth: a checking account in dollars and savings in yuan, at 7.2 yuan to a dollar. */
+const SAMS_WEALTH: Wealth = {
+  today: "2026-12-02",
+  rate: 7.2,
+  accounts: [account("k-checking01", "Everyday checking", "USD", 120000), account("k-savings001", "Savings", "CNY", 720000)],
+  byCurrency: [
+    { currency: "USD", assets: 120000, debts: 0, total: 120000 },
+    { currency: "CNY", assets: 720000, debts: 0, total: 720000 },
+  ],
+  worth: { currency: "USD", assets: 220000, debts: 0, total: 220000, approximate: true },
+  line: {
+    range: "3m",
+    currency: "USD",
+    points: [
+      { day: "2026-09-02", value: 200000 },
+      { day: "2026-12-02", value: 220000 },
+    ],
+  },
+  notices: [],
+};
 
 function sessionWith(held: { personal?: Held[]; family?: Held[] } = {}, user: Partial<Session["user"]> = {}): Session {
   const me: Session["user"] = {
@@ -63,12 +113,14 @@ function sessionWith(held: { personal?: Held[]; family?: Held[] } = {}, user: Pa
   };
 }
 
-/** Answers the session; nothing else is asked of it. */
-function start(session: Session) {
+/** Answers the session and the person's own Wealth; nothing else is asked of it. */
+function start(session: Session, wealth: Wealth = NO_WEALTH) {
   const requests: string[] = [];
+  const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
     requests.push(`${init.method ?? "GET"} ${String(input)}`);
-    if (String(input) === "/api/session") return new Response(JSON.stringify(session), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (String(input) === "/api/session") return json(session);
+    if (String(input) === `/api/spaces/${PERSONAL}/wealth?range=3m`) return json(wealth);
     return new Response(JSON.stringify({ error: { code: "not_found", message: "No such route." } }), { status: 404 });
   });
   render(
@@ -94,22 +146,29 @@ describe("the dashboard, a stub", () => {
     // No app, and no way to add one.
     expect(screen.queryByRole("link", { name: /Apps/ })).toBeNull();
     expect(document.querySelector("iframe")).toBeNull();
-    expect(screen.queryByText(MONEY_BACK)).toBeNull();
     expect(screen.queryByText(TRENDING_BACK)).toBeNull();
-    // The shell asked for nothing but the session.
-    expect(requests).toEqual(["GET /api/session"]);
+    // Money's note is gone: Wealth's card takes its place.
+    expect(screen.queryByText(/Money comes back/)).toBeNull();
+    expect(await screen.findByText("Add your accounts to see your net worth over time.")).toBeTruthy();
+    // The shell asked for nothing but the session and the person's own Wealth, never a group's.
+    expect(requests).toEqual(["GET /api/session", `GET /api/spaces/${PERSONAL}/wealth?range=3m`]);
   });
 
-  it("says Money comes back to whoever is in a space that holds it, a group's too", async () => {
-    start(sessionWith({ family: ["money"] }));
-    expect(await screen.findByText(MONEY_BACK)).toBeTruthy();
-    expect(screen.queryByText(TRENDING_BACK)).toBeNull();
+  it("shows the person's own net worth, ≈ at their rate, with three months' line as a titled image and a table, opening Wealth", async () => {
+    start(sessionWith(), SAMS_WEALTH);
+    const card = await screen.findByTestId("wealth-card");
+    expect(within(card).getByRole("heading", { level: 2, name: "Net worth" })).toBeTruthy();
+    expect(await within(card).findByText("≈ $2,200.00 at 7.2")).toBeTruthy();
+    expect(within(card).getByRole("img", { name: "Net worth from Sep 2, 2026 to Dec 2, 2026" })).toBeTruthy();
+    const table = within(card).getByRole("table", { name: "Net worth from Sep 2, 2026 to Dec 2, 2026" });
+    expect(within(table).getAllByRole("row").map((row) => row.textContent)).toEqual(["DayNet worth", "Sep 2, 2026$2,000.00", "Dec 2, 2026$2,200.00"]);
+    expect(within(card).getByRole("link", { name: "Open Wealth" }).getAttribute("href")).toBe("/wealth");
   });
 
-  it("says GitHub Trending comes back to whoever's own space holds it, and says each note once", async () => {
-    start(sessionWith({ personal: ["money", "trending"], family: ["money"] }));
+  it("says GitHub Trending comes back to whoever's own space holds it, and says the note once", async () => {
+    start(sessionWith({ personal: ["trending"] }));
     expect(await screen.findByText(TRENDING_BACK)).toBeTruthy();
-    expect(screen.getAllByText(MONEY_BACK)).toHaveLength(1);
+    expect(screen.getAllByText(TRENDING_BACK)).toHaveLength(1);
   });
 
   it("never says GitHub Trending comes back for a group's, which does not", async () => {
@@ -119,9 +178,12 @@ describe("the dashboard, a stub", () => {
   });
 
   it("speaks the reader's language", async () => {
-    start(sessionWith({ personal: ["trending"], family: ["money"] }, { locale: "zh" }));
+    start(sessionWith({ personal: ["trending"] }, { locale: "zh" }), SAMS_WEALTH);
     expect(await screen.findByRole("heading", { level: 2, name: "这里还没有内容" })).toBeTruthy();
-    expect(screen.getByText("“记账”将以“财富”的形式回来。在那之前，它的数据都保留着。")).toBeTruthy();
     expect(screen.getByText("GitHub 热门会以单独页面的形式回到你的个人空间。在那之前，它在那里的数据都保留着。")).toBeTruthy();
+    const card = await screen.findByTestId("wealth-card");
+    expect(within(card).getByRole("heading", { level: 2, name: "净资产" })).toBeTruthy();
+    expect(await within(card).findByText("≈ US$2,200.00（汇率 7.2）")).toBeTruthy();
+    expect(within(card).getByRole("link", { name: "打开财富" })).toBeTruthy();
   });
 });

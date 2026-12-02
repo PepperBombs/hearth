@@ -9,7 +9,8 @@
  * binds `@spaceId` to `space_id`; and every `${SEEN}` but `leaderboard.ts`'s
  * (step 14) is read with `detail = 'all'`, so that the second part of SEEN,
  * which gives a leaderboard's totals alone, reaches no earlier reader.
- * Steps 6 and 14 add `seen_by` and the leaderboard's places here.
+ * Step 6 added who sees a group's money (`seen_by`, `metric_people`); step
+ * 14 adds the leaderboard's places here.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -68,19 +69,31 @@ describe("SEEN's first part", () => {
     const samsSleep = await w.define(SAM, w.samsSpace, { kind: "sleep" });
     await w.log(SAM, w.samsSpace, samsSleep, { key: "sam-1", day: "2026-12-01", value: 400 });
 
-    const secrets = [MARKER, metricId, entry.id, "07:05:00+08:00", "1234.5"];
+    // Her account too, with a balance of the marker's digits.
+    const account = await w.define(LIN, w.linsSpace, { kind: "balance", name: `Account ${MARKER}`, currency: "CNY" });
+    await w.log(LIN, w.linsSpace, account, { key: `balance-${MARKER}`, day: "2026-12-01", value: 7_300_123 });
+
+    const secrets = [MARKER, metricId, account, entry.id, "07:05:00+08:00", "1234.5", "7300123"];
     const answers: { asked: string; body: string }[] = [];
     for (const path of [
       "/api/session",
       `/api/spaces/${w.samsSpace}/metrics`,
       `/api/spaces/${w.samsSpace}/metrics/${samsSleep}/entries`,
       `/api/spaces/${w.samsSpace}/metrics/${samsSleep}/days?from=2026-11-01&to=2026-12-31`,
+      `/api/spaces/${w.samsSpace}/wealth?range=all`,
+      `/api/spaces/${w.samsSpace}/balances?day=2026-12-01`,
       `/api/spaces/${w.family}/metrics`,
       `/api/spaces/${w.family}/people`,
+      `/api/spaces/${w.family}/wealth`,
+      `/api/spaces/${w.family}/balances?day=2026-12-01`,
+      `/api/spaces/${w.family}/my-entries`,
       `/api/spaces/${w.linsSpace}/metrics`,
       `/api/spaces/${w.linsSpace}/metrics/${metricId}/entries`,
       `/api/spaces/${w.linsSpace}/metrics/${metricId}/days?from=2026-11-01&to=2026-12-31&by=month`,
+      `/api/spaces/${w.linsSpace}/wealth?range=all`,
+      `/api/spaces/${w.linsSpace}/balances?day=2026-12-01`,
       `/api/spaces/${w.samsSpace}/metrics/${metricId}/entries`,
+      `/api/spaces/${w.samsSpace}/metrics/${account}/days?from=2026-11-01&to=2026-12-31`,
     ]) {
       for (const who of [SAM, KIM, NOA]) answers.push({ asked: `${who} ${path}`, body: await (await w.call(who, "GET", path)).text() });
     }
@@ -91,8 +104,87 @@ describe("SEEN's first part", () => {
     // Lin herself reads them all.
     const own = await (await w.call(LIN, "GET", `/api/spaces/${w.linsSpace}/metrics/${metricId}/entries`)).text();
     for (const secret of [MARKER, entry.id, "07:05:00+08:00", "1234.5"]) expect(own).toContain(secret);
+    expect(await (await w.call(LIN, "GET", `/api/spaces/${w.linsSpace}/wealth`)).text()).toContain("7300123");
     await expectRefusal(await w.call(SAM, "PATCH", `/api/spaces/${w.linsSpace}/entries/${entry.id}`, { note: "Seen" }), 404, "not_found");
+    await expectRefusal(
+      await w.call(SAM, "POST", `/api/spaces/${w.linsSpace}/balances`, { day: "2026-12-01", balances: [{ metricId: account, value: 1, key: "sam-1" }] }),
+      404,
+      "not_found",
+    );
     expect(w.errors).toEqual([]);
+  });
+});
+
+describe("SEEN's first part, by who sees a group's money", () => {
+  let w: NumbersWorld;
+  let everyone: string;
+  let owners: string;
+  let listed: string;
+  beforeEach(async () => {
+    w = numbersWorld();
+    const account = (name: string, audience: object) => w.define(SAM, w.family, { kind: "balance", name, currency: "USD", ...audience });
+    everyone = await account("Joint account", {});
+    owners = await account("Savings for later", { seenBy: "owners" });
+    listed = await account("Household", { seenBy: "listed", people: [{ userId: w.lin.id, mayLog: true }] });
+    for (const [metricId, key] of [[everyone, "a"], [owners, "b"], [listed, "c"]] as const) {
+      await w.log(SAM, w.family, metricId, { key, day: "2026-12-01", value: 100_00 });
+    }
+  });
+  const seenBy = (userId: string) =>
+    (w.db.prepare(`WITH seen AS (${SEEN}) SELECT metric_id FROM seen WHERE space_id = 'family' AND detail = 'all' ORDER BY metric_id`).all({ viewer: userId }) as { metric_id: string }[]).map(
+      (row) => row.metric_id,
+    );
+  const sorted = (ids: string[]) => [...ids].sort();
+
+  it("gives its owners every one, every member one seen by its members, and a listed one to those it lists alone", async () => {
+    expect(seenBy(w.sam.id)).toEqual(sorted([everyone, owners, listed]));
+    expect(seenBy(w.lin.id)).toEqual(sorted([everyone, listed]));
+    expect(seenBy(w.kim.id)).toEqual([everyone]);
+    expect(seenBy(w.noa.id)).toEqual([]);
+    // Kim, unlisted, gets 404 for the listed account and the owners' one, by every route, as for what is not there.
+    for (const metricId of [listed, owners]) {
+      for (const [method, path, body] of [
+        ["GET", `/api/spaces/${w.family}/metrics/${metricId}/entries`, undefined],
+        ["GET", `/api/spaces/${w.family}/metrics/${metricId}/days?from=2026-12-01&to=2026-12-01`, undefined],
+        ["POST", `/api/spaces/${w.family}/metrics/${metricId}/entries`, { key: "kim-1", day: "2026-12-01", value: 1 }],
+        ["POST", `/api/spaces/${w.family}/balances`, { day: "2026-12-01", balances: [{ metricId, value: 1, key: "kim-2" }] }],
+      ] as const) {
+        await expectRefusal(await w.call(KIM, method, path, body), 404, "not_found");
+      }
+    }
+    const kims = (await (await w.call(KIM, "GET", `/api/spaces/${w.family}/wealth`)).json()) as { accounts: { metric: { id: string } }[] };
+    expect(kims.accounts.map((account) => account.metric.id)).toEqual([everyone]);
+    expect(w.errors).toEqual([]);
+  });
+
+  it("lets Lin see the listed account until she leaves, and not when she is added again, until an owner lists her again", async () => {
+    expect(seenBy(w.lin.id)).toContain(listed);
+    w.db.prepare("DELETE FROM space_members WHERE space_id = 'family' AND user_id = ?").run(w.lin.id);
+    expect(seenBy(w.lin.id)).toEqual([]);
+    w.db.prepare("INSERT INTO space_members (space_id, user_id, role, created_at) VALUES ('family', ?, 'member', ?)").run(w.lin.id, "2026-12-01T05:00:00.000Z");
+    expect(seenBy(w.lin.id)).toEqual([everyone]);
+    expect((await w.call(SAM, "PATCH", `/api/spaces/${w.family}/metrics/${listed}`, { people: [{ userId: w.lin.id, mayLog: false }] })).status).toBe(200);
+    expect(seenBy(w.lin.id)).toEqual(sorted([everyone, listed]));
+  });
+
+  it("follows the account's audience and the person's role as they change, at once", async () => {
+    expect((await w.call(SAM, "PATCH", `/api/spaces/${w.family}/metrics/${listed}`, { seenBy: "members" })).status).toBe(200);
+    expect(seenBy(w.kim.id)).toEqual(sorted([everyone, listed]));
+    expect((await w.call(SAM, "PATCH", `/api/spaces/${w.family}/metrics/${everyone}`, { seenBy: "owners" })).status).toBe(200);
+    expect(seenBy(w.kim.id)).toEqual([listed]);
+    // Made an owner, Kim sees every one; a member again, as before.
+    w.db.prepare("UPDATE space_members SET role = 'owner' WHERE space_id = 'family' AND user_id = ?").run(w.kim.id);
+    expect(seenBy(w.kim.id)).toEqual(sorted([everyone, owners, listed]));
+    w.db.prepare("UPDATE space_members SET role = 'member' WHERE space_id = 'family' AND user_id = ?").run(w.kim.id);
+    expect(seenBy(w.kim.id)).toEqual([listed]);
+  });
+
+  it("tells who is named on an account to those who see it alone", async () => {
+    const people = async (who: string) =>
+      ((await (await w.call(who, "GET", `/api/spaces/${w.family}/metrics`)).json()) as { metrics: { id: string; people: unknown[] }[] }).metrics.map((metric) => [metric.id, metric.people]);
+    expect(await people(LIN)).toEqual(expect.arrayContaining([[listed, [{ userId: w.lin.id, mayLog: true }]]]));
+    expect((await people(KIM)).map(([id]) => id)).toEqual([everyone]);
+    expect(JSON.stringify(await people(KIM))).not.toContain(w.lin.id);
   });
 });
 

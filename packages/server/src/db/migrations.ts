@@ -570,6 +570,501 @@ export const MIGRATIONS: readonly Migration[] = [
       END;
     `,
   },
+  {
+    // Wealth (docs/quantified.md, "Wealth" and "Data model"): an account's type, who in a group
+    // sees and logs its money, a space's rate, budgets, and what a move from a deleted app did.
+    // Their SQL is in src/numbers alone (numbers/seen.test.ts).
+    id: 14,
+    name: "wealth",
+    sql: `
+      -- Migration 14: wealth (docs/quantified.md).
+      ALTER TABLE metrics ADD COLUMN account TEXT CHECK (account IS NULL      -- a balance's type
+        OR account IN ('cash', 'checking', 'savings', 'credit', 'investment', 'loan', 'other'));
+      -- Who in a group sees its own money metric: every member, its owners, or its owners and the
+      -- people metric_people lists. Always 'members' in a personal space.
+      ALTER TABLE metrics ADD COLUMN seen_by TEXT NOT NULL DEFAULT 'members'
+        CHECK (seen_by IN ('members', 'owners', 'listed'));
+
+      -- Members, besides its owners, who see a group's money metric ('listed'), or log one its
+      -- owners log ('may_log'). Leaving the group takes them off.
+      CREATE TABLE metric_people (
+        space_id   TEXT NOT NULL,
+        metric_id  TEXT NOT NULL,
+        user_id    TEXT NOT NULL,
+        may_log    INTEGER NOT NULL DEFAULT 0 CHECK (may_log IN (0, 1)),
+        created_by TEXT NOT NULL REFERENCES users (id),   -- the owner who chose them, or who added Money
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (space_id, metric_id, user_id),
+        FOREIGN KEY (space_id, metric_id) REFERENCES metrics (space_id, id) ON DELETE CASCADE,
+        FOREIGN KEY (space_id, user_id) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE
+      ) STRICT;
+
+      -- Yuan to a dollar, for totals across the two; set by the space's owners.
+      ALTER TABLE spaces ADD COLUMN cny_per_usd REAL CHECK (cny_per_usd IS NULL OR cny_per_usd BETWEEN 0.01 AND 1000);
+
+      CREATE TABLE budgets (                             -- a month's, for one category of spending
+        space_id   TEXT NOT NULL,
+        metric_id  TEXT NOT NULL,
+        category   TEXT NOT NULL CHECK (length(category) BETWEEN 1 AND 40),
+        amount     REAL NOT NULL CHECK (amount >= 0),    -- in cents or fen
+        currency   TEXT NOT NULL CHECK (length(currency) = 3),
+        created_by TEXT NOT NULL REFERENCES users (id),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (space_id, metric_id, category),
+        FOREIGN KEY (space_id, metric_id) REFERENCES metrics (space_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      CREATE TABLE moves (                               -- what a move from a deleted app did
+        space_id      TEXT NOT NULL REFERENCES spaces (id) ON DELETE CASCADE,
+        source_app_id TEXT NOT NULL,                     -- the held install, no key: it goes
+        what          TEXT NOT NULL CHECK (what IN ('money', 'trending')),
+        created_by    TEXT NOT NULL REFERENCES users (id),             -- who had added the app
+        counts        TEXT NOT NULL CHECK (json_valid(counts)),        -- counts, never values
+        moved_at      TEXT NOT NULL,
+        PRIMARY KEY (space_id, source_app_id)
+      ) STRICT;
+    `,
+  },
+  {
+    // Money's data moved into Wealth (docs/quantified.md, "Wealth", "The move, settled"): read
+    // once from the held rows, which stay until migration 18 drops them. Tried against a port of
+    // Money's own ledger in src/db/money-moved.test.ts.
+    id: 15,
+    name: "money-moved",
+    sql: `
+      -- Migration 15: Money's data moved into Wealth (docs/quantified.md, "Wealth", "The move, settled").
+      -- For each held Money: its accounts become Balance metrics in its space; its balances are Money's
+      -- balanceOn on every day its ledger changed, up to the day after the move in UTC; its expenses and
+      -- income become entries of Spending and Income; its budgets merge into that Spending. Each is seen
+      -- by exactly who could open that Money and logged by who could change it. It reads the held rows
+      -- once and changes none of them (migration 18 drops them), never fails on a value Money's store
+      -- took, and counts in moves, never as a value, what it could not carry. Its working tables (mm_*)
+      -- are temporary and dropped at its end.
+
+      -- When: the move's time and the last day a balance is carried to; and the white space
+      -- JavaScript's trim() takes off, as Money trimmed a name.
+      CREATE TEMP TABLE mm_when AS
+      SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS at, date('now', '+1 day') AS horizon,
+             char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202,
+                  8232, 8233, 8239, 8287, 12288, 65279) AS ws;
+
+      -- The held Moneys. A held one without its install (none is) is read as the narrowest: seen by
+      -- owners alone, hidden from the model.
+      CREATE TEMP TABLE mm_apps AS
+      SELECT h.space_id, h.app_id, h.created_by, s.kind AS space_kind,
+             coalesce(a.member_access, 'none') AS member_access, a.removed_at,
+             coalesce(a.assistant, 0) AS assistant, coalesce(a.created_at, '') AS added_at,
+             st.data AS settings, st.updated_at AS settings_at
+        FROM held_apps h
+        JOIN spaces s ON s.id = h.space_id
+        LEFT JOIN space_apps a ON a.space_id = h.space_id AND a.app_id = h.app_id
+        LEFT JOIN app_settings st ON st.space_id = h.space_id AND st.app_id = h.app_id AND st.user_id IS NULL
+       WHERE h.what = 'money';
+
+      -- Their rows, numbered as Money listed them (n), of which it read the first 5000 of each
+      -- collection; NUL characters taken out of the JSON, where each is a backslash and u0000, an
+      -- escaped backslash being two (SQLite's length() stops at a NUL).
+      CREATE TEMP TABLE mm_rows AS
+      SELECT space_id, app_id, id, collection, created_by, updated_by, created_at, updated_at, n,
+             CASE WHEN json_valid(cleaned) THEN cleaned ELSE data END AS data
+        FROM (SELECT r.space_id, r.app_id, r.id, r.collection, r.created_by, r.updated_by, r.created_at, r.updated_at, r.data,
+                     replace(replace(replace(r.data, char(92, 92), char(1)), char(92) || 'u0000', ''), char(1), char(92, 92)) AS cleaned,
+                     row_number() OVER (PARTITION BY r.space_id, r.app_id, r.collection ORDER BY r.created_at, r.rowid) AS n
+                FROM app_rows r
+                JOIN mm_apps m ON m.space_id = r.space_id AND m.app_id = r.app_id
+               WHERE r.collection IN ('accounts', 'transactions', 'balances', 'budgets'));
+
+      -- Accounts, read as Money read them (page.html:569-575, 641): an empty name is none ("Unknown
+      -- account"), an unknown type "other", an unknown currency US dollars; the opening, 0 when it is
+      -- not a number, is what it held at the end of the day it was added, timed by created_at.
+      -- y is an amount in cents before rounding; a day is the real date, else its month's last day,
+      -- else the day the row was written.
+      CREATE TEMP TABLE mm_accounts AS
+      SELECT a.*,
+             CASE WHEN raw_day IS NULL THEN substr(created_at, 1, 10)
+                  WHEN date(raw_day) IS raw_day THEN raw_day
+                  ELSE coalesce(date(substr(raw_day, 1, 7) || '-01', '+1 month', '-1 day'), substr(created_at, 1, 10))
+             END AS day,
+             raw_day IS NOT NULL AND date(raw_day) IS NOT raw_day AS day_moved,
+             CAST(CASE WHEN y - floor(y) >= 0.5 THEN floor(y) + 1 ELSE floor(y) END AS INTEGER) AS cents
+        FROM (SELECT r.space_id, r.app_id, r.id AS row_id, r.n, r.created_by, r.created_at, r.updated_at,
+                     CASE WHEN json_type(r.data, '$.name') = 'text' THEN trim(json_extract(r.data, '$.name'), w.ws) END AS full_name,
+                     CASE WHEN json_type(r.data, '$.type') = 'text'
+                           AND json_extract(r.data, '$.type') IN ('cash', 'checking', 'savings', 'credit', 'investment', 'loan', 'other')
+                          THEN json_extract(r.data, '$.type') ELSE 'other' END AS account,
+                     CASE WHEN json_type(r.data, '$.currency') = 'text' AND json_extract(r.data, '$.currency') = 'CNY' THEN 'CNY' ELSE 'USD' END AS currency,
+                     CASE WHEN json_type(r.data, '$.opening') IN ('integer', 'real') THEN json_extract(r.data, '$.opening') * 100 ELSE 0 END AS y,
+                     CASE WHEN json_type(r.data, '$.openedOn') = 'text'
+                           AND json_extract(r.data, '$.openedOn') GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+                          THEN substr(json_extract(r.data, '$.openedOn'), 1, 10) END AS raw_day,
+                     json_type(r.data, '$.archived') = 'true' AS closed
+                FROM mm_rows r, mm_when w
+               WHERE r.collection = 'accounts' AND r.n <= 5000) a;
+
+      -- Balances written down: of an account Money knew, on a date, with a number (else Money skipped it).
+      CREATE TEMP TABLE mm_written AS
+      SELECT b.*,
+             CASE WHEN raw_day IS NULL THEN substr(created_at, 1, 10)
+                  WHEN date(raw_day) IS raw_day THEN raw_day
+                  ELSE coalesce(date(substr(raw_day, 1, 7) || '-01', '+1 month', '-1 day'), substr(created_at, 1, 10))
+             END AS day,
+             raw_day IS NOT NULL AND date(raw_day) IS NOT raw_day AS day_moved,
+             CAST(CASE WHEN y - floor(y) >= 0.5 THEN floor(y) + 1 ELSE floor(y) END AS INTEGER) AS cents
+        FROM (SELECT r.space_id, r.app_id, r.id AS row_id, r.n, r.created_by, r.updated_by, r.created_at, r.updated_at,
+                     CASE WHEN json_type(r.data, '$.account') = 'text' THEN json_extract(r.data, '$.account') END AS account,
+                     CASE WHEN json_type(r.data, '$.date') = 'text'
+                           AND json_extract(r.data, '$.date') GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+                          THEN substr(json_extract(r.data, '$.date'), 1, 10) END AS raw_day,
+                     CASE WHEN json_type(r.data, '$.balance') IN ('integer', 'real') THEN json_extract(r.data, '$.balance') * 100 END AS y
+                FROM mm_rows r
+               WHERE r.collection = 'balances') b;
+      ALTER TABLE mm_written ADD COLUMN ok INTEGER NOT NULL DEFAULT 0;
+      UPDATE mm_written SET ok = 1
+       WHERE n <= 5000 AND raw_day IS NOT NULL AND y IS NOT NULL AND abs(cents) < 1000000000000
+         AND EXISTS (SELECT 1 FROM mm_accounts a WHERE a.space_id = mm_written.space_id AND a.app_id = mm_written.app_id AND a.row_id = mm_written.account);
+
+      -- Entries: expense, income, transfer or adjust, each moving the accounts Money knew of by
+      -- Money's effects() (page.html:590-607), y the first account's, y_to a transfer's other's.
+      CREATE TEMP TABLE mm_txs AS
+      SELECT t.*,
+             CASE WHEN raw_day IS NULL THEN substr(created_at, 1, 10)
+                  WHEN date(raw_day) IS raw_day THEN raw_day
+                  ELSE coalesce(date(substr(raw_day, 1, 7) || '-01', '+1 month', '-1 day'), substr(created_at, 1, 10))
+             END AS day,
+             raw_day IS NOT NULL AND date(raw_day) IS NOT raw_day AS day_moved,
+             CAST(CASE WHEN y - floor(y) >= 0.5 THEN floor(y) + 1 ELSE floor(y) END AS INTEGER) AS cents,
+             CAST(CASE WHEN y_to - floor(y_to) >= 0.5 THEN floor(y_to) + 1 ELSE floor(y_to) END AS INTEGER) AS cents_to,
+             EXISTS (SELECT 1 FROM mm_accounts a WHERE a.space_id = t.space_id AND a.app_id = t.app_id AND a.row_id = t.account) AS from_known,
+             kind = 'transfer' AND EXISTS (SELECT 1 FROM mm_accounts a WHERE a.space_id = t.space_id AND a.app_id = t.app_id AND a.row_id = t.to_account) AS to_known
+        FROM (SELECT r.space_id, r.app_id, r.id AS row_id, r.n, r.created_by, r.created_at, r.updated_at, kind, account, to_account, category, note, raw_day,
+                     CASE kind WHEN 'expense' THEN -abs(amount) WHEN 'income' THEN abs(amount) WHEN 'transfer' THEN -abs(amount) ELSE amount END * 100 AS y,
+                     CASE WHEN kind = 'transfer' THEN abs(coalesce(to_amount, amount)) * 100 END AS y_to
+                FROM (SELECT r.*,
+                             CASE WHEN json_type(r.data, '$.kind') = 'text' THEN json_extract(r.data, '$.kind') END AS kind,
+                             CASE WHEN json_type(r.data, '$.amount') IN ('integer', 'real') THEN json_extract(r.data, '$.amount') END AS amount,
+                             CASE WHEN json_type(r.data, '$.account') = 'text' THEN json_extract(r.data, '$.account') END AS account,
+                             CASE WHEN json_type(r.data, '$.toAccount') = 'text' THEN json_extract(r.data, '$.toAccount') END AS to_account,
+                             CASE WHEN json_type(r.data, '$.toAmount') IN ('integer', 'real') THEN json_extract(r.data, '$.toAmount') END AS to_amount,
+                             CASE WHEN json_type(r.data, '$.category') = 'text' THEN trim(json_extract(r.data, '$.category'), w.ws) END AS category,
+                             CASE WHEN json_type(r.data, '$.note') = 'text' THEN trim(json_extract(r.data, '$.note'), w.ws) END AS note,
+                             CASE WHEN json_type(r.data, '$.date') = 'text'
+                                   AND json_extract(r.data, '$.date') GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+                                  THEN substr(json_extract(r.data, '$.date'), 1, 10) END AS raw_day
+                        FROM mm_rows r, mm_when w
+                       WHERE r.collection = 'transactions') r) t;
+      -- Read: a kind Money knew, a number under 10^12 cents, and an account Money knew (one of a
+      -- transfer's two at least).
+      ALTER TABLE mm_txs ADD COLUMN ok INTEGER NOT NULL DEFAULT 0;
+      UPDATE mm_txs SET ok = 1
+       WHERE n <= 5000 AND kind IN ('expense', 'income', 'transfer', 'adjust') AND y IS NOT NULL
+         AND abs(cents) < 1000000000000 AND (kind <> 'transfer' OR abs(cents_to) < 1000000000000)
+         AND (from_known OR to_known);
+
+      -- What moved each account on each day up to the day after the move: every entry read, upcoming
+      -- expenses and income kept out of balances, later transfers and corrections not carried.
+      CREATE TEMP TABLE mm_moves AS
+      SELECT t.space_id, t.app_id, t.account, t.day, t.created_at AS at, t.created_by, t.n, t.cents
+        FROM mm_txs t, mm_when w WHERE t.ok AND t.from_known AND t.day <= w.horizon
+      UNION ALL
+      SELECT t.space_id, t.app_id, t.to_account, t.day, t.created_at, t.created_by, t.n, t.cents_to
+        FROM mm_txs t, mm_when w WHERE t.ok AND t.to_known AND t.day <= w.horizon;
+      CREATE INDEX temp.mm_moves_by_day ON mm_moves (space_id, app_id, account, day);
+
+      -- The balances Money's balanceOn starts from: each account's written balance of a day, the last
+      -- Money listed, and its opening on the day it was added unless a balance was written for that day.
+      CREATE TEMP TABLE mm_snaps AS
+      SELECT space_id, app_id, account, day, cents AS value, updated_at AS at, updated_by AS writer
+        FROM (SELECT b.*, row_number() OVER (PARTITION BY b.space_id, b.app_id, b.account, b.day ORDER BY b.n DESC) AS last
+                FROM mm_written b, mm_when w WHERE b.ok AND b.day <= w.horizon)
+       WHERE last = 1
+      UNION ALL
+      SELECT a.space_id, a.app_id, a.row_id, a.day, CASE WHEN abs(a.cents) < 1000000000000 THEN a.cents ELSE 0 END, a.created_at, a.created_by
+        FROM mm_accounts a, mm_when w
+       WHERE a.day <= w.horizon
+         AND NOT EXISTS (SELECT 1 FROM mm_written b WHERE b.ok AND b.space_id = a.space_id AND b.app_id = a.app_id
+                            AND b.account = a.row_id AND b.day = a.day);
+      CREATE INDEX temp.mm_snaps_by_day ON mm_snaps (space_id, app_id, account, day);
+
+      -- An account's balance at the end of day p.day, up to the day after the move: Money's balanceOn.
+      -- s is the last balance written on or before it (an opening counts, timed by created_at); before
+      -- any, what entries moved up to then. A day an entry moved it is money_ledger, else money.
+      CREATE TEMP TABLE mm_points AS
+      SELECT p.space_id, p.app_id, p.account, p.day,
+             coalesce(s.value
+                        + (SELECT coalesce(sum(e.cents), 0) FROM mm_moves e WHERE e.space_id = p.space_id
+                            AND e.app_id = p.app_id AND e.account = p.account AND e.day = s.day AND e.at > s.at)
+                        + (SELECT coalesce(sum(e.cents), 0) FROM mm_moves e WHERE e.space_id = p.space_id
+                            AND e.app_id = p.app_id AND e.account = p.account AND e.day > s.day AND e.day <= p.day),
+                      (SELECT coalesce(sum(e.cents), 0) FROM mm_moves e WHERE e.space_id = p.space_id
+                          AND e.app_id = p.app_id AND e.account = p.account AND e.day <= p.day)) AS value,
+             CASE WHEN EXISTS (SELECT 1 FROM mm_moves e WHERE e.space_id = p.space_id AND e.app_id = p.app_id
+                                  AND e.account = p.account AND e.day = p.day) THEN 'money_ledger' ELSE 'money' END AS source,
+             -- Written by whoever wrote the day's last balance or entry, at that time.
+             (SELECT writer FROM (SELECT x.at, 1 AS written, 0 AS n, x.writer FROM mm_snaps x
+                                    WHERE x.space_id = p.space_id AND x.app_id = p.app_id AND x.account = p.account AND x.day = p.day
+                                  UNION ALL
+                                  SELECT e.at, 0, e.n, e.created_by FROM mm_moves e
+                                    WHERE e.space_id = p.space_id AND e.app_id = p.app_id AND e.account = p.account AND e.day = p.day)
+               ORDER BY at DESC, written DESC, n DESC LIMIT 1) AS writer,
+             (SELECT max(at) FROM (SELECT x.at FROM mm_snaps x
+                                    WHERE x.space_id = p.space_id AND x.app_id = p.app_id AND x.account = p.account AND x.day = p.day
+                                  UNION ALL
+                                  SELECT e.at FROM mm_moves e
+                                    WHERE e.space_id = p.space_id AND e.app_id = p.app_id AND e.account = p.account AND e.day = p.day)) AS at
+        FROM (SELECT space_id, app_id, account, day FROM mm_snaps
+              UNION
+              SELECT space_id, app_id, account, day FROM mm_moves) p
+        LEFT JOIN mm_snaps s ON s.space_id = p.space_id AND s.app_id = p.app_id AND s.account = p.account
+         AND s.day = (SELECT max(x.day) FROM mm_snaps x WHERE x.space_id = p.space_id AND x.app_id = p.app_id
+                         AND x.account = p.account AND x.day <= p.day);
+
+      -- Who could open each Money in a group, and who could change it: its owners always, any other
+      -- member by their exception, else by what members got (member_access).
+      CREATE TEMP TABLE mm_levels AS
+      SELECT a.space_id, a.app_id, m.user_id,
+             CASE WHEN m.role = 'owner' THEN 'owner' ELSE coalesce(x.level, a.member_access) END AS level
+        FROM mm_apps a
+        JOIN space_members m ON m.space_id = a.space_id
+        LEFT JOIN app_access x ON x.space_id = a.space_id AND x.app_id = a.app_id AND x.user_id = m.user_id
+       WHERE a.space_kind = 'group';
+
+      -- Who sees what was moved: every member where every member could open it, newcomers too; its
+      -- owners where no one else could; else its owners and the people listed. Who logs it: everyone
+      -- who sees it where each of them could change it, newcomers too; else its owners and each person
+      -- who could, may_log. No audience grows or shrinks.
+      CREATE TEMP TABLE mm_audiences AS
+      SELECT space_id, app_id, seen_by,
+             CASE WHEN space_kind = 'personal' THEN 'members'
+                  WHEN seen_by = 'members' AND member_access = 'edit' AND NOT viewers THEN 'members'
+                  WHEN seen_by = 'listed' AND NOT viewers THEN 'members'
+                  ELSE 'owners' END AS loggers
+        FROM (SELECT a.space_id, a.app_id, a.space_kind, a.member_access,
+                     CASE WHEN a.space_kind = 'personal' THEN 'members'
+                          WHEN a.member_access IN ('view', 'edit') AND NOT EXISTS (SELECT 1 FROM mm_levels l
+                                 WHERE l.space_id = a.space_id AND l.app_id = a.app_id AND l.level = 'none') THEN 'members'
+                          WHEN NOT EXISTS (SELECT 1 FROM mm_levels l
+                                 WHERE l.space_id = a.space_id AND l.app_id = a.app_id AND l.level IN ('view', 'edit')) THEN 'owners'
+                          ELSE 'listed' END AS seen_by,
+                     EXISTS (SELECT 1 FROM mm_levels l WHERE l.space_id = a.space_id AND l.app_id = a.app_id AND l.level = 'view') AS viewers
+                FROM mm_apps a);
+
+      CREATE TEMP TABLE mm_listed AS
+      SELECT l.space_id, l.app_id, l.user_id, l.level = 'edit' AS may_log
+        FROM mm_levels l JOIN mm_audiences d ON d.space_id = l.space_id AND d.app_id = l.app_id
+       WHERE (d.seen_by = 'listed' AND l.level IN ('view', 'edit'))
+          OR (d.seen_by = 'members' AND d.loggers = 'owners' AND l.level = 'edit');
+
+      -- Each Money's audience as one text: Moneys of a space with the same one share one pair of
+      -- Spending and Income; a narrower one gets its own.
+      CREATE TEMP TABLE mm_keys AS
+      SELECT d.space_id, d.app_id, d.seen_by, d.loggers,
+             d.seen_by || '|' || d.loggers || '|' || coalesce((SELECT group_concat(l.user_id || ':' || l.may_log, ',' ORDER BY l.user_id)
+                                                                FROM mm_listed l WHERE l.space_id = d.space_id AND l.app_id = d.app_id), '') AS audience
+        FROM mm_audiences d;
+
+      -- Expenses and income, as entries of Spending and Income: of an account Money knew, in its
+      -- currency, on their own days, upcoming ones too; a category is a tag, cut to 40, a note cut to 500.
+      CREATE TEMP TABLE mm_flows AS
+      SELECT t.space_id, t.app_id, k.audience, t.kind, t.row_id, t.n, t.created_by, t.created_at, t.updated_at, t.day, t.day_moved,
+             CASE t.kind WHEN 'expense' THEN -t.cents ELSE t.cents END AS value, a.currency,
+             CASE WHEN t.category = '' THEN NULL ELSE trim(substr(t.category, 1, 40), w.ws) END AS tag,
+             CASE WHEN t.note = '' THEN NULL ELSE trim(substr(t.note, 1, 500), w.ws) END AS note,
+             coalesce(length(t.category) > 40, 0) + coalesce(length(t.note) > 500, 0) AS cut
+        FROM mm_txs t
+        JOIN mm_accounts a ON a.space_id = t.space_id AND a.app_id = t.app_id AND a.row_id = t.account
+        JOIN mm_keys k ON k.space_id = t.space_id AND k.app_id = t.app_id, mm_when w
+       WHERE t.ok AND t.kind IN ('expense', 'income');
+
+      -- Budgets: a category and a number from 0 up, in Money's main currency (base); the last written
+      -- of a category wins among the Moneys that share a Spending.
+      CREATE TEMP TABLE mm_budgets AS
+      SELECT b.*, CAST(CASE WHEN y - floor(y) >= 0.5 THEN floor(y) + 1 ELSE floor(y) END AS INTEGER) AS cents
+        FROM (SELECT r.space_id, r.app_id, k.audience, r.id AS row_id, r.n, r.created_by, r.updated_at,
+                     CASE WHEN json_type(r.data, '$.category') = 'text' THEN trim(json_extract(r.data, '$.category'), w.ws) END AS full_category,
+                     CASE WHEN json_type(r.data, '$.amount') IN ('integer', 'real') THEN json_extract(r.data, '$.amount') * 100 END AS y,
+                     CASE WHEN json_extract(m.settings, '$.base') = 'CNY' THEN 'CNY' ELSE 'USD' END AS currency
+                FROM mm_rows r
+                JOIN mm_apps m ON m.space_id = r.space_id AND m.app_id = r.app_id
+                JOIN mm_keys k ON k.space_id = r.space_id AND k.app_id = r.app_id, mm_when w
+               WHERE r.collection = 'budgets') b;
+      ALTER TABLE mm_budgets ADD COLUMN ok INTEGER NOT NULL DEFAULT 0;
+      UPDATE mm_budgets SET ok = 1
+       WHERE n <= 5000 AND full_category IS NOT NULL AND full_category <> '' AND y IS NOT NULL AND y >= 0 AND cents < 1000000000000;
+
+      -- The metrics to make: an account each, in the order Money listed them, then each audience's
+      -- Spending (where it has expenses or budgets) and Income (where it has income), archived when
+      -- every Money behind it was removed, hidden from the model when any was left out for it.
+      CREATE TEMP TABLE mm_new AS
+      SELECT a.space_id, 0 AS ord, m.added_at AS ord_at, a.n AS ord_n, a.row_id AS ref, k.audience, a.app_id,
+             'balance' AS kind,
+             CASE WHEN a.full_name IS NULL OR a.full_name = '' THEN NULL ELSE trim(substr(a.full_name, 1, 60), w.ws) END AS name,
+             a.currency, a.account, 'last' AS daily, 'higher' AS better,
+             CASE WHEN m.assistant = 0 THEN 'hidden' ELSE 'log' END AS model,
+             k.seen_by, k.loggers,
+             CASE WHEN a.closed THEN a.updated_at ELSE m.removed_at END AS archived_at,
+             a.created_by, a.created_at, a.updated_at
+        FROM mm_accounts a
+        JOIN mm_apps m ON m.space_id = a.space_id AND m.app_id = a.app_id
+        JOIN mm_keys k ON k.space_id = a.space_id AND k.app_id = a.app_id, mm_when w
+      UNION ALL
+      SELECT g.space_id, CASE g.kind WHEN 'spending' THEN 1 ELSE 2 END, g.first_at, 0, g.kind || '|' || g.audience, g.audience, g.first_app,
+             g.kind, NULL, NULL, NULL, 'sum', CASE g.kind WHEN 'spending' THEN 'lower' ELSE 'higher' END,
+             CASE WHEN g.hidden THEN 'hidden' ELSE 'log' END, g.seen_by, g.loggers,
+             CASE WHEN g.open = 0 THEN g.removed_at END, g.created_by, w.at, w.at
+        FROM (SELECT k.space_id, k.audience, f.kind, k.seen_by, k.loggers,
+                     min(m.added_at) AS first_at, min(m.assistant) = 0 AS hidden,
+                     sum(m.removed_at IS NULL) AS open, max(m.removed_at) AS removed_at,
+                     (SELECT m2.app_id FROM mm_apps m2 JOIN mm_keys k2 ON k2.space_id = m2.space_id AND k2.app_id = m2.app_id
+                       WHERE k2.space_id = k.space_id AND k2.audience = k.audience ORDER BY m2.added_at, m2.app_id LIMIT 1) AS first_app,
+                     (SELECT m2.created_by FROM mm_apps m2 JOIN mm_keys k2 ON k2.space_id = m2.space_id AND k2.app_id = m2.app_id
+                       WHERE k2.space_id = k.space_id AND k2.audience = k.audience ORDER BY m2.added_at, m2.app_id LIMIT 1) AS created_by
+                FROM mm_keys k
+                JOIN mm_apps m ON m.space_id = k.space_id AND m.app_id = k.app_id
+                JOIN (SELECT 'spending' AS kind UNION ALL SELECT 'income') f
+               WHERE (f.kind = 'spending' AND (EXISTS (SELECT 1 FROM mm_flows x WHERE x.space_id = k.space_id AND x.audience = k.audience AND x.kind = 'expense')
+                                             OR EXISTS (SELECT 1 FROM mm_budgets x WHERE x.ok AND x.space_id = k.space_id AND x.audience = k.audience)))
+                  OR (f.kind = 'income' AND EXISTS (SELECT 1 FROM mm_flows x WHERE x.space_id = k.space_id AND x.audience = k.audience AND x.kind = 'income'))
+               GROUP BY k.space_id, k.audience, f.kind, k.seen_by, k.loggers) g, mm_when w;
+
+      -- Their IDs, 'k-u' and a number: shortId never writes a "u", so none is taken already; their
+      -- places after the space's other metrics, and the seven colours in turn.
+      CREATE TEMP TABLE mm_metrics AS
+      SELECT n.*, 'k-u' || printf('%09d', n.rn) AS id,
+             coalesce((SELECT max(x.position) + 1 FROM metrics x WHERE x.space_id = n.space_id), 0) + n.rn - 1 AS position,
+             json_extract('["green", "purple", "teal", "amber", "pink", "orange", "blue"]', '$[' || ((n.rn - 1) % 7) || ']') AS color
+        FROM (SELECT *, row_number() OVER (PARTITION BY space_id ORDER BY ord, ord_at, app_id, ord_n, ref) AS rn FROM mm_new) n;
+
+      INSERT INTO metrics (space_id, id, created_by, kind, name, unit, currency, daily, better, target, target_per, color, model,
+                           loggers, position, archived_at, created_at, updated_at, account, seen_by)
+      SELECT space_id, id, created_by, kind, name, NULL, currency, daily, better, NULL, 'day', color, model,
+             loggers, position, archived_at, created_at, updated_at, account, seen_by
+        FROM mm_metrics;
+
+      -- Who is listed on each, chosen by whoever had added that Money.
+      INSERT INTO metric_people (space_id, metric_id, user_id, may_log, created_by, created_at)
+      SELECT x.space_id, x.id, l.user_id, l.may_log, m.created_by, w.at
+        FROM mm_metrics x
+        JOIN mm_listed l ON l.space_id = x.space_id AND l.app_id = x.app_id
+        JOIN mm_apps m ON m.space_id = x.space_id AND m.app_id = x.app_id, mm_when w;
+
+      -- The entries: each account's balances, then Spending and Income, 'e-u' and a number each.
+      CREATE TEMP TABLE mm_entries AS
+      SELECT x.space_id, x.id AS metric_id, p.writer AS created_by, p.day, p.value, a.currency, NULL AS tag, NULL AS note,
+             p.source, p.day AS source_key, p.at AS created_at, p.at AS updated_at, 0 AS ord, p.account AS ref
+        FROM mm_points p
+        JOIN mm_accounts a ON a.space_id = p.space_id AND a.app_id = p.app_id AND a.row_id = p.account
+        JOIN mm_metrics x ON x.space_id = p.space_id AND x.ref = p.account AND x.kind = 'balance'
+      UNION ALL
+      SELECT f.space_id, x.id, f.created_by, f.day, f.value, f.currency, f.tag, f.note,
+             'money', f.row_id, f.created_at, f.updated_at, 1, f.row_id
+        FROM mm_flows f
+        JOIN mm_metrics x ON x.space_id = f.space_id AND x.ref = CASE f.kind WHEN 'expense' THEN 'spending' ELSE 'income' END || '|' || f.audience;
+
+      INSERT INTO entries (space_id, id, metric_id, created_by, day, at, value, currency, tag, note, source, source_key, created_at, updated_at)
+      SELECT space_id, 'e-u' || printf('%09d', row_number() OVER (PARTITION BY space_id ORDER BY ord, metric_id, day, ref)), metric_id,
+             created_by, day, NULL, value, currency, tag, note, source,
+             CASE WHEN length(source_key) <= 100 THEN source_key
+                  ELSE 'e-u' || printf('%09d', row_number() OVER (PARTITION BY space_id ORDER BY ord, metric_id, day, ref)) END,
+             created_at, updated_at
+        FROM mm_entries;
+
+      -- Budgets, into each audience's Spending.
+      INSERT INTO budgets (space_id, metric_id, category, amount, currency, created_by, updated_at)
+      SELECT space_id, metric_id, category, cents, currency, created_by, updated_at
+        FROM (SELECT b.space_id, x.id AS metric_id, trim(substr(b.full_category, 1, 40), w.ws) AS category, b.cents, b.currency,
+                     b.created_by, b.updated_at,
+                     row_number() OVER (PARTITION BY b.space_id, x.id, trim(substr(b.full_category, 1, 40), w.ws)
+                                        ORDER BY b.updated_at DESC, b.n DESC, b.app_id DESC) AS last
+                FROM mm_budgets b
+                JOIN mm_metrics x ON x.space_id = b.space_id AND x.ref = 'spending|' || b.audience, mm_when w
+               WHERE b.ok)
+       WHERE last = 1;
+
+      -- Each space's rate: the newest in range among its Moneys; 7.2, what Money showed, where one set
+      -- none; none where each was out of range.
+      CREATE TEMP TABLE mm_rates AS
+      SELECT space_id,
+             (SELECT json_extract(m.settings, '$.rate') FROM mm_apps m
+               WHERE m.space_id = s.space_id AND json_type(m.settings, '$.rate') IN ('integer', 'real')
+                 AND json_extract(m.settings, '$.rate') BETWEEN 0.01 AND 1000
+               ORDER BY m.settings_at DESC, m.added_at DESC, m.app_id DESC LIMIT 1) AS in_range,
+             EXISTS (SELECT 1 FROM mm_apps m WHERE m.space_id = s.space_id
+                       AND coalesce(json_type(m.settings, '$.rate'), '') NOT IN ('integer', 'real')) AS unset
+        FROM (SELECT DISTINCT space_id FROM mm_apps) s;
+
+      UPDATE spaces
+         SET cny_per_usd = (SELECT coalesce(r.in_range, CASE WHEN r.unset THEN 7.2 END) FROM mm_rates r WHERE r.space_id = spaces.id)
+       WHERE id IN (SELECT space_id FROM mm_rates);
+
+      -- Each person's currency, from their own Money's main currency (the newest set), where they have
+      -- chosen none.
+      UPDATE users
+         SET currency = (SELECT CASE WHEN json_extract(m.settings, '$.base') = 'CNY' THEN 'CNY' ELSE 'USD' END
+                           FROM mm_apps m JOIN spaces s ON s.id = m.space_id
+                          WHERE s.kind = 'personal' AND s.created_by = users.id
+                          ORDER BY m.settings_at IS NULL, m.settings_at DESC, m.added_at DESC, m.app_id DESC LIMIT 1)
+       WHERE currency IS NULL
+         AND EXISTS (SELECT 1 FROM mm_apps m JOIN spaces s ON s.id = m.space_id WHERE s.kind = 'personal' AND s.created_by = users.id);
+
+      -- What each move did, for its space's owners: counts, never values.
+      INSERT INTO moves (space_id, source_app_id, what, created_by, counts, moved_at)
+      SELECT m.space_id, m.app_id, 'money', m.created_by,
+             json_object(
+               'accounts', (SELECT count(*) FROM mm_accounts a WHERE a.space_id = m.space_id AND a.app_id = m.app_id),
+               'entries', (SELECT count(*) FROM mm_txs t WHERE t.space_id = m.space_id AND t.app_id = m.app_id AND t.ok
+                             AND (t.kind IN ('expense', 'income') AND t.from_known OR t.day <= w.horizon)),
+               'upcoming', (SELECT count(*) FROM mm_flows f WHERE f.space_id = m.space_id AND f.app_id = m.app_id AND f.day > w.horizon),
+               'notes', (SELECT count(*) FROM mm_txs t WHERE t.space_id = m.space_id AND t.app_id = m.app_id AND t.ok
+                           AND t.kind IN ('transfer', 'adjust') AND t.day <= w.horizon AND t.note <> ''),
+               'later', (SELECT count(*) FROM mm_written b WHERE b.space_id = m.space_id AND b.app_id = m.app_id AND b.ok AND b.day > w.horizon)
+                      + (SELECT count(*) FROM mm_txs t WHERE t.space_id = m.space_id AND t.app_id = m.app_id AND t.ok
+                           AND t.kind IN ('transfer', 'adjust') AND t.day > w.horizon)
+                      + (SELECT count(*) FROM mm_accounts a WHERE a.space_id = m.space_id AND a.app_id = m.app_id AND a.day > w.horizon
+                           AND NOT EXISTS (SELECT 1 FROM mm_written b WHERE b.ok AND b.space_id = a.space_id AND b.app_id = a.app_id
+                                             AND b.account = a.row_id AND b.day = a.day)),
+               'after', w.horizon,
+               'unread', (SELECT count(*) FROM mm_rows r WHERE r.space_id = m.space_id AND r.app_id = m.app_id AND r.n > 5000)
+                       + (SELECT count(*) FROM mm_written b WHERE b.space_id = m.space_id AND b.app_id = m.app_id AND NOT b.ok AND b.n <= 5000)
+                       + (SELECT count(*) FROM mm_txs t WHERE t.space_id = m.space_id AND t.app_id = m.app_id AND t.n <= 5000
+                            AND (NOT t.ok OR (t.kind IN ('expense', 'income') AND NOT t.from_known)))
+                       + (SELECT count(*) FROM mm_budgets b WHERE b.space_id = m.space_id AND b.app_id = m.app_id AND NOT b.ok AND b.n <= 5000)
+                       + (SELECT count(*) FROM mm_accounts a WHERE a.space_id = m.space_id AND a.app_id = m.app_id AND abs(a.cents) >= 1000000000000),
+               'shortened', (SELECT count(*) FROM mm_accounts a WHERE a.space_id = m.space_id AND a.app_id = m.app_id AND length(a.full_name) > 60)
+                          + (SELECT coalesce(sum(f.cut), 0) FROM mm_flows f WHERE f.space_id = m.space_id AND f.app_id = m.app_id)
+                          + (SELECT count(*) FROM mm_budgets b WHERE b.space_id = m.space_id AND b.app_id = m.app_id AND b.ok AND length(b.full_category) > 40),
+               'dates', (SELECT count(*) FROM mm_accounts a WHERE a.space_id = m.space_id AND a.app_id = m.app_id AND a.day_moved)
+                      + (SELECT count(*) FROM mm_written b WHERE b.space_id = m.space_id AND b.app_id = m.app_id AND b.ok AND b.day_moved)
+                      + (SELECT count(*) FROM mm_txs t WHERE t.space_id = m.space_id AND t.app_id = m.app_id AND t.ok AND t.day_moved),
+               'rateDropped', json(CASE WHEN r.in_range IS NULL AND NOT r.unset THEN 'true' ELSE 'false' END),
+               'seenBy', k.seen_by,
+               'listed', json((SELECT json_group_array(l.user_id) FROM (SELECT l.user_id FROM mm_listed l
+                            WHERE l.space_id = m.space_id AND l.app_id = m.app_id AND k.seen_by = 'listed' ORDER BY l.user_id) l))),
+             w.at
+        FROM mm_apps m
+        JOIN mm_keys k ON k.space_id = m.space_id AND k.app_id = m.app_id
+        JOIN mm_rates r ON r.space_id = m.space_id, mm_when w;
+
+      DROP TABLE mm_when;
+      DROP TABLE mm_apps;
+      DROP TABLE mm_rows;
+      DROP TABLE mm_accounts;
+      DROP TABLE mm_written;
+      DROP TABLE mm_txs;
+      DROP TABLE mm_moves;
+      DROP TABLE mm_snaps;
+      DROP TABLE mm_points;
+      DROP TABLE mm_levels;
+      DROP TABLE mm_audiences;
+      DROP TABLE mm_listed;
+      DROP TABLE mm_keys;
+      DROP TABLE mm_flows;
+      DROP TABLE mm_budgets;
+      DROP TABLE mm_new;
+      DROP TABLE mm_metrics;
+      DROP TABLE mm_entries;
+      DROP TABLE mm_rates;
+    `,
+  },
 ];
 
 /** Migration 11, which deletes the apps' data: the server writes the file anew once it has applied it (database.ts). */

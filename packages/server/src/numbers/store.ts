@@ -1,13 +1,30 @@
 /**
- * Where numbers are written: metrics and their entries (docs/quantified.md,
- * "Data model"), and the reads a write needs. Every statement names its
- * space (`space_id = @spaceId`, or `@spaceId` bound to `space_id` in an
- * INSERT), and the SQL about numbers lives in `src/numbers` alone
- * (seen.test.ts reads the source). Who may read is `SEEN` (./seen.ts);
- * who may write is checked by the routes (./routes.ts) before they call
- * here, in the same transaction.
+ * Where numbers are written: metrics, the people named on a group's money,
+ * entries, a space's rate and what a move from Money did
+ * (docs/quantified.md, "Data model"), and the reads a write needs. Every
+ * statement names its space (`space_id = @spaceId`, or `@spaceId` bound to
+ * `space_id` in an INSERT), and the SQL about numbers lives in
+ * `src/numbers` alone (seen.test.ts reads the source). Who may read is
+ * `SEEN` (./seen.ts); who may write is checked by the routes (./routes.ts,
+ * src/wealth/routes.ts) before they call here, in the same transaction.
  */
-import type { Better, Daily, Entry, EntryPatch, MetricColor, MetricKind, MetricPatch, ModelLevel, Period } from "@hearth/shared";
+import {
+  wealthNoticeSchema,
+  type AccountType,
+  type Better,
+  type Currency,
+  type Daily,
+  type Entry,
+  type EntryPatch,
+  type Loggers,
+  type MetricColor,
+  type MetricKind,
+  type MetricPatch,
+  type ModelLevel,
+  type Period,
+  type SeenBy,
+  type WealthNotice,
+} from "@hearth/shared";
 import Database from "better-sqlite3";
 import type { Db } from "../db/database";
 import { shortId } from "../db/ids";
@@ -63,17 +80,45 @@ export type NewMetric = {
   targetPer: Period;
   color: MetricColor;
   model: ModelLevel;
+  /** An account's currency and type; null for every other kind. */
+  currency: Currency | null;
+  account: AccountType | null;
+  seenBy: SeenBy;
+  loggers: Loggers;
 };
 
 /** Adds a metric after the space's others, and gives its new ID. The caller has checked who may, and what. */
 export function createMetric(db: Db, metric: NewMetric, now: string): string {
   const insert = db.prepare(
-    `INSERT INTO metrics (space_id, id, created_by, kind, name, unit, daily, better, target, target_per, color, model,
-                          position, created_at, updated_at)
-     VALUES (@spaceId, @id, @createdBy, @kind, @name, @unit, @daily, @better, @target, @targetPer, @color, @model,
-             (SELECT coalesce(max(position) + 1, 0) FROM metrics WHERE space_id = @spaceId), @now, @now)`,
+    `INSERT INTO metrics (space_id, id, created_by, kind, name, unit, currency, account, daily, better, target, target_per,
+                          color, model, seen_by, loggers, position, created_at, updated_at)
+     VALUES (@spaceId, @id, @createdBy, @kind, @name, @unit, @currency, @account, @daily, @better, @target, @targetPer,
+             @color, @model, @seenBy, @loggers, (SELECT coalesce(max(position) + 1, 0) FROM metrics WHERE space_id = @spaceId),
+             @now, @now)`,
   );
   return withNewId("k-", (id) => insert.run({ ...metric, id, now }));
+}
+
+/**
+ * Names the people on a group's money metric, in place of whoever was
+ * named: who sees it where it is seen by "listed" people, and who logs it
+ * where its owners do (`mayLog`). The caller has checked that each is in
+ * the group and not an owner.
+ */
+export function setMetricPeople(
+  db: Db,
+  change: { spaceId: string; metricId: string; people: readonly { userId: string; mayLog: boolean }[]; chosenBy: string },
+  now: string,
+): void {
+  const { spaceId, metricId } = change;
+  db.prepare("DELETE FROM metric_people WHERE space_id = @spaceId AND metric_id = @metricId").run({ spaceId, metricId });
+  const insert = db.prepare(
+    `INSERT INTO metric_people (space_id, metric_id, user_id, may_log, created_by, created_at)
+     VALUES (@spaceId, @metricId, @userId, @mayLog, @chosenBy, @now)`,
+  );
+  for (const person of change.people) {
+    insert.run({ spaceId, metricId, userId: person.userId, mayLog: person.mayLog ? 1 : 0, chosenBy: change.chosenBy, now });
+  }
 }
 
 /**
@@ -93,6 +138,9 @@ export function updateMetric(db: Db, change: { spaceId: string; metricId: string
             color = coalesce(@color, color),
             model = coalesce(@model, model),
             position = coalesce(@position, position),
+            account = coalesce(@account, account),
+            seen_by = coalesce(@seenBy, seen_by),
+            loggers = coalesce(@loggers, loggers),
             archived_at = CASE WHEN @archived IS NULL THEN archived_at
                                WHEN @archived = 1 THEN coalesce(archived_at, @now)
                                ELSE NULL END,
@@ -110,6 +158,9 @@ export function updateMetric(db: Db, change: { spaceId: string; metricId: string
     color: patch.color ?? null,
     model: patch.model ?? null,
     position: patch.position ?? null,
+    account: patch.account ?? null,
+    seenBy: patch.seenBy ?? null,
+    loggers: patch.loggers ?? null,
     archived: patch.archived === undefined ? null : patch.archived ? 1 : 0,
     now,
   });
@@ -160,6 +211,8 @@ export type NewEntry = {
   day: string;
   at: string | null;
   value: number;
+  /** Money's: an account's balance is in its currency. */
+  currency: Currency | null;
   tag: string | null;
   note: string | null;
   source: string;
@@ -169,9 +222,9 @@ export type NewEntry = {
 /** Keeps a new entry and answers with it. The caller has checked who may, the key, the day and the value. */
 export function addEntry(db: Db, entry: NewEntry, now: string): Entry {
   const insert = db.prepare(
-    `INSERT INTO entries (space_id, id, metric_id, created_by, day, at, value, tag, note, source, source_key,
+    `INSERT INTO entries (space_id, id, metric_id, created_by, day, at, value, currency, tag, note, source, source_key,
                           created_at, updated_at)
-     VALUES (@spaceId, @id, @metricId, @createdBy, @day, @at, @value, @tag, @note, @source, @key, @now, @now)`,
+     VALUES (@spaceId, @id, @metricId, @createdBy, @day, @at, @value, @currency, @tag, @note, @source, @key, @now, @now)`,
   );
   const id = withNewId("e-", (candidate) => insert.run({ ...entry, id: candidate, now }));
   const kept = findEntry(db, { spaceId: entry.spaceId, entryId: id });
@@ -213,6 +266,29 @@ export function deleteEntry(db: Db, target: { spaceId: string; entryId: string }
   return db.prepare("DELETE FROM entries WHERE space_id = @spaceId AND id = @entryId").run(target).changes === 1;
 }
 
+/** How many entries a person wrote in a space, whichever metrics they are of. */
+export function countEntriesBy(db: Db, target: { spaceId: string; userId: string }): number {
+  const { n } = db
+    .prepare("SELECT count(*) AS n FROM entries WHERE space_id = @spaceId AND created_by = @userId")
+    .get(target) as { n: number };
+  return n;
+}
+
+/**
+ * Deletes every entry a person wrote in a group, for someone leaving it
+ * with their entries (`removeMember`, src/groups/members.ts). Nothing in a
+ * personal space, whose entries go with its metrics alone.
+ */
+export function deleteEntriesBy(db: Db, target: { spaceId: string; userId: string }): number {
+  return db
+    .prepare(
+      `DELETE FROM entries
+        WHERE space_id = @spaceId AND created_by = @userId
+          AND EXISTS (SELECT 1 FROM spaces WHERE id = @spaceId AND kind = 'group')`,
+    )
+    .run(target).changes;
+}
+
 /**
  * A metric's entries on days from `from` to `to`, the newest first (by day,
  * then as written), at most `MAX_ENTRIES_READ`. The caller has found the
@@ -228,4 +304,50 @@ export function listEntries(db: Db, range: { spaceId: string; metricId: string; 
         LIMIT @limit`,
     )
     .all({ ...range, limit: MAX_ENTRIES_READ }) as Entry[];
+}
+
+/** A space's yuan to a dollar, or null when none is set. */
+export function rateOf(db: Db, spaceId: string): number | null {
+  const row = db.prepare("SELECT cny_per_usd AS rate FROM spaces WHERE id = @spaceId").get({ spaceId }) as { rate: number | null } | undefined;
+  return row?.rate ?? null;
+}
+
+/** Sets a space's yuan to a dollar, or takes it away. The caller has checked who may, and that it is in range. */
+export function setRate(db: Db, change: { spaceId: string; rate: number | null }): void {
+  db.prepare("UPDATE spaces SET cny_per_usd = @rate WHERE id = @spaceId").run(change);
+}
+
+/**
+ * What each move of Money's data into the space did, for its owners, the
+ * oldest first, until one of them closes them (`closeMoneyNotices`); the
+ * people listed are those still in the space.
+ */
+export function moneyNotices(db: Db, spaceId: string): WealthNotice[] {
+  const rows = db
+    .prepare(
+      `SELECT counts, moved_at AS movedAt
+         FROM moves
+        WHERE space_id = @spaceId AND what = 'money' AND json_extract(counts, '$.closed') IS NOT 1
+        ORDER BY moved_at, source_app_id`,
+    )
+    .all({ spaceId }) as { counts: string; movedAt: string }[];
+  if (rows.length === 0) return [];
+  const members = new Set(
+    (db.prepare("SELECT user_id AS userId FROM space_members WHERE space_id = @spaceId").all({ spaceId }) as { userId: string }[]).map(
+      (row) => row.userId,
+    ),
+  );
+  return rows.map(({ counts, movedAt }) => {
+    // As migration 15 counted it; whether it was closed is not part of the notice.
+    const notice = wealthNoticeSchema.parse({ ...(JSON.parse(counts) as object), movedAt });
+    return { ...notice, listed: notice.listed.filter((userId) => members.has(userId)) };
+  });
+}
+
+/** Closes the notices of what moves of Money's data did, for every owner of the space. */
+export function closeMoneyNotices(db: Db, spaceId: string): void {
+  db.prepare(
+    `UPDATE moves SET counts = json_set(counts, '$.closed', json('true'))
+      WHERE space_id = @spaceId AND what = 'money'`,
+  ).run({ spaceId });
 }

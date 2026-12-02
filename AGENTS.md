@@ -9,9 +9,9 @@ the one for what you touch, and write what you learn there, as one line.
 Hearth is spaces, groups and the chat with each person's own model, on a
 server one owner runs for their family (`docs/chat.md`), while the numbers
 it is to keep are built (`docs/quantified.md`): their tables and routes are
-Hearth's own, their pages are not built yet. There is no platform of apps:
-it was deleted in December 2026. This repository is all of Hearth: public,
-MIT. The database file and secrets live outside it.
+Hearth's own, and of their pages Wealth's is built. There is no platform of
+apps: it was deleted in December 2026. This repository is all of Hearth:
+public, MIT. The database file and secrets live outside it.
 
 ## Rules that must not be broken
 
@@ -33,18 +33,19 @@ MIT. The database file and secrets live outside it.
 ## Where it stands
 
 `docs/quantified.md` is the plan the owner approved: Hearth becomes a
-family's numbers over time, in the build steps it lists. Steps 1 to 5 are
-built; step 6 is next. Money's and GitHub Trending's data are held until
-steps 6 and 8 take them over ("Held until moved" there), and the chat only
-talks until step 13 gives it tools. The history is in git.
+family's numbers over time, in the build steps it lists. Steps 1 to 6 are
+built; step 7 is next. Money's data was moved into Wealth by migration 15;
+GitHub Trending's is held until step 8 takes it over ("Held until moved"
+there), and the chat only talks until step 13 gives it tools. The history
+is in git.
 
 ## Layout, and the notes to read before you touch it
 
 | Folder | Holds | Notes |
 |---|---|---|
 | `packages/shared` | The API contract: types and schemas for server and web. Change it first. | `docs/notes/server.md` |
-| `packages/server` | The Hono server: database, identity, `/api`, the chat (`src/model`), groups and their people (`src/groups`), numbers (`src/numbers`), the assistant's switches, the way out to other hosts (`src/outbound.ts`). | `docs/notes/server.md`; the chat, `docs/notes/chat.md`; numbers, `docs/notes/numbers.md` |
-| `packages/web` | The React app: shell, pages, the chat, the UI kit (`src/ui`), `src/i18n` (English and Chinese). | `docs/notes/web.md`; the chat, `docs/notes/chat.md` |
+| `packages/server` | The Hono server: database, identity, `/api`, the chat (`src/model`), groups and their people (`src/groups`), numbers (`src/numbers`), Wealth (`src/wealth`), the assistant's switches, the way out to other hosts (`src/outbound.ts`). | `docs/notes/server.md`; the chat, `docs/notes/chat.md`; numbers, `docs/notes/numbers.md` |
+| `packages/web` | The React app: shell, pages, the chat, Wealth (`src/wealth`), charts (`src/numbers`), the UI kit (`src/ui`), `src/i18n` (English and Chinese). | `docs/notes/web.md`; the chat, `docs/notes/chat.md` |
 | `e2e` | Playwright end-to-end tests. | `docs/notes/e2e.md` |
 | `deploy` | The deploy script, its tests, systemd units. | `docs/notes/deploy.md`: all of it before changing one line |
 | `docs` | `quantified.md` (the plan), `architecture.md`, `chat.md`, `self-hosting.md`, `notes/`. | |

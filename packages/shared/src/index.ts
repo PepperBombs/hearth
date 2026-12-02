@@ -121,10 +121,11 @@ export type SpaceMember = z.infer<typeof spaceMemberSchema>;
 /**
  * What a space holds of the apps deleted in December 2026 that Hearth's own
  * pages have not taken in yet (docs/quantified.md, "Held until moved"):
- * Money's data, which comes back as Wealth, and GitHub Trending's, which
- * comes back as a page of its own in a person's own space.
+ * GitHub Trending's, which comes back as a page of its own in a person's
+ * own space (step 8). Money's came back as Wealth in step 6, whose
+ * migration moved every held Money in the release that brought it.
  */
-export const HELD = ["money", "trending"] as const;
+export const HELD = ["trending"] as const;
 export const heldSchema = z.enum(HELD);
 export type Held = z.infer<typeof heldSchema>;
 
@@ -153,11 +154,10 @@ export const spaceSchema = z.object({
    */
   pendingInvitations: z.number().int().nonnegative().optional(),
   /**
-   * What of the deleted apps' data the space holds, kept for the pages that
-   * bring it back: "money" for a space that holds Money's, and "trending"
-   * for a personal space that holds GitHub Trending's (a group's GitHub
-   * Trending does not come back, and is never named). Left out when it holds
-   * neither.
+   * What of the deleted apps' data the space holds, kept for the page that
+   * brings it back: "trending" for a personal space that holds GitHub
+   * Trending's (a group's GitHub Trending does not come back, and is never
+   * named). Left out when it holds none.
    */
   held: z.array(heldSchema).optional(),
 });
@@ -321,18 +321,26 @@ export type MemberPatch = z.infer<typeof memberPatchSchema>;
  * - Nobody leaves their personal space (409 `conflict`).
  * - When the person leaving is the group's only member, leaving deletes the
  *   group for good, with everything in it: everyone's conversations there,
- *   the data of the deleted apps it holds (`SpacePeople.held`), and its
- *   pending invitations (an address whose last invitation that was is no
- *   longer let onto the server). `confirm` must then be the group's name as the
- *   session gives it; spaces around either do not count. Without it, or
- *   with another text, the answer is 409 `confirm_required` and nothing
- *   changes.
+ *   its metrics with their history (`SpacePeople.metrics`), what the
+ *   deleted apps left in it, and its pending invitations (an address whose
+ *   last invitation that was is no longer let onto the server). `confirm`
+ *   must then be the group's name as the session gives it; spaces around
+ *   either do not count. Without it, or with another text, the answer is
+ *   409 `confirm_required` and nothing changes.
  * - Someone leaving who sends a `confirm` that is not empty, while anyone
  *   else is in the group, is refused (409 `conflict`) and nothing changes:
  *   they were told leaving deletes the group, and someone has joined since.
  *   Removing someone else ignores `confirm`.
+ * - What a person logged in the group's Wealth stays with the group when
+ *   they leave, shown as by "a former member", unless they leave with
+ *   `deleteMyEntries`: then every entry they wrote there goes with them
+ *   (`GET /api/spaces/:spaceId/my-entries` counts them for the dialog).
+ *   Removing someone else ignores it: an owner deletes entries one by one.
  */
-export const leaveGroupRequestSchema = z.strictObject({ confirm: z.string().max(200).optional() });
+export const leaveGroupRequestSchema = z.strictObject({
+  confirm: z.string().max(200).optional(),
+  deleteMyEntries: z.boolean().optional(),
+});
 export type LeaveGroupRequest = z.infer<typeof leaveGroupRequestSchema>;
 
 /**
@@ -369,11 +377,11 @@ export const spacePeopleSchema = z.object({
   members: z.array(spaceMemberDetailSchema),
   invitations: z.array(spaceInvitationSchema),
   /**
-   * How many rows of Money's the group holds, kept for Wealth
-   * (docs/quantified.md, "Held until moved"): deleting the group deletes
-   * them with it. 0 when it holds none.
+   * How many metrics the group holds, its Wealth's (docs/quantified.md,
+   * "Wealth"): deleting the group deletes them with their history. 0 when
+   * it holds none.
    */
-  held: z.number().int().nonnegative(),
+  metrics: z.number().int().nonnegative(),
 });
 export type SpacePeople = z.infer<typeof spacePeopleSchema>;
 
@@ -529,10 +537,54 @@ export type MetricKind = z.infer<typeof metricKindSchema>;
 /**
  * Wealth's kinds: an account's balance, Spending and Income, kept in cents
  * or fen. The only kinds a group keeps (decision 9: the database refuses
- * any other there); they come with Wealth (step 6 of docs/quantified.md),
- * and until then no route defines or logs one.
+ * any other there). Balances came with Wealth (step 6 of
+ * docs/quantified.md); Spending and Income come with step 7, and until then
+ * no route defines or logs one, though migration 15 moved Money's expenses
+ * and income into them.
  */
 export const WEALTH_KINDS = ["balance", "spending", "income"] as const satisfies readonly MetricKind[];
+
+/** Wealth's kinds that come with step 7 of docs/quantified.md: until then no route defines or logs one. */
+export const LATER_KINDS = ["spending", "income"] as const satisfies readonly MetricKind[];
+
+/** The types of account, as Money had them (docs/quantified.md, "Wealth"). */
+export const ACCOUNT_TYPES = ["cash", "checking", "savings", "credit", "investment", "loan", "other"] as const;
+export const accountTypeSchema = z.enum(ACCOUNT_TYPES);
+export type AccountType = z.infer<typeof accountTypeSchema>;
+
+/**
+ * The types whose balance is what is owed: typed as an amount owed, kept
+ * below zero, and listed under "Credit cards and loans", as in Money.
+ */
+export const OWED_TYPES = ["credit", "loan"] as const satisfies readonly AccountType[];
+
+/**
+ * Who in a group sees one of its money metrics: every member ("members",
+ * where every metric starts, and always in a personal space), its owners
+ * alone ("owners"), or its owners and the people the metric lists
+ * ("listed").
+ */
+export const SEEN_BY = ["members", "owners", "listed"] as const;
+export const seenBySchema = z.enum(SEEN_BY);
+export type SeenBy = z.infer<typeof seenBySchema>;
+
+/**
+ * Who logs one of a group's money metrics, among those who see it: all of
+ * them ("members"), or its owners ("owners") and each person the metric
+ * lists with `mayLog`. Owners always do.
+ */
+export const LOGGERS = ["members", "owners"] as const;
+export const loggersSchema = z.enum(LOGGERS);
+export type Loggers = z.infer<typeof loggersSchema>;
+
+/**
+ * A member of a group, besides its owners, named on one of its money
+ * metrics: one who sees it where it is seen by "listed" people, and who
+ * logs it where its owners log it (`mayLog`). Leaving the group takes them
+ * off.
+ */
+export const metricPersonSchema = z.object({ userId: z.string(), mayLog: z.boolean() });
+export type MetricPerson = z.infer<typeof metricPersonSchema>;
 
 /** How a day's entries add up: their sum, their mean, or the value written last. */
 export const DAILY = ["sum", "mean", "last"] as const;
@@ -669,6 +721,16 @@ export const metricSchema = z.object({
   archivedAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** A balance's: the currency of its account, which its values are in; null for every other kind. */
+  currency: currencySchema.nullable(),
+  /** A balance's: the type of its account; null for every other kind. */
+  account: accountTypeSchema.nullable(),
+  /** Who sees it; always "members" in a personal space. */
+  seenBy: seenBySchema,
+  /** Who logs it, among those who see it; always "members" in a personal space. */
+  loggers: loggersSchema,
+  /** The members, besides the group's owners, named on it (see `MetricPerson`); empty in a personal space. */
+  people: z.array(metricPersonSchema),
 });
 export type Metric = z.infer<typeof metricSchema>;
 
@@ -681,17 +743,35 @@ export const metricListSchema = z.object({ metrics: z.array(metricSchema) });
 export type MetricList = z.infer<typeof metricListSchema>;
 
 /**
- * POST /api/spaces/:spaceId/metrics: a new metric in the person's own space
- * (in a group, its owners define Wealth's alone, which come with Wealth).
- * `unit` and `daily` are for "own" alone, which also needs a `name`: every
- * other kind fixes them, and a `daily` other than its kind's, or any `unit`,
- * is refused (400). Left out: the kind's name and way that is better, no
+ * The members a group's owners name on one of its money metrics, each at
+ * most once: who sees it where it is seen by "listed" people, and who logs
+ * it where its owners log it (`mayLog`). Each must be in the group and not
+ * one of its owners, who see and log every metric of it already.
+ */
+const metricPeopleSchema = z
+  .array(z.strictObject({ userId: z.string().min(1).max(100), mayLog: z.boolean() }))
+  .max(100)
+  .refine((people) => new Set(people.map((person) => person.userId)).size === people.length, {
+    message: "A person is named at most once.",
+  });
+
+/**
+ * POST /api/spaces/:spaceId/metrics: a new metric in the person's own space,
+ * or, by its owners, an account in a group's Wealth (docs/quantified.md,
+ * "Wealth"). `unit` and `daily` are for "own" alone, which also needs a
+ * `name`: every other kind fixes them, and a `daily` other than its kind's,
+ * or any `unit`, is refused (400). An account (kind "balance") needs a
+ * `name` and its `currency`, and takes its `account` type ("other" when left
+ * out); no other kind takes either. In a group it also takes who sees it
+ * (`seenBy`, "members" when left out), who logs it (`loggers`, "members")
+ * and the `people` named on it; in a personal space none of those but
+ * their defaults. Left out: the kind's name and way that is better, no
  * target, a target per day, the colour fewest of the space's open metrics
  * have, and "log". Answers 201 with `{ id }`. Refused: 400 for a kind the
- * space does not keep (at `kind`: any in a group until Wealth, Wealth's
- * anywhere until then), 403 for a member of a group, 404 for a space the
- * person is not in, 409 when the space holds 100 metrics. No text holds a
- * NUL character.
+ * space does not keep (at `kind`: a group keeps accounts alone, and
+ * Spending and Income come with step 7), 403 for a member of a group, 404
+ * for a space the person is not in, 409 when the space holds 100 metrics.
+ * No text holds a NUL character.
  */
 export const createMetricRequestSchema = z.strictObject({
   kind: metricKindSchema,
@@ -703,6 +783,11 @@ export const createMetricRequestSchema = z.strictObject({
   targetPer: periodSchema.optional(),
   color: metricColorSchema.optional(),
   model: modelLevelSchema.optional(),
+  currency: currencySchema.optional(),
+  account: accountTypeSchema.optional(),
+  seenBy: seenBySchema.optional(),
+  loggers: loggersSchema.optional(),
+  people: metricPeopleSchema.optional(),
 });
 export type CreateMetricRequest = z.infer<typeof createMetricRequestSchema>;
 
@@ -712,10 +797,14 @@ export type CreateMetricResponse = z.infer<typeof createMetricResponseSchema>;
 /**
  * PATCH /api/spaces/:spaceId/metrics/:metricId: any of these, and what is
  * left out stays. A null name goes back to the kind's (400 for "own", which
- * has none), a null target to none; `archived` archives it or opens it
- * again. Its kind and how its day adds up never change. Answers with the
- * metric as it now is. By the person in their own space, a group's owners
- * in a group (403 for a member); 404 for a metric they do not see.
+ * has none, and for an account, which keeps one), a null target to none;
+ * `archived` archives it or opens it again. An account's type changes
+ * (`account`), its currency never. In a group, who sees it, who logs it and
+ * the people named on it change too (`people` replaces them all); in a
+ * personal space they stay at their defaults. Its kind and how its day adds
+ * up never change. Answers with the metric as it now is. By the person in
+ * their own space, a group's owners in a group (403 for a member); 404 for
+ * a metric they do not see.
  */
 export const metricPatchSchema = z
   .strictObject({
@@ -727,6 +816,10 @@ export const metricPatchSchema = z
     model: modelLevelSchema,
     position: z.number().int().min(0).max(10_000),
     archived: z.boolean(),
+    account: accountTypeSchema,
+    seenBy: seenBySchema,
+    loggers: loggersSchema,
+    people: metricPeopleSchema,
   })
   .partial();
 export type MetricPatch = z.infer<typeof metricPatchSchema>;
@@ -772,8 +865,10 @@ export type Entry = z.infer<typeof entrySchema>;
  * answers 201 with the entry. A key another person used for this metric is
  * 409 (at `key`). Refused (400): a `day` more than one day after the
  * writer's own today, a `value` outside its kind's range (`KINDS`), and
- * Wealth's kinds until Wealth (at `kind`). 404 for a metric the person
- * does not see. An empty note is none. No text holds a NUL character.
+ * Spending and Income until step 7 (at `kind`). 404 for a metric the person
+ * does not see, 403 for a group's metric they see but may not log (one its
+ * owners log, without them named with `mayLog`). An empty note is none. No
+ * text holds a NUL character.
  */
 export const newEntryRequestSchema = z.strictObject({
   key: withoutNul(z.string().min(1).max(100)),
@@ -864,3 +959,178 @@ export const dayValuesSchema = z.object({
   periods: z.array(dayValuePeriodSchema),
 });
 export type DayValues = z.infer<typeof dayValuesSchema>;
+
+// ---------------------------------------------------------------------------
+// Wealth: accounts, balances and net worth, a space's own or a group's
+// (docs/quantified.md, "Wealth"). Spending, Income and budgets come with
+// step 7.
+// ---------------------------------------------------------------------------
+
+/** The periods of net worth's line: the last 3 months, the last year, or all of it. */
+export const WEALTH_RANGES = ["3m", "1y", "all"] as const;
+export const wealthRangeSchema = z.enum(WEALTH_RANGES);
+export type WealthRange = z.infer<typeof wealthRangeSchema>;
+
+/** GET /api/spaces/:spaceId/wealth?range=: the line over `range`, "1y" when left out. */
+export const wealthQuerySchema = z.strictObject({ range: wealthRangeSchema.optional() });
+export type WealthQuery = z.infer<typeof wealthQuerySchema>;
+
+/** One account with what it held at the end of the viewer's today. */
+export const wealthAccountSchema = z.object({
+  metric: metricSchema,
+  /** In cents or fen of its currency, negative when owed; null before its first balance. */
+  balance: z.number().nullable(),
+  /** The day that balance was written for; null with it. */
+  day: z.string().nullable(),
+});
+export type WealthAccount = z.infer<typeof wealthAccountSchema>;
+
+/** Assets, debts and their sum in one currency, in cents or fen: assets are the balances above zero, debts those below. */
+export const wealthTotalSchema = z.object({
+  currency: currencySchema,
+  assets: z.number(),
+  debts: z.number(),
+  total: z.number(),
+});
+export type WealthTotal = z.infer<typeof wealthTotalSchema>;
+
+/**
+ * What the move of one Money did (migration 15), for the space's owners
+ * until one of them closes it: counts, never values (docs/quantified.md,
+ * "Wealth", the notice's strings).
+ */
+export const wealthNoticeSchema = z.object({
+  /** When Money's data was moved. */
+  movedAt: z.string(),
+  /** Its accounts and its entries carried over. */
+  accounts: z.number().int().nonnegative(),
+  entries: z.number().int().nonnegative(),
+  /** Expenses and income on days after `after`, kept on their own days and in no balance. */
+  upcoming: z.number().int().nonnegative(),
+  /** Notes of transfers and balance updates, which are no longer offered. */
+  notes: z.number().int().nonnegative(),
+  /** Balances, transfers and balance updates dated after `after`, not carried over. */
+  later: z.number().int().nonnegative(),
+  /** The last day balances were carried to: the day after the move, in UTC. */
+  after: z.string(),
+  /** Rows Money could not read, or did not (beyond the 5000 it read). */
+  unread: z.number().int().nonnegative(),
+  /** Names, categories and notes cut to fit. */
+  shortened: z.number().int().nonnegative(),
+  /** Dates that do not exist, such as 30 February, moved to a real day. */
+  dates: z.number().int().nonnegative(),
+  /** Whether the rate was left out, being outside 0.01 to 1000. */
+  rateDropped: z.boolean(),
+  /** Who sees what was moved, as only they could open Money: in a group, its owners alone, or its owners and `listed`. */
+  seenBy: seenBySchema,
+  /** The members, besides the owners, who see it: their IDs, of those still in the group. */
+  listed: z.array(z.string()),
+});
+export type WealthNotice = z.infer<typeof wealthNoticeSchema>;
+
+/**
+ * GET /api/spaces/:spaceId/wealth: a space's Wealth as the person sees it
+ * (docs/quantified.md, "Wealth"), for a person in their own space, an owner
+ * of a group, and anyone else who sees an account of it (404 otherwise).
+ * Every amount is in cents or fen. Never across spaces: each space's own,
+ * at its own rate.
+ *
+ * - `accounts`: each account the person sees, archived ones too, with its
+ *   balance at the end of their today.
+ * - `byCurrency`: assets, debts and net worth in each currency the accounts
+ *   hold, exactly.
+ * - `worth`: all of them in one currency: the person's own (`currencyOf`),
+ *   ≈ at the space's rate where dollars and yuan were added together
+ *   (`approximate`), or without a rate the one currency every account is
+ *   in; null when there are two currencies and no rate.
+ * - `line`: net worth at the end of each day drawn, over `range`, in
+ *   `worth`'s currency at today's rate: each account straight between two
+ *   balances written as balances, flat after a day Money's entries moved
+ *   it, and flat at its first value before its first day. Null with
+ *   `worth`.
+ * - `notices`: for the space's owners, what each move of Money's data did,
+ *   until one of them closes them; empty for anyone else.
+ */
+export const wealthSchema = z.object({
+  /** The person's today, which balances are read up to. */
+  today: z.string(),
+  /** The space's yuan to a dollar, or null when none is set. */
+  rate: z.number().nullable(),
+  accounts: z.array(wealthAccountSchema),
+  byCurrency: z.array(wealthTotalSchema),
+  worth: wealthTotalSchema.extend({ approximate: z.boolean() }).nullable(),
+  line: z
+    .object({
+      range: wealthRangeSchema,
+      currency: currencySchema,
+      /** The days drawn, the oldest first: at most about 120, and every day a balance was written in the range. */
+      points: z.array(z.object({ day: z.string(), value: z.number() })),
+    })
+    .nullable(),
+  notices: z.array(wealthNoticeSchema),
+});
+export type Wealth = z.infer<typeof wealthSchema>;
+
+/** The most accounts "Update balances" writes at once. */
+export const MAX_BALANCES = 100;
+
+/**
+ * POST /api/spaces/:spaceId/balances: "Update balances", what each account
+ * held at the end of `day`, an entry each, all of them or none. Each
+ * account must be one the person may log (404 for one they do not see,
+ * 403 for one they may not log), each value whole cents or fen of its
+ * account's currency within the range of a balance, and `day` at most one
+ * day after the writer's today. `key` is made by the device for each
+ * balance: the same key again is the same entry. Answers 201 with the
+ * entries, or 200 when every key was kept already.
+ */
+export const balancesRequestSchema = z.strictObject({
+  day: daySchema,
+  balances: z
+    .array(
+      z.strictObject({
+        metricId: z.string().min(1).max(100),
+        value: z.number(),
+        key: withoutNul(z.string().min(1).max(100)),
+      }),
+    )
+    .min(1)
+    .max(MAX_BALANCES)
+    .refine((balances) => new Set(balances.map((balance) => balance.metricId)).size === balances.length, {
+      message: "An account is updated at most once.",
+    }),
+});
+export type BalancesRequest = z.infer<typeof balancesRequestSchema>;
+
+export const balancesResponseSchema = z.object({ entries: z.array(entrySchema) });
+export type BalancesResponse = z.infer<typeof balancesResponseSchema>;
+
+/** GET /api/spaces/:spaceId/balances?day=: what each account the person sees held at the end of `day`, for "Update balances". */
+export const balancesQuerySchema = z.strictObject({ day: daySchema });
+export type BalancesQuery = z.infer<typeof balancesQuerySchema>;
+
+export const balancesOnDaySchema = z.object({
+  day: z.string(),
+  /** In cents or fen; null for an account with no balance on or before the day. */
+  balances: z.array(z.object({ metricId: z.string(), value: z.number().nullable() })),
+});
+export type BalancesOnDay = z.infer<typeof balancesOnDaySchema>;
+
+/** The space's rate, yuan to a dollar, as `spaces.cny_per_usd` keeps it. */
+export const rateSchema = z.number().min(0.01).max(1000);
+
+/**
+ * PUT /api/spaces/:spaceId/rate: yuan to a dollar, for totals across the
+ * two, or null to have none. A space's owners alone (403 for a member).
+ * Answers 204.
+ */
+export const rateRequestSchema = z.strictObject({ cnyPerUsd: rateSchema.nullable() });
+export type RateRequest = z.infer<typeof rateRequestSchema>;
+
+/**
+ * GET /api/spaces/:spaceId/my-entries: how many entries the person wrote in
+ * a group, which leaving with `deleteMyEntries` deletes. 409 for a personal
+ * space, 404 for a space they are not in.
+ */
+export const myEntriesSchema = z.object({ count: z.number().int().nonnegative() });
+export type MyEntries = z.infer<typeof myEntriesSchema>;

@@ -7,7 +7,10 @@
  * Migration 12, `days-and-units`: each person's own day, units and currency,
  * as columns of `users`. Migration 13, `numbers`: metrics and their
  * entries, with the triggers that keep a group to Wealth's kinds and a
- * metric to its kind. Sample data only.
+ * metric to its kind. Migration 14, `wealth`: an account's type, who sees a
+ * group's money and who is named on it, a space's rate, budgets, and what a
+ * move from a deleted app did; migration 15, which moves Money's data into
+ * them, has its own test (money-moved.test.ts). Sample data only.
  */
 import { describe, expect, it } from "vitest";
 import { migrate, openDatabase, type Db } from "./database";
@@ -369,5 +372,85 @@ describe("migration 13 on a server at migration 12", () => {
     migrate(fresh, upTo(13));
     expect(schema(db)).toEqual(schema(fresh));
     expect(() => migrate(db, upTo(12))).toThrow(/newer build/);
+  });
+});
+
+describe("migration 14 on a server at migration 13", () => {
+  /** At migration 13, with Lin's sleep and a Family account holding one entry of Lin's. */
+  function serverAt13(): Db {
+    const db = serverAt12();
+    migrate(db, upTo(13));
+    addMetric(db);
+    addMetric(db, { space_id: "family", id: "k-account001", created_by: "u-sam", kind: "balance", daily: "last", currency: "USD" });
+    addEntry(db, { space_id: "family", id: "e-0000000001", metric_id: "k-account001", created_by: "u-lin", value: 12_345, currency: "USD" });
+    return db;
+  }
+
+  it("gives every metric no type and its members as audience, adds its tables empty and spaces no rate, and changes nothing else", () => {
+    const db = serverAt13();
+    const before = Object.fromEntries(["users", "space_members", "entries"].map((table) => [table, all(db, `SELECT * FROM ${table} ORDER BY rowid`)]));
+    const metrics = all(db, "SELECT * FROM metrics ORDER BY rowid");
+    const spaces = all(db, "SELECT * FROM spaces ORDER BY rowid");
+    expect(migrate(db, upTo(14)).map((migration) => migration.id)).toEqual([14]);
+    for (const [table, rows] of Object.entries(before)) expect(all(db, `SELECT * FROM ${table} ORDER BY rowid`), table).toEqual(rows);
+    expect(all(db, "SELECT * FROM metrics ORDER BY rowid")).toEqual(metrics.map((row) => ({ ...row, account: null, seen_by: "members" })));
+    expect(all(db, "SELECT * FROM spaces ORDER BY rowid")).toEqual(spaces.map((row) => ({ ...row, cny_per_usd: null })));
+    for (const table of ["metric_people", "budgets", "moves"]) expect(all(db, `SELECT count(*) AS n FROM ${table}`), table).toEqual([{ n: 0 }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+    expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
+  });
+
+  it("keeps what each new column allows, and refuses the rest", () => {
+    const db = serverAt13();
+    migrate(db, upTo(14));
+    const setMetric = (column: string, value: unknown) => db.prepare(`UPDATE metrics SET ${column} = ? WHERE id = 'k-account001'`).run(value);
+    const setRate = (value: unknown) => db.prepare("UPDATE spaces SET cny_per_usd = ? WHERE id = 'family'").run(value);
+    for (const value of ["cash", "checking", "savings", "credit", "investment", "loan", "other", null]) expect(() => setMetric("account", value), String(value)).not.toThrow();
+    for (const value of ["members", "owners", "listed"]) expect(() => setMetric("seen_by", value), value).not.toThrow();
+    for (const value of [0.01, 7.2, 1000, null]) expect(() => setRate(value), String(value)).not.toThrow();
+    for (const value of ["wallet", "", 3]) expect(() => setMetric("account", value), String(value)).toThrow(refused);
+    for (const value of ["everyone", null]) expect(() => setMetric("seen_by", value), String(value)).toThrow(refused);
+    for (const value of [0, 0.009, 1000.01, "seven"]) expect(() => setRate(value), String(value)).toThrow(refused);
+  });
+
+  it("names a member on a group's metric until they leave or it goes, and keeps budgets and moves with their metric and space", () => {
+    const db = serverAt13();
+    migrate(db, upTo(14));
+    const person = db.prepare("INSERT INTO metric_people (space_id, metric_id, user_id, may_log, created_by, created_at) VALUES ('family', ?, ?, ?, 'u-sam', ?)");
+    person.run("k-account001", "u-lin", 1, T0);
+    // Someone not in the group, a metric not there, and a may_log that is not a switch, are refused.
+    expect(() => person.run("k-account001", "u-kim", 0, T0)).toThrow(/FOREIGN KEY/);
+    expect(() => person.run("k-nothing0001", "u-sam", 0, T0)).toThrow(/FOREIGN KEY/);
+    expect(() => db.prepare("UPDATE metric_people SET may_log = 2").run()).toThrow(refused);
+    const budget = db.prepare("INSERT INTO budgets (space_id, metric_id, category, amount, currency, created_by, updated_at) VALUES ('family', 'k-account001', ?, ?, ?, 'u-sam', ?)");
+    budget.run("food", 30_000, "USD", T0);
+    for (const [category, amount, currency] of [["", 1, "USD"], ["x".repeat(41), 1, "USD"], ["rent", -1, "USD"], ["rent", 1, "US"]] as const) {
+      expect(() => budget.run(category, amount, currency, T0), `${category} ${amount} ${currency}`).toThrow(refused);
+    }
+    const move = db.prepare("INSERT INTO moves (space_id, source_app_id, what, created_by, counts, moved_at) VALUES ('family', ?, ?, 'u-sam', ?, ?)");
+    move.run("m-money01", "money", '{"accounts":1}', T0);
+    expect(() => move.run("m-money02", "grocery", "{}", T0)).toThrow(refused);
+    expect(() => move.run("m-money03", "money", "not json", T0)).toThrow(refused);
+
+    // Leaving the group takes Lin off the metric; her entry stays with the group.
+    db.prepare("DELETE FROM space_members WHERE space_id = 'family' AND user_id = 'u-lin'").run();
+    expect(all(db, "SELECT * FROM metric_people")).toEqual([]);
+    expect(all(db, "SELECT id FROM entries WHERE space_id = 'family'")).toEqual([{ id: "e-0000000001" }]);
+    // Deleting the metric takes its budgets; deleting the space, once its metrics are gone, what moves did there.
+    db.prepare("DELETE FROM metrics WHERE space_id = 'family'").run();
+    expect(all(db, "SELECT * FROM budgets")).toEqual([]);
+    expect(all(db, "SELECT count(*) AS n FROM moves")).toEqual([{ n: 1 }]);
+    db.prepare("DELETE FROM spaces WHERE id = 'family'").run();
+    expect(all(db, "SELECT * FROM moves")).toEqual([]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("leaves the schema a new database has, which an older build refuses", () => {
+    const db = serverAt13();
+    migrate(db, upTo(14));
+    const fresh = openDatabase(":memory:");
+    migrate(fresh, upTo(14));
+    expect(schema(db)).toEqual(schema(fresh));
+    expect(() => migrate(db, upTo(13))).toThrow(/newer build/);
   });
 });

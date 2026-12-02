@@ -65,7 +65,8 @@ export async function changeMember(spaceId: string, memberId: string, patch: Mem
  * DELETE .../members/:userId: removes a member, or, for the person's own ID,
  * leaves the group. Its only member leaving deletes the group, and must send
  * the group's name as `confirm`; without it the server answers 409
- * `confirm_required` and changes nothing.
+ * `confirm_required` and changes nothing. A person leaving may send
+ * `deleteMyEntries` to take what they logged in the group's Wealth along.
  */
 export async function removeMember(spaceId: string, memberId: string, body?: LeaveGroupRequest): Promise<void> {
   const address = spaceAddress(spaceId, `members/${encodeURIComponent(memberId)}`);
@@ -77,7 +78,7 @@ export async function withdrawInvitation(spaceId: string, email: string): Promis
   await request(spaceAddress(spaceId, "invitations"), { method: "DELETE", headers: JSON_HEADERS, body: JSON.stringify({ email }) });
 }
 
-/** GET .../people: everyone in a group with their address, the invitations, and how much of Money's it holds. Owners only. */
+/** GET .../people: everyone in a group with their address, the invitations, and how many metrics it holds. Owners only. */
 export async function fetchPeople(spaceId: string, signal?: AbortSignal): Promise<SpacePeople> {
   const response = await request(spaceAddress(spaceId, "people"), { signal });
   const parsed = spacePeopleSchema.safeParse(await readJson(response));

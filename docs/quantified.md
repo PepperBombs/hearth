@@ -999,19 +999,22 @@ exceptions stay untouched until migrations 15 and 17, and a group's GitHub
 Trending, which 17 does not move, until 18 drops it. Through the gap
 `deleteGroup` deletes a group's held rows, settings and installs before its
 space, and the dialog that deletes a group says so, from the people route's
-`held`: "Money's data, kept for Wealth" / "为“财富”保留的“记账”数据"; from
-step 6 the route also counts the group's metrics, and the dialog says
-"its metric, with its history" / "它的 1 个指标及其全部记录" or
-"its {count} metrics, with their history" / "它的 {count} 个指标及其全部记录".
+`held`: "Money's data, kept for Wealth" / "为“财富”保留的“记账”数据". Step 6,
+whose migration 15 moves every Money into Wealth in the same release,
+replaces `held` in the people route with the count of the group's metrics,
+and the dialog says "its metric, with its history" / "它的 1 个指标及其全部记录"
+or "its {count} metrics, with their history" / "它的 {count} 个指标及其全部记录";
+a group's GitHub Trending, which does not come back, is never counted.
 A plain member cannot read the people route, so the session marks each
 space that holds what is not moved yet (`held`, optional on each space:
-`["money"]`, and in a personal space `["trending"]` or both; a group's
-GitHub Trending, which does not come back, is never marked), and the stub
-shows `dashboard.moneyBack` and `dashboard.comingBack` by it. The SQL of
-both is in `groups/members.ts`, beside `deleteGroup`. Migration 18, after
-17 in step 8's release, drops the held tables, children first; step 8 also
-deletes the three statements in `deleteGroup`, the people route's and the
-session's `held`, and the held boundary test.
+`["money"]`, and in a personal space `["trending"]` or both, until step 6
+moves Money's and marks `["trending"]` alone; a group's GitHub Trending,
+which does not come back, is never marked), and the stub shows
+`dashboard.moneyBack` and `dashboard.comingBack` by it. The SQL of both is
+in `groups/members.ts`, beside `deleteGroup`. Migration 18, after 17 in
+step 8's release, drops the held tables, children first; step 8 also
+deletes the three statements in `deleteGroup`, the session's `held`, and
+the held boundary test.
 
 **The chat after the deletion.** All eight tools go (`create_app`,
 `list_rows`, `add_row`, `update_row`, `read_app`, `update_app`,
@@ -1469,7 +1472,8 @@ CASE WHEN raw_day IS NULL THEN substr(created_at, 1, 10)
      ELSE coalesce(date(substr(raw_day, 1, 7) || '-01', '+1 month', '-1 day'), substr(created_at, 1, 10))
 END
 -- Cents as Money's Math.round makes them: half up, below zero too (round() goes away from zero).
-CAST(floor(amount * 100 + 0.5) AS INTEGER)
+-- floor(y + 0.5) would not do: it rounds y = 0.49999999999999994 up, where Math.round gives 0.
+CAST(CASE WHEN y - floor(y) >= 0.5 THEN floor(y) + 1 ELSE floor(y) END AS INTEGER)  -- y = amount * 100
 -- An account's balance at the end of day p.day, up to the day after the move: Money's balanceOn.
 -- s is the last balance written on or before it (an opening counts, timed by created_at).
 s.value
@@ -1814,11 +1818,12 @@ The types and schemas go in `packages/shared` first. Every answer is
 
 | Route | Who | Does |
 |---|---|---|
-| `GET /api/spaces/:spaceId/people` | an owner of the group | `{ members, invitations, held, metrics }`: members with their addresses, pending invitations, how much of Money's not yet moved the group holds (steps 2 to 8), and how many metrics it holds (from step 6), for the dialog that deletes it. 403 for a member, 404 for anyone else (step 2). |
+| `GET /api/spaces/:spaceId/people` | an owner of the group | `{ members, invitations, held }` (steps 2 to 5), then `{ members, invitations, metrics }` (from step 6, whose migration 15 leaves no Money unmoved): members with their addresses, pending invitations, how many of Money's rows the group holds, then how many metrics, for the dialog that deletes it. 403 for a member, 404 for anyone else (step 2). |
+| `GET /api/spaces/:spaceId/my-entries` | a member of the group | `{ count }`: the entries they logged in its Wealth, for the tick of "Leaving a group". 409 for a personal space. |
 | `PATCH /api/me` | anyone | Also takes `timeZone`, `units`, `jin`, `currency` and `leaderboardsHidden`; all are in the session's user. |
 | `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; "This week". |
 | `GET /api/spaces/:spaceId/metrics` | a member | The space's metrics, through `SEEN`. |
-| `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them, and a `name` for My own. Left out: the kind's name and way that is better, no target, a target per day, the colour fewest of the space's open metrics have, Log only. Returns `{ id }`; 409 at 100 metrics. Step 5 takes the fields up to `model` and refuses Wealth's kinds and any kind in a group (400 at `kind`), until Wealth adds the rest. |
+| `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them, and a `name` for My own. Left out: the kind's name and way that is better, no target, a target per day, the colour fewest of the space's open metrics have, Log only. Returns `{ id }`; 409 at 100 metrics. Step 5 takes the fields up to `model` and refuses Wealth's kinds and any kind in a group (400 at `kind`); step 6 adds the rest and Balance, which needs a `name` and its `currency`; Spending and Income wait for step 7. |
 | `PATCH /api/spaces/:spaceId/metrics/:metricId` | as above | Its name (null: the kind's again, but for My own), target and what it is per, which way is better, colour, model level, position, who sees and logs it; archived or not (archiving takes it off every leaderboard). Never its kind or how its day adds up. |
 | `DELETE /api/spaces/:spaceId/metrics/:metricId` | as above | With its whole history; `{ confirm }` is its name, or for one with no name of its own (shown by its kind's, in the reader's language) its kind, such as `sleep`; without it, or with anything else, 409 `confirm_required`. |
 | `POST /api/spaces/:spaceId/metrics/:metricId/entries` | who may log it | `{ key, day, at?, value, currency?, tag?, note? }`. 201 with the entry; the same `key` again answers 200 with the entry kept; a `key` another person used, 409. `currency` comes with Spending and Income (step 7); until Wealth, Wealth's kinds are refused (400 at `kind`). |
@@ -1826,8 +1831,10 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `PATCH`, `DELETE /api/spaces/:spaceId/entries/:entryId` | its writer, or an owner of the group | Changes (`{ day?, at?, value?, tag?, note? }`, checked as a new entry is, the day against its writer's today) or deletes one. |
 | `GET /api/spaces/:spaceId/metrics/:metricId/days` | who sees it | `from`, `to`, `by` (`day`, `week`, `month`): each period with a value, weeks and months read whole (the range grows to the Monday before and the Sunday after, or to the months' first and last days), with its value and daily mean rounded to a thousandth, its days with a value, whether it met a target per that period (`met`) and how many of its days met one per day (`daysMet`); streaks from step 10. At most 3,700 periods. |
 | `GET /api/spaces/:spaceId/wealth` | who sees any of its accounts | Its accounts with today's balances, net worth ≈ with assets and debts, the line over `range` (`3m`, `1y`, `all`), the rate, and for owners the move's notice. |
+| `GET /api/spaces/:spaceId/balances` | a member | `day`: what each account they see held at the end of it, which "Update balances" starts from. |
 | `POST /api/spaces/:spaceId/balances` | who may log each account | `{ day, balances: [{ metricId, value, key }] }`: "Update balances", one entry per account, all or none. |
-| `PUT /api/spaces/:spaceId/rate` | an owner | `{ cnyPerUsd }`. |
+| `PUT /api/spaces/:spaceId/rate` | an owner | `{ cnyPerUsd }`, or `null` for none. |
+| `DELETE /api/spaces/:spaceId/wealth/notices` | an owner | Closes the move's notice, for every owner (`moves.counts.closed`). |
 | `PUT`, `DELETE /api/spaces/:spaceId/metrics/:metricId/budgets/:category` | who may change the metric | `{ amount, currency }`. |
 | `GET /api/spaces/:spaceId/github` | the person, in their own space | Read only: the lists, the Hide list, the run's state, their range and descriptions. Every GitHub route is 404 for a group. |
 | `POST /api/spaces/:spaceId/github/run` | as above | Starts a run if none runs and the last started an hour ago or more; `{ now: true }` is Refresh now: 409 within 10 minutes of the last start. |
@@ -2585,9 +2592,9 @@ which reads the session strictly.
    languages.
 8. **GitHub Trending, as Hearth's own.** Migrations 16 to 18; `src/github/`;
    `/github` and its card; `github.spec` in `REAL_SERVER_TESTS`;
-   `deleteGroup`'s three statements on held tables, the people route's and
-   the session's `held`, `dashboard.comingBack` and the held boundary test
-   go. It comes before the numbers' pages because migration 18 then
+   `deleteGroup`'s three statements on held tables, the session's `held`
+   (the people route's went in step 6), `dashboard.comingBack` and the held
+   boundary test go. It comes before the numbers' pages because migration 18 then
    drops the last of the platform's tables, so no later step keeps them in
    `deleteGroup` or a test that reads the source; because it keeps GitHub
    Trending's gap short; and because it is one pull request. Done when

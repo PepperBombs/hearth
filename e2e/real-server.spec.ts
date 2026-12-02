@@ -3,11 +3,11 @@
  * Everything else in this folder answers /api itself, but for the chat's
  * conversations (chat-history.spec.ts); these few tests check that the two
  * halves really fit: the session, saving preferences, the security headers
- * the server sends, the screen for someone who was not invited, the only
+ * the server sends, the screen for someone who was not invited, Wealth's
+ * accounts in dollars and yuan with net worth ≈ at the rate, the only
  * person in a group leaving it, which deletes it with everything in it, and
  * the service worker. Hearth has no apps since December 2026
- * (docs/quantified.md): GitHub Trending's and Money's tests come back with
- * their pages.
+ * (docs/quantified.md): GitHub Trending's test comes back with its page.
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { GUEST_URL, OWNER_EMAIL, SERVER_VERSION } from "./servers.ts";
@@ -110,6 +110,77 @@ test("someone who was never invited gets the not-a-member screen", async ({ page
   await expect(page.getByRole("navigation")).toHaveCount(0);
 });
 
+test("the owner updates two accounts, in dollars and yuan, and sees net worth ≈ at the rate", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const stamp = Date.now().toString(36);
+  const checking = `Checking ${stamp}`;
+  const savings = `Savings ${stamp}`;
+  const problems = watchForProblems(page);
+  const own = (await sessionOf(request)).spaces.find((space) => space.kind === "personal")!.id;
+  type WealthNow = { rate: number | null; accounts: { metric: { id: string; name: string } }[]; worth: { currency: string; total: number; approximate: boolean } | null };
+  const wealthNow = async () => (await (await request.get(`/api/spaces/${own}/wealth`)).json()) as WealthNow;
+  // This test counts on the owner's own Wealth holding nothing else.
+  expect((await wealthNow()).accounts).toEqual([]);
+
+  try {
+    await page.goto("/wealth");
+    await expect(page.getByRole("heading", { level: 1, name: "Wealth" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No accounts yet" })).toBeVisible();
+
+    // Two accounts, each with what it holds today: one in dollars, one in yuan.
+    for (const [name, currency, balance] of [
+      [checking, "US dollar", "1000"],
+      [savings, "Chinese yuan", "7200"],
+    ] as const) {
+      await page.getByRole("button", { name: "Add an account" }).first().click();
+      const form = page.getByRole("dialog", { name: "New account" });
+      await form.getByLabel("Name").fill(name);
+      await form.getByLabel("Type").selectOption(currency === "US dollar" ? "checking" : "savings");
+      await form.getByRole("button", { name: currency }).click();
+      await form.getByLabel("Balance").fill(balance);
+      await form.getByRole("button", { name: "Save" }).click();
+      await expect(form).toBeHidden();
+      await expect(page.getByRole("listitem").filter({ hasText: name })).toBeVisible();
+    }
+    // Dollars and yuan are not added together without a rate.
+    await expect(page.getByTestId("net-worth").getByText("Set a rate to add dollars and yuan together.")).toBeVisible();
+    const rate = page.getByLabel("Yuan per US dollar");
+    await rate.fill("7.2");
+    await rate.press("Enter");
+    await expect(page.getByTestId("worth-total")).toHaveText("≈ $2,000.00 at 7.2");
+
+    // Update balances: both on one form, each box starting at what it holds.
+    await page.getByRole("button", { name: "Update balances" }).click();
+    const update = page.getByRole("dialog", { name: "Update balances" });
+    await expect(update.getByLabel(checking)).toHaveValue("1000");
+    await expect(update.getByLabel(savings)).toHaveValue("7200");
+    await update.getByLabel(checking).fill("1,250");
+    await update.getByLabel(savings).fill("7920");
+    await update.getByRole("button", { name: "Save" }).click();
+    await expect(update).toBeHidden();
+    await expect(page.getByText("2 balances saved.")).toBeVisible();
+    // $1,250 and ¥7,920, which is $1,100 at 7.2.
+    await expect(page.getByTestId("worth-total")).toHaveText("≈ $2,350.00 at 7.2");
+    await expect(page.getByTestId("by-currency")).toHaveText("$1,250.00CN¥7,920.00");
+    const now = await wealthNow();
+    expect(now.rate).toBe(7.2);
+    expect(now.worth).toEqual(expect.objectContaining({ currency: "USD", total: 235000, approximate: true }));
+
+    // The dashboard's card says the same.
+    await page.goto("/");
+    await expect(page.getByTestId("wealth-card").getByText("≈ $2,350.00 at 7.2")).toBeVisible();
+    expect(problems).toEqual([]);
+  } finally {
+    // Put things back for whoever runs next against the same server.
+    for (const account of (await wealthNow()).accounts) {
+      if (account.metric.name === checking || account.metric.name === savings) {
+        await request.delete(`/api/spaces/${own}/metrics/${account.metric.id}`, { data: { confirm: account.metric.name } });
+      }
+    }
+    await request.put(`/api/spaces/${own}/rate`, { data: { cnyPerUsd: null } });
+  }
+});
+
 test("the only person in a group leaves it once they have typed its name, and the group goes with everything in it", async ({ page, request }) => {
   test.setTimeout(60_000);
   const stamp = Date.now().toString(36);
@@ -124,13 +195,13 @@ test("the only person in a group leaves it once they have typed its name, and th
     expect(created.status()).toBe(201);
     groupId = ((await created.json()) as { id: string }).id;
     expect((await request.post(`/api/spaces/${groupId}/members`, { data: { email: invited } })).status()).toBe(200);
-    // Its owner reads its people: the owner, the invitation, and nothing of Money's, which this server never held.
+    // Its owner reads its people: the owner, the invitation, and no metric yet.
     const people = await request.get(`/api/spaces/${groupId}/people`);
     expect(people.status()).toBe(200);
     expect(await people.json()).toEqual({
       members: [expect.objectContaining({ email: OWNER_EMAIL, role: "owner" })],
       invitations: [{ email: invited, role: "member" }],
-      held: 0,
+      metrics: 0,
     });
     const before = await sessionOf(request);
     // The session names no apps, nor a right to add one, and marks nothing as held.

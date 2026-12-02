@@ -16,6 +16,7 @@ import { listSpacesForUser, updatePreferences } from "./db/people";
 import { withHeld } from "./groups/members";
 import { registerModelRoutes } from "./model/routes";
 import { registerNumbersRoutes } from "./numbers/routes";
+import { registerWealthRoutes } from "./wealth/routes";
 import { groupRights } from "./groups/policy";
 import { registerGroupRoutes } from "./groups/routes";
 import { readBody } from "./http/body";
@@ -89,7 +90,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     const user = c.get("user");
     const body: Session = {
       user,
-      // Each marked with what it holds of the deleted apps' data, for the dashboard's notes.
+      // Each marked with what it holds of the deleted apps' data, for the dashboard's note.
       spaces: withHeld(db, user.id, listSpacesForUser(db, user.id)),
       // The same answer the routes that create a group or invite someone ask for.
       ...groupRights(config, user),
@@ -111,7 +112,9 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   registerGroupRoutes(app, { db, config, requireMember });
   registerAssistantRoutes(app, { db, requireMember });
-  registerNumbersRoutes(app, { db, requireMember, now: options.now ?? (() => new Date()) });
+  const now = options.now ?? (() => new Date());
+  registerNumbersRoutes(app, { db, requireMember, now });
+  registerWealthRoutes(app, { db, requireMember, now });
   registerModelRoutes(app, {
     db,
     config,

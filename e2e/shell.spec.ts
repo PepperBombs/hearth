@@ -1,18 +1,19 @@
 /**
  * The shell around every page: the sidebar, the top bar, the dashboard
- * while it is a stub (docs/quantified.md, "What goes"), Settings' account,
- * the phone's tab bar, and that nothing reaches past a phone's edge.
+ * while it is a stub (docs/quantified.md, "What goes"), with Wealth's card,
+ * Settings' account, the phone's tab bar, and that nothing reaches past a
+ * phone's edge, Wealth's page included.
  * Hearth has no apps since December 2026: no page lists any.
  */
 import type { Session } from "../packages/shared/src/index.ts";
-import { FAMILY_SPACE, PERSONAL_SPACE, PHONE, expect, expectNothingPastTheEdge, sessionWithFamily, test } from "./fixtures.ts";
+import { PERSONAL_SPACE, PHONE, expect, expectNothingPastTheEdge, sampleWealth, sessionWithFamily, test } from "./fixtures.ts";
 
-/** A family's session in which the family holds Money's data and the person's own space GitHub Trending's. */
+/** A family's session in which the person's own space holds GitHub Trending's data. */
 function sessionHolding(overrides: Partial<Session["user"]> = {}): Session {
   const session = sessionWithFamily(overrides);
   return {
     ...session,
-    spaces: session.spaces.map((space) => ({ ...space, held: space.id === FAMILY_SPACE ? ["money" as const] : ["trending" as const] })),
+    spaces: session.spaces.map((space) => (space.id === PERSONAL_SPACE ? { ...space, held: ["trending" as const] } : space)),
   };
 }
 
@@ -40,13 +41,20 @@ test.describe("shell on a desktop", () => {
     expect(api.sessionRequests).toBe(1);
   });
 
-  test("the dashboard leads to the chat, and says what comes back while a space holds it; the Apps page is gone", async ({ page, api }) => {
+  test("the dashboard leads to Wealth and the chat, and says what comes back while a space holds it; the Apps page is gone", async ({ page, api }) => {
     api.setSession(sessionHolding());
     await page.goto("/");
     await expect(page.locator("[data-held-note]")).toHaveText([
-      "Money comes back as Wealth. What it held is kept until then.",
       "GitHub Trending comes back as a page of its own, in your personal space. What it held there is kept until then.",
     ]);
+    // Wealth's card, where Money's note was: the person's own, with no account yet.
+    const wealth = page.getByTestId("wealth-card");
+    await expect(wealth.getByText("Add your accounts to see your net worth over time.")).toBeVisible();
+    await wealth.getByRole("link", { name: "Open Wealth" }).click();
+    await expect(page).toHaveURL(/\/wealth$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Wealth" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No accounts yet" })).toBeVisible();
+    await page.goBack();
     // In the top bar, on phones too, where there is no sidebar.
     await page.getByRole("banner").getByRole("link", { name: "Chat" }).click();
     await expect(page).toHaveURL(/\/chat$/);
@@ -219,13 +227,16 @@ test.describe("shell on a phone", () => {
     await expect(tabs.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
   });
 
-  test("keeps every screen inside the edges, the dashboard's notes too, in both languages", async ({ page, api }) => {
+  test("keeps every screen inside the edges, the dashboard's notes and Wealth too, in both languages", async ({ page, api }) => {
+    api.wealth[PERSONAL_SPACE] = sampleWealth();
     for (const locale of ["en", "zh"] as const) {
       api.setSession(sessionHolding({ locale, name: "A person with quite a long name indeed" }));
-      for (const path of ["/", "/settings", "/chat", "/no/such/page"]) {
+      for (const path of ["/", "/wealth", "/settings", "/chat", "/no/such/page"]) {
         await page.goto(path);
         await page.getByRole("heading", { level: 1 }).waitFor();
-        if (path === "/") await expect(page.locator("[data-held-note]")).toHaveCount(2);
+        if (path === "/") await expect(page.locator("[data-held-note]")).toHaveCount(1);
+        if (path === "/") await expect(page.getByTestId("wealth-card").getByRole("img")).toBeVisible();
+        if (path === "/wealth") await expect(page.getByTestId("worth-total")).toBeVisible();
         await expectNothingPastTheEdge(page);
       }
     }

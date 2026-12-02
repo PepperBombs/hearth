@@ -70,11 +70,12 @@ export function registerGroupRoutes(app: Hono<Env>, options: GroupRoutesOptions)
   });
 
   // Remove a member, or leave: an owner may remove anyone, anyone may remove
-  // themselves. The only member leaving deletes the group, and names it in the body.
+  // themselves, taking what they logged in its Wealth if they ask. The only
+  // member leaving deletes the group, and names it in the body.
   app.delete("/api/spaces/:spaceId/members/:memberId", requireMember, async (c) => {
-    const { confirm } = await readOptionalBody(c, leaveGroupRequestSchema);
+    const { confirm, deleteMyEntries } = await readOptionalBody(c, leaveGroupRequestSchema);
     const { spaceId, memberId } = c.req.param();
-    removeMember(db, { userId: c.get("user").id, spaceId, memberId, confirm });
+    removeMember(db, { userId: c.get("user").id, spaceId, memberId, confirm, deleteMyEntries });
     return c.body(null, 204);
   });
 

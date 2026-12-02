@@ -1,0 +1,80 @@
+/**
+ * What Wealth reads and how it changes things. A space's Wealth is one
+ * query per period of its line; the balances of a day and an account's
+ * balances are read for their dialogs. After every change, whether the
+ * server made it or turned it down, all of the space's are loaded again, so
+ * that the page shows what is saved.
+ */
+import type { Space, WealthRange } from "@hearth/shared";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiRequestError } from "../session/api";
+import { fetchAccountEntries, fetchBalancesOn, fetchMetrics, fetchWealth } from "./api";
+
+/** Every key of a space's Wealth starts with this. */
+export const wealthKey = (spaceId: string) => ["wealth", spaceId] as const;
+
+/** A dropped connection is worth two more tries; what the server refused is not. */
+function worthRetrying(failures: number, error: unknown): boolean {
+  return failures < 2 && error instanceof ApiRequestError && error.code === "network";
+}
+
+/** A space's Wealth with its line over `range`; the line shown stays while another period loads. */
+export function useWealth(spaceId: string, range: WealthRange) {
+  return useQuery({
+    queryKey: [...wealthKey(spaceId), "page", range],
+    queryFn: ({ signal }) => fetchWealth(spaceId, range, signal),
+    placeholderData: keepPreviousData,
+    retry: worthRetrying,
+    retryDelay: 600,
+  });
+}
+
+/** What each account held at the end of `day`, for "Update balances". */
+export function useBalancesOn(spaceId: string, day: string | null) {
+  return useQuery({
+    queryKey: [...wealthKey(spaceId), "balances", day],
+    queryFn: ({ signal }) => fetchBalancesOn(spaceId, day ?? "", signal),
+    enabled: day !== null,
+    retry: worthRetrying,
+    retryDelay: 600,
+  });
+}
+
+/** An account's balances, the newest first. */
+export function useAccountEntries(spaceId: string, metricId: string) {
+  return useQuery({
+    queryKey: [...wealthKey(spaceId), "entries", metricId],
+    queryFn: ({ signal }) => fetchAccountEntries(spaceId, metricId, signal),
+    retry: worthRetrying,
+    retryDelay: 600,
+  });
+}
+
+/**
+ * The groups whose Wealth the person may open: each group they own, and
+ * each other group with an account they see. Answers the groups, in the
+ * session's order, as each becomes known.
+ */
+export function useWealthGroups(spaces: readonly Space[]): Space[] {
+  const groups = spaces.filter((space) => space.kind === "group");
+  const asked = groups.filter((space) => space.role !== "owner");
+  const answers = useQueries({
+    queries: asked.map((space) => ({
+      queryKey: [...wealthKey(space.id), "metrics"],
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchMetrics(space.id, signal),
+      retry: worthRetrying,
+      retryDelay: 600,
+    })),
+  });
+  const seen = new Set(asked.filter((_space, index) => answers[index]?.data?.some((metric) => metric.kind === "balance")).map((space) => space.id));
+  return groups.filter((space) => space.role === "owner" || seen.has(space.id));
+}
+
+/** A change to a space's Wealth; it counts as finished once the space's Wealth is loaded again. */
+export function useWealthChange<Input, Result = void>(spaceId: string, change: (input: Input) => Promise<Result>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: change,
+    onSettled: () => client.invalidateQueries({ queryKey: wealthKey(spaceId) }),
+  });
+}

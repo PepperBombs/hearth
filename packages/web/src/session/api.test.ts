@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@hearth/shared";
 import { ApiRequestError, failureCode, fetchSession, patchPreferences } from "./api";
 
-/** Sam's own space holds Money's and GitHub Trending's data, the family Money's (docs/quantified.md, "Held until moved"). */
+/** Sam's own space holds GitHub Trending's data (docs/quantified.md, "Held until moved"); Money's was moved in step 6. */
 const session: Session = {
   user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "system", timeZone: "UTC", units: "metric", jin: false, currency: null },
   spaces: [
@@ -13,7 +13,7 @@ const session: Session = {
       role: "owner",
       assistant: "none",
       members: [{ id: "u1", name: "Sam Example", role: "owner" }],
-      held: ["money", "trending"],
+      held: ["trending"],
     },
     {
       id: "s2",
@@ -25,7 +25,6 @@ const session: Session = {
         { id: "u2", name: "Lin Example", role: "owner" },
         { id: "u1", name: "Sam Example", role: "member" },
       ],
-      held: ["money"],
     },
   ],
   canCreateGroups: false,
