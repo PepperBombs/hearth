@@ -408,7 +408,16 @@ describe("numbers", () => {
       daily: "sum",
       target: 8,
     });
-    for (const body of [{}, { kind: "steps", seenBy: "owners" }, { kind: "steps", name: "" }, { kind: "steps", target: -1 }, { kind: "steps", color: "red" }]) {
+    for (const body of [
+      {},
+      { kind: "steps", seenBy: "owners" },
+      { kind: "steps", name: "" },
+      { kind: "steps", target: -1 },
+      { kind: "steps", color: "red" },
+      // SQLite's length() stops at a NUL character, which the database would then measure wrong.
+      { kind: "own", name: "\u0000" },
+      { kind: "own", name: "Tea", unit: "c\u0000ups" },
+    ]) {
       expect(accepts(createMetricRequestSchema, body), JSON.stringify(body)).toBe(false);
     }
   });
@@ -416,7 +425,7 @@ describe("numbers", () => {
   it("change a metric's name, target, colour, level, place or archive, never its kind or its way of adding up a day", () => {
     expect(metricPatchSchema.parse({})).toEqual({});
     expect(metricPatchSchema.parse({ name: null, target: null, archived: true })).toEqual({ name: null, target: null, archived: true });
-    for (const body of [{ kind: "steps" }, { daily: "mean" }, { unit: "h" }, { position: -1 }]) {
+    for (const body of [{ kind: "steps" }, { daily: "mean" }, { unit: "h" }, { position: -1 }, { name: "Night\u0000" }]) {
       expect(accepts(metricPatchSchema, body), JSON.stringify(body)).toBe(false);
     }
     expect(deleteMetricRequestSchema.parse({})).toEqual({});
@@ -436,11 +445,16 @@ describe("numbers", () => {
       { key: "x".repeat(101) },
       { value: "390" },
       { currency: "USD" },
+      { key: "\u0000" },
+      { tag: "\u0000Nap" },
+      { note: "Woke\u0000" },
     ]) {
       expect(accepts(newEntryRequestSchema, { ...log, ...change }), JSON.stringify(change)).toBe(false);
     }
     expect(entryPatchSchema.parse({ at: null, tag: null, note: null })).toEqual({ at: null, tag: null, note: null });
     expect(accepts(entryPatchSchema, { metricId: "k-other00001" })).toBe(false);
+    expect(accepts(entryPatchSchema, { tag: "Nap\u0000" })).toBe(false);
+    expect(accepts(entryPatchSchema, { note: "\u0000" })).toBe(false);
   });
 
   it("read entries and day values between days that exist, by day, week or month", () => {

@@ -116,8 +116,15 @@ const NUMBERS_TABLES = MIGRATIONS.filter((migration) => migration.id >= 13).flat
   [...migration.sql.matchAll(/CREATE TABLE (\w+)/g)].map((match) => match[1] ?? ""),
 );
 
-/** A statement about one of them: FROM, JOIN, INTO or UPDATE before its name, since "entries" is an ordinary word in the code. */
-const ABOUT_NUMBERS = new RegExp(`\\b(FROM|JOIN|INTO|UPDATE)\\s+(${NUMBERS_TABLES.join("|")})\\b`, "i");
+/**
+ * A statement about one of them: FROM, JOIN, INTO or UPDATE (UPDATE OR IGNORE too) before its
+ * name, quoted or not, with its schema's name or not (`"entries"`, `main.entries`), since
+ * "entries" is an ordinary word in the code.
+ */
+const ABOUT_NUMBERS = new RegExp(
+  `\\b(FROM|JOIN|INTO|UPDATE(\\s+OR\\s+\\w+)?)\\s+((main|temp)\\s*\\.\\s*)?["'\`[]?(${NUMBERS_TABLES.join("|")})\\b`,
+  "i",
+);
 
 /** Where SQL about numbers may be: the files of src/numbers, but tests, and the migrations, which create the tables. */
 const isSqlFile = (file: string) => /^numbers\/[^/]+\.ts$/.test(file) && !file.endsWith(".test.ts");
@@ -130,8 +137,9 @@ function codeOf(file: string): string {
     .replace(/([;,{}()])\s*\/\/.*$/gm, "$1");
 }
 
-/** Every string of the code between backticks or double quotes: where its SQL is. */
-const stringsOf = (code: string) => [...code.matchAll(/`([^`]*)`|"((?:[^"\\\n]|\\.)*)"/g)].map((match) => match[1] ?? match[2] ?? "");
+/** Every string of the code between backticks, double quotes or single quotes: where its SQL is. */
+const stringsOf = (code: string) =>
+  [...code.matchAll(/`([^`]*)`|"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'/g)].map((match) => match[1] ?? match[2] ?? match[3] ?? "");
 
 /** The statements about numbers in a file's strings. */
 const statementsIn = (file: string) => stringsOf(codeOf(file)).filter((text) => ABOUT_NUMBERS.test(text) && /\b(SELECT|INSERT|UPDATE|DELETE)\b/.test(text));
@@ -165,16 +173,24 @@ function insertBindsSpace(statement: string): boolean {
   return at >= 0 && columns.length === values.length && values[at] === "@spaceId";
 }
 
+/** A statement's SQL without its comments, from "--" to the end of a line, which name nothing. */
+const sqlOf = (statement: string) => statement.replace(/--[^\n]*/g, "");
+
 /**
  * Whether a statement names its space: `space_id = @spaceId` or
  * `source_space_id = @spaceId`, a read through `${SEEN}`, or an INSERT
- * binding `@spaceId` to `space_id`.
+ * binding `@spaceId` to `space_id`; in its SQL, not in a comment.
  */
-const namesItsSpace = (statement: string) =>
-  /\b(source_)?space_id = @spaceId\b/.test(statement) || statement.includes("${SEEN}") || insertBindsSpace(statement);
+const namesItsSpace = (statement: string) => {
+  const sql = sqlOf(statement);
+  return /\b(source_)?space_id = @spaceId\b/.test(sql) || sql.includes("${SEEN}") || insertBindsSpace(sql);
+};
 
-/** Whether a statement that reads through SEEN takes its rows whole alone. */
-const readsSeenWhole = (statement: string) => !statement.includes("${SEEN}") || statement.includes("detail = 'all'");
+/** Whether a statement that reads through SEEN takes its rows whole alone, in its SQL, not in a comment. */
+const readsSeenWhole = (statement: string) => {
+  const sql = sqlOf(statement);
+  return !sql.includes("${SEEN}") || sql.includes("detail = 'all'");
+};
 
 describe("the SQL about numbers", () => {
   const files = sourceFiles();
@@ -196,12 +212,20 @@ describe("the SQL about numbers", () => {
       "UPDATE metrics SET name = ?",
       "SELECT 1 FROM spaces s JOIN entries e ON e.space_id = s.id",
       "select value from\n  entries",
+      // SQLite's other ways of writing the same: a conflict clause, a quoted name, the schema's name.
+      "UPDATE OR IGNORE entries SET value = 0",
+      'SELECT value FROM "entries"',
+      "DELETE FROM [metrics] WHERE id = ?",
+      "SELECT * FROM `metrics`",
+      "SELECT value FROM main.entries",
     ]) {
       expect(ABOUT_NUMBERS.test(statement), statement).toBe(true);
     }
-    for (const text of ["SELECT * FROM chat_entries", "Object.entries(row)", "the entries of a conversation", "deletes the group's metrics"]) {
+    for (const text of ["SELECT * FROM chat_entries", "Object.entries(row)", "the entries of a conversation", "deletes the group's metrics", "update or delete them"]) {
       expect(ABOUT_NUMBERS.test(text), text).toBe(false);
     }
+    // A statement is found in a string of any of the three quotes.
+    expect(stringsOf("db.prepare('SELECT * FROM entries WHERE id = ?'); run(\"x\", `y`);")).toEqual(["SELECT * FROM entries WHERE id = ?", "x", "y"]);
     for (const statement of [
       "SELECT * FROM entries e WHERE e.space_id = @spaceId AND e.id = @entryId",
       "DELETE FROM metrics WHERE space_id = @spaceId",
@@ -217,11 +241,15 @@ describe("the SQL about numbers", () => {
       "INSERT INTO entries (space_id, id) VALUES (@otherSpace, @spaceId)",
       "INSERT INTO entries (id, value) VALUES (@spaceId, 1)",
       "INSERT INTO entries (space_id, id) SELECT space_id, id FROM entries WHERE id = @id",
+      // A comment in the SQL names nothing.
+      "SELECT * FROM entries -- not space_id = @spaceId\n WHERE metric_id = @metricId",
+      "-- ${SEEN} is not read here\nSELECT * FROM entries WHERE metric_id = @metricId",
     ]) {
       expect(namesItsSpace(statement), statement).toBe(false);
     }
     expect(readsSeenWhole("WITH seen AS (${SEEN}) SELECT 1 FROM seen s WHERE s.detail = 'all'")).toBe(true);
     expect(readsSeenWhole("WITH seen AS (${SEEN}) SELECT metric_id FROM seen")).toBe(false);
+    expect(readsSeenWhole("WITH seen AS (${SEEN}) SELECT metric_id FROM seen -- no detail = 'all' here")).toBe(false);
   });
 
   it("is in src/numbers and the migrations alone", () => {

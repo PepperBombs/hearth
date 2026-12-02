@@ -133,9 +133,27 @@ describe("defining a metric in one's own space", () => {
     ["a target per year", { kind: "sleep", target: 1, targetPer: "year" }, "targetPer"],
     ["a model level it does not know", { kind: "sleep", model: "write" }, "model"],
     ["a body that is not JSON", "kind=sleep", undefined],
+    // SQLite's length() stops at a NUL character, so the database's own checks would refuse these.
+    ["a name with a NUL character", { kind: "own", name: "\u0000" }, "name"],
+    ["a unit with a NUL character", { kind: "own", name: "Cups of tea", unit: "cups\u0000" }, "unit"],
   ])("refuses %s", async (_label, body, place) => {
     await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.linsSpace}/metrics`, body), 400, "invalid_request", place);
     expect(numbers().metrics).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
+
+  it("gives a metric without a colour the one fewest open metrics have, archived ones left out", async () => {
+    const first = await w.define(LIN, w.linsSpace, { kind: "sleep" });
+    expect((await w.call(LIN, "PATCH", metricPath(w.linsSpace, first), { archived: true })).status).toBe(200);
+    await w.define(LIN, w.linsSpace, { kind: "steps" });
+    await w.define(LIN, w.linsSpace, { kind: "mood", color: METRIC_COLORS[1] });
+    await w.define(LIN, w.linsSpace, { kind: "weight" });
+    expect((await metricsOf(LIN, w.linsSpace)).map((metric) => metric.color)).toEqual([
+      METRIC_COLORS[0],
+      METRIC_COLORS[0],
+      METRIC_COLORS[1],
+      METRIC_COLORS[2],
+    ]);
   });
 
   it("holds at most 100 metrics in a space, archived ones among them", async () => {
@@ -247,6 +265,24 @@ describe("who writes, by space and role", () => {
       expect((await w.call(SAM, "DELETE", entryPath(w.family, "e-kims000001"))).status).toBe(204);
       expect(numbers().entries).toEqual([]);
     });
+
+    it("has an entry's new day checked against its writer's today, also when an owner changes it", async () => {
+      // 23:05 UTC on 30 November: 1 December in Shanghai, still 30 November in Los Angeles.
+      w.setNow("2026-11-30T23:05:00.000Z");
+      await w.setZone(LIN, "Asia/Shanghai");
+      await w.setZone(KIM, "America/Los_Angeles");
+      await w.setZone(SAM, "America/Los_Angeles");
+      // Lin's latest day is 2 December, a day after Sam's own latest.
+      expect((await w.call(SAM, "PATCH", entryPath(w.family, "e-lins000001"), { day: "2026-12-02" })).status).toBe(200);
+      await expectRefusal(await w.call(SAM, "PATCH", entryPath(w.family, "e-lins000001"), { day: "2026-12-03" }), 400, "invalid_request", "day");
+      // Kim's latest day is 1 December, a day before Sam's own latest once he is in Shanghai.
+      await w.setZone(SAM, "Asia/Shanghai");
+      await expectRefusal(await w.call(SAM, "PATCH", entryPath(w.family, "e-kims000001"), { day: "2026-12-02" }), 400, "invalid_request", "day");
+      expect(rows("SELECT id, day FROM entries ORDER BY id")).toEqual([
+        { id: "e-kims000001", day: "2026-11-20" },
+        { id: "e-lins000001", day: "2026-12-02" },
+      ]);
+    });
   });
 });
 
@@ -290,9 +326,10 @@ describe("changing a metric", () => {
   });
 
   it("keeps its kind, how its day adds up, and a name for a metric of one's own", async () => {
-    for (const body of [{ kind: "steps" }, { daily: "mean" }, { unit: "h" }, { name: "" }, { position: -1 }, { position: 1.5 }]) {
+    for (const body of [{ kind: "steps" }, { daily: "mean" }, { unit: "h" }, { name: "" }, { name: "\u0000" }, { position: -1 }, { position: 1.5 }]) {
       expect((await w.call(LIN, "PATCH", metricPath(w.linsSpace, sleep), body)).status, JSON.stringify(body)).toBe(400);
     }
+    expect(w.errors).toEqual([]);
     const own = await w.define(LIN, w.linsSpace, { kind: "own", name: "Cups of tea" });
     await expectRefusal(await w.call(LIN, "PATCH", metricPath(w.linsSpace, own), { name: null }), 400, "invalid_request", "name");
     expect(rows("SELECT kind, daily, name FROM metrics ORDER BY position")).toEqual([
@@ -375,6 +412,20 @@ describe("logging a value", () => {
     expect((await post({ key: "device-1", day: "2026-12-01", value: 9000 }, LIN, steps)).status).toBe(201);
   });
 
+  it("keeps a key per source: one the phone sent is not a log by hand sent again", async () => {
+    w.db
+      .prepare(
+        `INSERT INTO entries (space_id, id, metric_id, created_by, day, value, source, source_key, created_at, updated_at)
+         VALUES (?, 'e-phone00001', ?, ?, '2026-12-01', 400, 'apple_health', 'device-1', ?, ?)`,
+      )
+      .run(w.linsSpace, sleep, w.lin.id, "2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
+    expect((await post({ key: "device-1", day: "2026-12-01", value: 390 })).status).toBe(201);
+    expect(rows("SELECT source, value FROM entries ORDER BY source")).toEqual([
+      { source: "apple_health", value: 400 },
+      { source: "hand", value: 390 },
+    ]);
+  });
+
   it("refuses a key another person used for the metric, as two people logging to a group's will", async () => {
     w.db
       .prepare(
@@ -415,9 +466,13 @@ describe("logging a value", () => {
     ["a tag of 41 characters", { tag: "x".repeat(41) }, "tag"],
     ["a note of 501 characters", { note: "x".repeat(501) }, "note"],
     ["a currency, which comes with Wealth", { currency: "USD" }, undefined],
+    // SQLite's length() stops at a NUL character, so the database's own checks would refuse these.
+    ["a key with a NUL character", { key: "\u0000" }, "key"],
+    ["a tag with a NUL character", { tag: "\u0000Nap" }, "tag"],
   ])("refuses %s", async (_label, change, place) => {
     await expectRefusal(await post({ key: "device-1", day: "2026-12-01", value: 390, ...change }), 400, "invalid_request", place);
     expect(numbers().entries).toEqual([]);
+    expect(w.errors).toEqual([]);
   });
 
   it("takes a value within its kind's range, a whole number where the kind counts, and refuses any other", async () => {
@@ -481,7 +536,9 @@ describe("changing and deleting an entry", () => {
     await expectRefusal(await change({ day: "2026-02-30" }), 400, "invalid_request", "day");
     await expectRefusal(await change({ value: 1441 }), 400, "invalid_request", "value");
     await expectRefusal(await change({ value: 30, metricId: "k-other00001" }), 400, "invalid_request");
-    expect(rows("SELECT day, value FROM entries")).toEqual([{ day: "2026-12-02", value: 390 }]);
+    await expectRefusal(await change({ tag: "Nap\u0000" }), 400, "invalid_request", "tag");
+    expect(rows("SELECT day, value, tag FROM entries")).toEqual([{ day: "2026-12-02", value: 390, tag: "Night" }]);
+    expect(w.errors).toEqual([]);
   });
 
   it("deletes it, once", async () => {

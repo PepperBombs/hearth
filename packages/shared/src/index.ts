@@ -623,8 +623,23 @@ export const KINDS = {
 /** A day as an entry keeps it, the writer's own date: "2026-12-01", a date that exists (never 30 February). */
 export const daySchema = z.iso.date();
 
+/**
+ * Text a request carries into a column of numbers whose length the database
+ * checks: never with a NUL character, since SQLite's length() stops at the
+ * first one, so the database would refuse what the schema let through (an
+ * error of the server's, 500, in place of a refusal) or measure it wrong.
+ */
+const withoutNul = (schema: z.ZodString) =>
+  schema.refine((text) => !text.includes("\u0000"), { message: "Text may not hold a NUL character." });
+
 /** A metric's name in the person's own words, never translated. */
-const metricNameSchema = z.string().trim().min(1).max(60);
+const metricNameSchema = withoutNul(z.string().trim().min(1).max(60));
+/** The label of a metric of one's own for its values, which nothing converts. */
+const unitSchema = withoutNul(z.string().trim().min(1).max(16));
+/** An entry's category, or a workout's name. */
+const tagSchema = withoutNul(z.string().trim().min(1).max(40));
+/** An entry's note; an empty one is none. */
+const noteSchema = withoutNul(z.string().trim().max(500));
 /** A target, in the stored unit, per day, week or month. */
 const targetSchema = z.number().min(0).max(MONEY_MAX);
 
@@ -675,12 +690,13 @@ export type MetricList = z.infer<typeof metricListSchema>;
  * have, and "log". Answers 201 with `{ id }`. Refused: 400 for a kind the
  * space does not keep (at `kind`: any in a group until Wealth, Wealth's
  * anywhere until then), 403 for a member of a group, 404 for a space the
- * person is not in, 409 when the space holds 100 metrics.
+ * person is not in, 409 when the space holds 100 metrics. No text holds a
+ * NUL character.
  */
 export const createMetricRequestSchema = z.strictObject({
   kind: metricKindSchema,
   name: metricNameSchema.optional(),
-  unit: z.string().trim().min(1).max(16).optional(),
+  unit: unitSchema.optional(),
   daily: dailySchema.optional(),
   better: betterSchema.optional(),
   target: targetSchema.optional(),
@@ -757,15 +773,15 @@ export type Entry = z.infer<typeof entrySchema>;
  * 409 (at `key`). Refused (400): a `day` more than one day after the
  * writer's own today, a `value` outside its kind's range (`KINDS`), and
  * Wealth's kinds until Wealth (at `kind`). 404 for a metric the person
- * does not see. An empty note is none.
+ * does not see. An empty note is none. No text holds a NUL character.
  */
 export const newEntryRequestSchema = z.strictObject({
-  key: z.string().min(1).max(100),
+  key: withoutNul(z.string().min(1).max(100)),
   day: daySchema,
   at: z.iso.datetime({ offset: true }).max(40).optional(),
   value: z.number(),
-  tag: z.string().trim().min(1).max(40).optional(),
-  note: z.string().trim().max(500).optional(),
+  tag: tagSchema.optional(),
+  note: noteSchema.optional(),
 });
 export type NewEntryRequest = z.infer<typeof newEntryRequestSchema>;
 
@@ -782,8 +798,8 @@ export const entryPatchSchema = z
     day: daySchema,
     at: z.iso.datetime({ offset: true }).max(40).nullable(),
     value: z.number(),
-    tag: z.string().trim().min(1).max(40).nullable(),
-    note: z.string().trim().max(500).nullable(),
+    tag: tagSchema.nullable(),
+    note: noteSchema.nullable(),
   })
   .partial();
 export type EntryPatch = z.infer<typeof entryPatchSchema>;
