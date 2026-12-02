@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { APP_COLORS, APP_ICONS } from "../index";
 import { Icon, type IconProps } from "./index";
+import { COLORS, ICONS } from "./palette";
 
 function drawn(props: IconProps): SVGSVGElement {
   const svg = render(<Icon {...props} />).container.querySelector("svg");
@@ -15,10 +15,10 @@ function lucideName(svg: SVGSVGElement): string {
 }
 
 describe("Icon", () => {
-  it("draws its own icon for every name the SDK lists", () => {
-    const names = APP_ICONS.map((name) => lucideName(drawn({ name })));
+  it("draws its own icon for every name ICONS lists", () => {
+    const names = ICONS.map((name) => lucideName(drawn({ name })));
     for (const name of names) expect(name).toMatch(/^lucide-/);
-    expect(new Set(names).size).toBe(APP_ICONS.length);
+    expect(new Set(names).size).toBe(ICONS.length);
     expect(lucideName(drawn({ name: "shopping-bag" }))).toBe("lucide-shopping-bag");
   });
 
@@ -29,8 +29,8 @@ describe("Icon", () => {
     expect(large.getAttribute("height")).toBe("20");
   });
 
-  it("takes each app colour from its token, and the text colour when none is named", () => {
-    for (const color of APP_COLORS) {
+  it("takes each colour from its token, and the text colour when none is named", () => {
+    for (const color of COLORS) {
       expect(drawn({ name: "star", color }).style.color).toBe(`var(--hearth-app-${color})`);
     }
     expect(drawn({ name: "star" }).style.color).toBe("");

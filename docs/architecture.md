@@ -9,9 +9,8 @@ and the rules they keep. The chat with each person's own model is
 | Folder | What it is |
 |---|---|
 | `packages/shared` | Types and schemas shared by server and web. This is the contract between them: change it first, then both sides. |
-| `packages/sdk` | `@hearth/sdk`: the UI kit (`@hearth/sdk/web`) the web app is built from, and the rules the deleted apps' manifests kept to, which nothing checks any more. It imports no other Hearth package. Its kit moves into the web app in step 3 of `docs/quantified.md`, and the package goes. |
 | `packages/server` | A Hono app on Node. Answers `/api`, serves the built web app for every other path, and keeps data in one SQLite file. `src/model` is each person's own model and the chat; `src/groups` creates groups and manages the people in them; `src/assistant` is each space's level for the chat; `src/outbound.ts` makes Hearth's requests to outside hosts. |
-| `packages/web` | A React single-page app built with Vite: sidebar, dashboard, phone tab bar, settings (with a card for each group), quick switcher, the chat, themes, English and Chinese. It is built from the SDK's UI kit. |
+| `packages/web` | A React single-page app built with Vite: sidebar, dashboard, phone tab bar, settings (with a card for each group), quick switcher, the chat, themes, English and Chinese. It is drawn with its own UI kit (`src/ui`). |
 | `e2e` | Playwright end-to-end tests. |
 | `deploy` | The pull-based deploy script and service files. |
 
@@ -199,11 +198,11 @@ it, fetches none of those clones, and says so once when it builds.
 tests; `pnpm e2e` runs the end-to-end tests. CI runs both on GitHub's own
 runners, for every pull request and every push to `main`.
 
-Type checking covers the four packages and, with its own `tsconfig.json`,
-the `e2e` folder and the Playwright configuration. The UI kit's unit tests
-run in the SDK, in a simulated browser. They cannot see styles: the kit's
-classes are turned into a stylesheet by the web app's build, and an
-end-to-end test (`e2e/shell.spec.ts`) checks that they arrive.
+Type checking covers the three packages and, with its own `tsconfig.json`,
+the `e2e` folder and the Playwright configuration. The web app's unit tests,
+the UI kit's among them, run in a simulated browser. They cannot see
+styles: the classes are turned into a stylesheet by the web app's build,
+and an end-to-end test (`e2e/shell.spec.ts`) checks that the kit's arrive.
 
 The server's tests run against databases in memory, with a family written
 into them (`packages/server/src/test-world.ts`) or made through the routes;

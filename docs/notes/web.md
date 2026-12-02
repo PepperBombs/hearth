@@ -46,19 +46,13 @@ Notes for whoever changes this part, people and agents alike. They are read when
   by hand in `e2e/fixtures.ts`, `packages/web/src/session/api.test.ts`,
   the dashboard's, sidebar's, groups' and assistant card's tests, and
   `packages/web/src/components/switcher/quick-switcher.test.tsx`.
-- The kit's components live in the SDK but their styles are built by the web
-  app: `@source` in `packages/web/src/styles/index.css` makes Tailwind read
-  `packages/sdk/src/web`. A class used in a file Tailwind does not read is
-  silently missing from the stylesheet; unit tests do not notice, only the
-  end-to-end tests and your eyes do.
-- `resolve.dedupe` in `packages/web/vite.config.ts` gives the kit, which
-  lives outside this package, this package's React: without it the page
-  would hold two.
-- Icon and colour names are listed in the SDK (`APP_ICONS`, `APP_COLORS`).
-  A new icon also needs its Lucide icon in `packages/sdk/src/web/icon.tsx`
-  (a type error until then); a new colour needs a `--hearth-app-*` token in
+- The UI kit is `packages/web/src/ui`. Tailwind finds the classes it builds
+  by reading the files of `packages/web`: a class used in a file it does
+  not read is silently missing from the stylesheet; unit tests do not
+  notice, only the end-to-end tests (`e2e/shell.spec.ts`, "styles the UI
+  kit") and your eyes do.
+- Icon and colour names are listed in `src/ui/palette.ts` (`ICONS`,
+  `COLORS`), which imports nothing, so that the contrast test, run in Node,
+  reads it. A new icon also needs its Lucide icon in `src/ui/icon.tsx` (a
+  type error until then); a new colour needs a `--hearth-app-*` token in
   light and dark (`packages/web/tests/contrast.test.ts` fails until then).
-- The SDK has two type-check projects, because only the kit may use the
-  browser: `packages/sdk/tsconfig.json` (everything but `src/web`, no DOM
-  types) and `packages/sdk/src/web/tsconfig.json`. Its unit tests likewise
-  run as two vitest projects, Node and jsdom.

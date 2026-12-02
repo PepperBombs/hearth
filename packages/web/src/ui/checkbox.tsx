@@ -1,6 +1,6 @@
 import { Check } from "lucide-react";
 import type { InputHTMLAttributes, ReactNode } from "react";
-import { cx } from "./cx";
+import { cx } from "../lib/cx";
 
 export type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "checked" | "onChange" | "children"> & {
   checked: boolean;

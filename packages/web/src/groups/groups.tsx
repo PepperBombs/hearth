@@ -11,7 +11,6 @@
  * the group and everything in it, once they have typed its name.
  */
 import { createSpaceRequestSchema, spacePatchSchema, type Space } from "@hearth/shared";
-import { Button, Dialog, DialogBody, Field, Input } from "@hearth/sdk/web";
 import { LogOut, Plus, RefreshCw, Users } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Card, CardFooter, CardHeader } from "../components/card";
@@ -19,6 +18,7 @@ import { failureCode } from "../session/api";
 import type { PlainMessageKey } from "../i18n";
 import { useI18n } from "../session/preferences";
 import { useSession } from "../session/session";
+import { Button, Dialog, DialogBody, Field, Input } from "../ui";
 import { createGroup, removeMember, renameGroup } from "./api";
 import { People } from "./people";
 import { useGroupChange, usePeople } from "./queries";

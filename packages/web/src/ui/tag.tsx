@@ -1,8 +1,8 @@
 import type { HTMLAttributes } from "react";
-import { cx } from "./cx";
+import { cx } from "../lib/cx";
 
 /**
- * A small label that marks something, such as the space an app belongs to. Not clickable.
+ * A small label that marks something, such as a person who owns a group. Not clickable.
  *
  * Its text is whatever people named things, so it can be long. It stays on
  * one line and is cut with an ellipsis when there is no room, rather than

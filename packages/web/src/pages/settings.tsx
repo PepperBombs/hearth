@@ -1,7 +1,6 @@
 import { LogOut, Moon, UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { LOCALES, THEMES, preferencesPatchSchema, type Locale, type Theme } from "@hearth/shared";
-import { Field, Input, Segmented, buttonClass } from "@hearth/sdk/web";
 import { Page } from "../components/shell/page";
 import { Avatar } from "../components/avatar";
 import { Card, CardHeader } from "../components/card";
@@ -12,6 +11,7 @@ import type { PlainMessageKey } from "../i18n";
 import { HTML_LANG, LOCALE_NAMES } from "../i18n/locale";
 import { usePreferences } from "../session/preferences";
 import { useSession } from "../session/session";
+import { Field, Input, Segmented, buttonClass } from "../ui";
 
 /** Cloudflare Access ends the session at this address on whatever site it protects. */
 const SIGN_OUT_PATH = "/cdn-cgi/access/logout";

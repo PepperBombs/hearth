@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { APP_COLORS } from "@hearth/sdk";
+import { COLORS } from "../src/ui/palette";
 
 // Read from disk: the test runner replaces imported CSS with an empty module.
 const tokens = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/styles/tokens.css"), "utf8");
@@ -74,11 +74,11 @@ const pairs: Array<[string, string]> = [
 ];
 
 /**
- * App colours are used for icons only, never for text, and every icon sits next to a text label.
+ * Icon colours are used for icons only, never for text, and every icon sits next to a text label.
  * Graphics need 3:1 (WCAG 1.4.11), which the approved palette meets on every surface.
- * The list is the SDK's, so a colour added there without a token here fails this test.
+ * The list is `COLORS` (`src/ui/palette.ts`), so a colour added there without a token in tokens.css fails this test.
  */
-const iconPairs: Array<[string, string]> = APP_COLORS.flatMap(
+const iconPairs: Array<[string, string]> = COLORS.flatMap(
   (color): Array<[string, string]> => [
     [`--hearth-app-${color}`, "--hearth-surface"],
     [`--hearth-app-${color}`, "--hearth-side"],

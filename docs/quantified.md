@@ -924,7 +924,7 @@ Inventory taken at 7d7b046 on 2026-12-01:
 | The chat's app tools | `model/confirmations.ts` and its test; `chat.ts:100-246, 277-400, 479-559`; `model/routes.ts:53-69, 136-147`; `chats.ts:15, 113-124, 179-201` and the notes in `historyFor` (203-233); shared `index.ts:597-645, 674-702` and the `action` variants (712, 731); the web's action and delete cards | Delete | 2 |
 | Server core | `app.ts`; `serve.ts:19-21, 76-85` (the catalog, the start-up moves); the sandbox's headers (`http/security.ts:3, 37-45, 51`) and `sandboxed` (`http/env.ts:4-9`); `testing.ts:53-54, 68`; `canAddApps` (`groups/members.ts`, `db/people.ts:84-125, 158-164, 208-218`); `deleteGroup` (`members.ts:279-283`); the server README's "Apps" (211-462), and the routes of apps in its "API" (158-210) and their tables in "Database" (565-637). `apps/test-world.ts` (1-58) and `test-clock.ts` move to `src/` | Change | 2 |
 | People | Owners read members and invitations from `GET …/apps` today (`installs.ts:338`; `groups.tsx:137, 350`): `GET /api/spaces/:spaceId/people` replaces it, `{ members, invitations, held }` in place of `spaceAppsSchema` (shared 494-499), `metrics` joining it in step 6 | Change | 2 |
-| Session | `apps` (shared 170) and `canAddApps` (91, 282, 302, 441, 449): sent as `[]` and `false` for one release, then removed with every hand-written session; `held`, optional on each space, from step 2 to step 8 ("Held until moved") | Change | 2, 3, 8 |
+| Session | `apps` (shared 170) and `canAddApps` (91, 282, 302, 441, 449): sent as `[]` and `false` for one release, then removed with every hand-written session; `held`, optional on each space, from step 2 to step 8 ("Held until moved") | Change | 2, 4, 8 |
 | Web | Deleted: `src/apps`, `made/frame.tsx` and its test, `groups/access-table.tsx`, `pages/apps.tsx`, `app-page.tsx`, `tests/contract.test.ts`. Changed: `session.ts:15-52`, the sidebar, the tab bar, the switcher, `app-icon.tsx` (`BrandMark` stays), groups, `assistant-card.tsx:141-210`, `pages/chat.tsx`. `made/api.ts` and `model-card.tsx` move to `src/chat/`; `pages/dashboard.tsx` becomes the stub | Delete, change | 2 |
 | Strings | About 284 of 515 keys per language, in pairs (`zh.ts:4` is typed `Dictionary`) | Delete | 1, 2 |
 | `packages/sdk` | Its kit (`src/web`, 18 files) moves to `packages/web/src/ui/`; `APP_ICONS` and `APP_COLORS` (`sdk/src/index.ts:29-56`) become `ICONS` and `COLORS` in `ui/palette.ts`; with `server/package.json:16`, `web/package.json:16`, `server/tsup.config.ts:8`, `web/src/styles/index.css:9`, `eslint.config.js:80-83, 140, 154-158`, `contrast.test.ts:10`, `e2e/fixtures.ts:32`, `e2e/shell.spec.ts:289`, and `pnpm-lock.yaml` regenerated, since CI installs frozen (`ci.yml:50, 88`) | Delete, move | 3 |
@@ -2467,7 +2467,7 @@ what was logged since; past migration 11 it also brings back the deleted
 apps' data. Step 2 still sends `apps: []` and `canAddApps: false`, so a
 tab open on the old bundle reads the session until it reloads (navigation
 is network-first, `packages/web/src/sw/sw.js:55-56`); a tab left open
-across step 3 shows its error screen until reloaded.
+across step 4 shows its error screen until reloaded.
 
 What the family sees after each step of "Build steps":
 
@@ -2518,15 +2518,17 @@ its device's zone, and to `app.test.ts`, which reads the session strictly.
    `db/migrations.ts`, the tests of migrations (`src/db/*.test.ts`), the
    held boundary test and documents name `VISIBLE`, `made_apps` or
    `hearth.fetch`.
-3. **The SDK goes,** and the session's `apps` and `canAddApps`. Done when
-   `packages/sdk` is gone, a frozen install and `pnpm check` pass, and the
-   contrast test still checks every colour.
-4. **Days and units.** Migration 12; `timeZone`, `units`, `jin` and
-   `currency` in the contract, the session and `PATCH /api/me`; the zone
-   set when unset and asked about when a device's differs; the Appearance
-   card; the chat's "Today is … it is 07:05 where Lin is". Done when
-   `chat.test.ts` shows one instant as 1 December in Asia/Shanghai and 30
-   November in America/Los_Angeles.
+3. **The SDK goes.** The session keeps `apps` and `canAddApps` until step
+   4, since steps 1 to 3 ship as one release. Done when `packages/sdk` is
+   gone, a frozen install and `pnpm check` pass, and the contrast test
+   still checks every colour.
+4. **Days and units,** and the session's `apps` and `canAddApps`.
+   Migration 12; `timeZone`, `units`, `jin` and `currency` in the
+   contract, the session and `PATCH /api/me`; the zone set when unset and
+   asked about when a device's differs; the Appearance card; the chat's
+   "Today is … it is 07:05 where Lin is". Done when `chat.test.ts` shows
+   one instant as 1 December in Asia/Shanghai and 30 November in
+   America/Los_Angeles.
 5. **The numbers core.** Migration 13; `store.ts`, `seen.ts` (its first
    part) and `series.ts`'s day values; the routes for metrics, entries and
    day values, in a personal space, for every kind but money's three, which

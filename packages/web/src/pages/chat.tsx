@@ -16,7 +16,6 @@
  * says what a reply may not do); what the person wrote stays their text.
  */
 import type { ChatEntry, ChatEvent, ChatFailure, ChatSummary, Space } from "@hearth/shared";
-import { Button, Dialog, DialogBody, IconButton, Segmented, buttonClass } from "@hearth/sdk/web";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CircleAlert, MessagesSquare, Plus, Sparkles, Square, SquarePen, Trash2 } from "lucide-react";
 import {
@@ -42,6 +41,7 @@ import { dayGroup, formatListTime, type DayGroup } from "../lib/date";
 import { ApiRequestError } from "../session/api";
 import { useI18n } from "../session/preferences";
 import { SESSION_QUERY_KEY, useSession } from "../session/session";
+import { Button, Dialog, DialogBody, IconButton, Segmented, buttonClass } from "../ui";
 
 /** What the page shows: the kept entries, and two of its own, which are never kept. */
 type Entry = ChatEntry | { kind: "failure"; failure: "network" | "stopped"; detail: string };

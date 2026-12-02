@@ -50,17 +50,17 @@ removed the connector and the old framework. In December 2026 the owner
 approved `docs/quantified.md`: Hearth becomes a family's numbers over time,
 in the build steps it lists. Step 1 deleted the app center; step 2 the
 apps, with their data but Money's and GitHub Trending's, held until their
-own pages take them over ("Held until moved" there). The chat only talks
-until step 13 gives it tools again. The history is in git.
+own pages take them over ("Held until moved" there); step 3 the SDK, whose
+UI kit is now the web app's own. The chat only talks until step 13 gives
+it tools again. The history is in git.
 
 ## Layout
 
 | Folder | Holds |
 |---|---|
 | `packages/shared` | The API contract: types and schemas for server and web. Change it first. |
-| `packages/sdk` | `@hearth/sdk`: the UI kit the web app is drawn with (until step 3 moves it into `packages/web`), and the deleted apps' manifest rules. |
 | `packages/server` | The Hono server: database, identity, `/api`, the chat (`src/model`), groups and their people (`src/groups`), the assistant's switches, the way out to other hosts (`src/outbound.ts`). |
-| `packages/web` | The React app: shell, pages, the chat, `src/i18n` (English and Chinese). |
+| `packages/web` | The React app: shell, pages, the chat, the UI kit (`src/ui`), `src/i18n` (English and Chinese). |
 | `e2e` | Playwright end-to-end tests. |
 | `deploy` | The deploy script, its tests, systemd units. |
 | `docs` | `architecture.md`, `chat.md`, `quantified.md` (the build steps), `self-hosting.md`, `notes/`. |
@@ -71,7 +71,7 @@ until step 13 gives it tools again. The history is in git.
 |---|---|
 | `pnpm install` | Install dependencies. |
 | `HEARTH_AUTH=dev HEARTH_OWNER_EMAIL=you@example.com pnpm dev` | Server (4310) and web (5173), sign-in off. |
-| `pnpm --filter @hearth/server exec vitest run <file>` | One test file; likewise `@hearth/web`, `@hearth/shared`, `@hearth/sdk`. While working, run the narrowest test that covers the change. |
+| `pnpm --filter @hearth/server exec vitest run <file>` | One test file; likewise `@hearth/web` and `@hearth/shared`. While working, run the narrowest test that covers the change. |
 | `pnpm check` | Everything: types, lint, unit tests, the deploy script's tests. CI runs it on every pull request. |
 | `pnpm build`, then `pnpm e2e` | End-to-end tests of the built app. |
 

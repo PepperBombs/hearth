@@ -1,5 +1,5 @@
 import type { HTMLAttributes } from "react";
-import { cx } from "./cx";
+import { cx } from "../lib/cx";
 
 /** A list of rows separated by hairlines, as used inside cards. */
 export function Rows({ className, ...rest }: HTMLAttributes<HTMLUListElement>) {

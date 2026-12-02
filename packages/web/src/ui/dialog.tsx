@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { cx } from "./cx";
+import { cx } from "../lib/cx";
 
 export type DialogProps = {
   open: boolean;

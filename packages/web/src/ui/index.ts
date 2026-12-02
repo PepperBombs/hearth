@@ -1,12 +1,10 @@
 /**
- * `@hearth/sdk/web`: Hearth's UI kit.
+ * Hearth's UI kit.
  *
- * Small, generic, themeable components that the web app's shell is built
- * from. The components use only the design tokens (the Tailwind class names
- * the shell's styles define, packages/web/src/styles), whose build reads
- * this folder for the class names it uses. An app made in Hearth does not
- * draw with them: its page runs in the browser's sandbox, apart from the
- * shell.
+ * Small, generic, themeable components that the web app is built from. They
+ * use only the design tokens (the Tailwind class names `src/styles`
+ * defines). The names of the icons `Icon` draws and of the colours it may
+ * draw them in are in `palette.ts`.
  */
 export { Button, IconButton, buttonClass, type ButtonProps, type ButtonSize, type ButtonVariant, type IconButtonProps } from "./button";
 export { Checkbox, type CheckboxProps } from "./checkbox";

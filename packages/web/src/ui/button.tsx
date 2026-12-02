@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { cx } from "./cx";
+import { cx } from "../lib/cx";
 
 /** "danger" is for the one button that deletes for good, after the person was asked. */
 export type ButtonVariant = "default" | "primary" | "danger";

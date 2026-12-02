@@ -124,11 +124,11 @@ test.describe("shell on a desktop", () => {
     await expect(bar.getByText("Friday, November 13")).toBeVisible();
   });
 
-  test("styles the UI kit, whose components live in the SDK package", async ({ page, api }) => {
+  test("styles the UI kit", async ({ page, api }) => {
     void api;
     await page.goto("/settings");
     // The look of the pressed choice comes from classes that only the kit's own
-    // source uses, so it is lost if the stylesheet is built without reading the SDK.
+    // source uses (src/ui), so it is lost if the stylesheet is built without reading it.
     const pressed = page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Light" });
     await expect(pressed).toHaveAttribute("aria-pressed", "true");
     const look = await pressed.evaluate((el) => {

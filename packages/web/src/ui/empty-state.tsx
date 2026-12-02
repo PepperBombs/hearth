@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cx } from "./cx";
+import { cx } from "../lib/cx";
 
 export type EmptyStateProps = {
   /** A 20px icon, shown in a soft round badge. */

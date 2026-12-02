@@ -1,7 +1,6 @@
 import { Hourglass, LayoutDashboard, MessageCircle } from "lucide-react";
 import { useMemo } from "react";
 import { Link } from "react-router";
-import { EmptyState, buttonClass } from "@hearth/sdk/web";
 import { Card } from "../components/card";
 import { Page } from "../components/shell/page";
 import type { PlainMessageKey } from "../i18n";
@@ -9,6 +8,7 @@ import { formatToday } from "../lib/date";
 import { useToday } from "../lib/use-today";
 import { useI18n } from "../session/preferences";
 import { useSession } from "../session/session";
+import { EmptyState, buttonClass } from "../ui";
 
 /**
  * Home, a stub until Today takes its place (docs/quantified.md, "What

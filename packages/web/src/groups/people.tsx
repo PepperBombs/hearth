@@ -10,7 +10,6 @@
  * joins when they first open Hearth.
  */
 import type { MemberPatch, Space, SpaceInvitation, SpaceMember, SpaceMemberDetail, SpacePeople, SpaceRole } from "@hearth/shared";
-import { Button, Dialog, DialogBody, Field, IconButton, Input, Row, Rows, Segmented, Tag } from "@hearth/sdk/web";
 import { Mail, UserCog, UserPlus, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Avatar } from "../components/avatar";
@@ -18,6 +17,7 @@ import { CardFooter } from "../components/card";
 import { failureCode } from "../session/api";
 import { useI18n } from "../session/preferences";
 import { useSession } from "../session/session";
+import { Button, Dialog, DialogBody, Field, IconButton, Input, Row, Rows, Segmented, Tag } from "../ui";
 import { addMember, changeMember, removeMember, withdrawInvitation } from "./api";
 import { useGroupChange } from "./queries";
 

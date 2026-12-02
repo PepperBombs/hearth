@@ -9,7 +9,6 @@
  * chat has tools of its own again, the other two only let it talk.
  */
 import type { MemberAccess, Space } from "@hearth/shared";
-import { Segmented } from "@hearth/sdk/web";
 import { focusManager, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
 import { useEffect } from "react";
@@ -20,6 +19,7 @@ import { useGroupChange } from "../groups/queries";
 import type { PlainMessageKey } from "../i18n";
 import { useI18n } from "../session/preferences";
 import { SESSION_QUERY_KEY, useSession } from "../session/session";
+import { Segmented } from "../ui";
 
 const LEVELS: readonly { value: MemberAccess; label: PlainMessageKey }[] = [
   { value: "none", label: "assistant.levelNone" },

@@ -1,4 +1,4 @@
-import { cx } from "./cx";
+import { cx } from "../lib/cx";
 
 export type SegmentedOption<T extends string> = {
   value: T;

@@ -77,11 +77,6 @@ const NOT_THE_WEB_APP = [
   "The web app and the server share only @hearth/shared, the contract between them.",
 ];
 
-const NOT_THE_FRAMEWORK = [
-  "^@hearth/(server|web|shared)($|/)|/packages/(server|web|shared)/|^(\\.\\./)+(server|web|shared)/src/",
-  "The SDK holds the manifest rules and the UI kit, which the server and the web app both use. It stands alone and imports no other Hearth package.",
-];
-
 export default defineConfig([
   globalIgnores([
     "**/node_modules/",
@@ -137,7 +132,7 @@ export default defineConfig([
   },
   {
     name: "hearth/browser-globals",
-    files: ["packages/web/src/**", "packages/web/public/**", "packages/sdk/src/web/**"],
+    files: ["packages/web/src/**", "packages/web/public/**"],
     languageOptions: { globals: globals.browser },
   },
   {
@@ -150,11 +145,6 @@ export default defineConfig([
     name: "hearth/shared-boundary",
     files: ["packages/shared/src/**"],
     rules: { "no-restricted-imports": forbidImports(NOT_THE_SERVER, NOT_THE_WEB_APP) },
-  },
-  {
-    name: "hearth/sdk-boundary",
-    files: ["packages/sdk/src/**"],
-    rules: { "no-restricted-imports": forbidImports(NOT_THE_FRAMEWORK) },
   },
   {
     name: "hearth/web-boundary",

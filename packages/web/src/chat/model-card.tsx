@@ -5,12 +5,12 @@
  * empty keeps the one saved.
  */
 import type { ModelProtocol } from "@hearth/shared";
-import { Button, Field, Input, Segmented } from "@hearth/sdk/web";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Card, CardHeader } from "../components/card";
 import { useI18n } from "../session/preferences";
+import { Button, Field, Input, Segmented } from "../ui";
 import { MODEL_QUERY_KEY, fetchModelSettings, forgetModelSettings, saveModelSettings } from "./api";
 
 /** What each kind of service usually needs, as a start. */
