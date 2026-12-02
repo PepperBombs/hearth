@@ -81,13 +81,13 @@ export function createUserWithPersonalSpace(
 export function listSpacesForUser(db: Db, userId: string): Space[] {
   const spaces = db
     .prepare(
-      `SELECT s.id, s.kind, s.name, s.assistant, m.role, m.can_add_apps AS canAddApps
+      `SELECT s.id, s.kind, s.name, s.assistant, m.role
          FROM space_members m
          JOIN spaces s ON s.id = m.space_id
         WHERE m.user_id = ?
         ORDER BY CASE s.kind WHEN 'personal' THEN 0 ELSE 1 END, s.created_at, s.id`,
     )
-    .all(userId) as (Pick<Space, "id" | "kind" | "name" | "role" | "assistant"> & { canAddApps: 0 | 1 })[];
+    .all(userId) as Pick<Space, "id" | "kind" | "name" | "role" | "assistant">[];
 
   // Only the members of spaces this person is in: the join starts from their own memberships.
   const members = db
@@ -121,8 +121,8 @@ export function listSpacesForUser(db: Db, userId: string): Space[] {
     kind: space.kind,
     name: space.name,
     role: space.role,
-    // Owners may always add apps; for a member it is the owners' choice.
-    canAddApps: space.role === "owner" || space.canAddApps === 1,
+    // Nobody adds apps: Hearth has none. Sent for one release, for a page loaded before (docs/quantified.md).
+    canAddApps: false,
     members: members
       .filter((member) => member.spaceId === space.id)
       .map(({ id, name, role }) => ({ id, name, role })),
@@ -131,37 +131,14 @@ export function listSpacesForUser(db: Db, userId: string): Space[] {
   }));
 }
 
-/**
- * The email addresses a person may already see: their own, and those of the
- * members of every space they own (`listMemberDetails` shows those to owners
- * alone). These are the people whose addresses a model is likely to have
- * written into an app of theirs, which publishing refuses (docs/center.md).
- * Nobody else's: the check says where an address is, so it would tell a
- * plain member the address of a fellow member, which Hearth never shows
- * them, and a check against every address would tell anyone who is on the
- * server.
- */
-export function emailsAround(db: Db, userId: string): string[] {
-  const rows = db
-    .prepare(
-      `SELECT DISTINCT u.email
-         FROM space_members mine
-         JOIN space_members m ON m.space_id = mine.space_id
-         JOIN users u ON u.id = m.user_id
-        WHERE mine.user_id = ? AND (m.user_id = mine.user_id OR mine.role = 'owner')`,
-    )
-    .all(userId) as { email: string }[];
-  return rows.map((row) => row.email);
-}
-
 /** A person's place in one space, and what kind of space it is. */
-export type Membership = { role: SpaceRole; canAddApps: 0 | 1; kind: SpaceKind };
+export type Membership = { role: SpaceRole; kind: SpaceKind };
 
 /** The person's place in a space, or null when they are not in it or it does not exist. */
 export function membershipOf(db: Db, userId: string, spaceId: string): Membership | null {
   const row = db
     .prepare(
-      `SELECT m.role, m.can_add_apps AS canAddApps, s.kind
+      `SELECT m.role, s.kind
          FROM space_members m
          JOIN spaces s ON s.id = m.space_id
         WHERE m.space_id = ? AND m.user_id = ?`,
@@ -207,15 +184,15 @@ export function deleteInvitation(db: Db, email: string): void {
 
 /**
  * Makes someone who has just arrived a member of every group they were
- * invited to before, with the role and the right to add apps each
- * invitation carries, and uses those invitations up. Call it in the
+ * invited to before, with the role each invitation carries, and uses those
+ * invitations up. Call it in the
  * transaction that creates the user, so that nobody sees them half joined.
  */
 export function joinInvitedSpaces(db: Db, user: Pick<User, "id" | "email">): void {
   const email = acceptedEmail(user.email);
   db.prepare(
-    `INSERT INTO space_members (space_id, user_id, role, can_add_apps, created_at)
-     SELECT space_id, @userId, role, can_add_apps, @now
+    `INSERT INTO space_members (space_id, user_id, role, created_at)
+     SELECT space_id, @userId, role, @now
        FROM space_invitations
       WHERE email = @email
          ON CONFLICT (space_id, user_id) DO NOTHING`,

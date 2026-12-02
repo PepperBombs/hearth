@@ -1,5 +1,5 @@
 /**
- * Each person's own model (docs/platform.md, "Your own model"): the table
+ * Each person's own model (docs/chat.md, "Your own model"): the table
  * `user_models`, and the sealing of their key.
  *
  * The key is sealed with AES-256-GCM under a key derived from the server's

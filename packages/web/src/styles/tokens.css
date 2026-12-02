@@ -3,9 +3,8 @@
  * Values are ported from the approved mockup, which is not kept in this
  * repository.
  *
- * These custom properties are the theming surface of the shell and of the
- * SDK's UI kit, which it is drawn with. Components never use raw colours,
- * only these.
+ * These custom properties are the theming surface of the shell and of its
+ * UI kit (`src/ui`). Components never use raw colours, only these.
  */
 :root {
   color-scheme: light;
@@ -31,7 +30,7 @@
   --hearth-accent-soft: #dbe8fd;
   --hearth-accent-text: #0a4fb3;
 
-  /* One icon colour per app. An app names one of these in its manifest. */
+  /* The icon colours, one for each of COLORS (src/ui/palette.ts). */
   --hearth-app-green: #1a7f45;
   --hearth-app-purple: #6a4bd4;
   --hearth-app-teal: #0b7f8f;

@@ -1,9 +1,8 @@
 /**
  * Groups and the people in them: creating a group, renaming it, adding
- * people, changing their role and their right to add apps, removing them,
- * and the invitations of people who are not on the server yet
- * (docs/mini-app-contract.md, sections A6 and A8, and the owner's decisions
- * 3 and 4).
+ * people, changing their role, removing them, the invitations of people who
+ * are not on the server yet, and the list of all of them for the group's
+ * owners (docs/architecture.md, "Groups, people and access").
  *
  * - Only the owners of a group manage it. Anyone in it may leave it.
  * - The only member of a group may leave it too: that deletes the group with
@@ -18,17 +17,23 @@
  *
  * Every function checks who is asking and makes its change in one immediate
  * transaction, and turns a request down by throwing a Refusal.
+ *
+ * What of the deleted apps' data a space holds, kept until Hearth's own
+ * pages take it in (docs/quantified.md, "Held until moved"), is read and
+ * deleted here alone, beside `deleteGroup`: no other file but the
+ * migrations names its tables (db/held-boundary.test.ts).
  */
 import type {
   AddMemberRequest,
+  Held,
   MemberPatch,
   Space,
   SpaceInvitation,
   SpaceMemberDetail,
+  SpacePeople,
   SpaceRole,
 } from "@hearth/shared";
 import Database from "better-sqlite3";
-import { deleteAllData } from "../apps/store";
 import type { Db } from "../db/database";
 import { newId } from "../db/ids";
 import { addInvitation, deleteInvitation, findUserByEmail, listSpacesForUser, membershipOf } from "../db/people";
@@ -134,7 +139,6 @@ export function addMember(
       const email = normaliseEmail(request.email);
       if (!email) throw new Refusal(400, "invalid_request", "email: This is not an email address Hearth accepts.");
       const role: SpaceRole = request.role ?? "member";
-      const canAddApps = request.canAddApps === true ? 1 : 0;
       const now = new Date().toISOString();
 
       const user = findUserByEmail(db, email);
@@ -142,9 +146,12 @@ export function addMember(
         if (membershipOf(db, user.id, spaceId)) {
           throw new Refusal(409, "conflict", "This person is already in the group.");
         }
-        db.prepare(
-          "INSERT INTO space_members (space_id, user_id, role, can_add_apps, created_at) VALUES (?, ?, ?, ?, ?)",
-        ).run(spaceId, user.id, role, canAddApps, now);
+        db.prepare("INSERT INTO space_members (space_id, user_id, role, created_at) VALUES (?, ?, ?, ?)").run(
+          spaceId,
+          user.id,
+          role,
+          now,
+        );
         return "added";
       }
 
@@ -160,19 +167,17 @@ export function addMember(
       // Lets them onto the server; the row below makes them a member when they arrive.
       addInvitation(db, { email, invitedBy: userId });
       db.prepare(
-        `INSERT INTO space_invitations (space_id, email, role, can_add_apps, invited_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(spaceId, email, role, canAddApps, userId, now);
+        `INSERT INTO space_invitations (space_id, email, role, invited_by, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(spaceId, email, role, userId, now);
       return "invited";
     })
     .immediate();
 }
 
 /**
- * Changes a member's role, or whether they may add apps. What the patch
- * leaves out stays as it is. Exceptions made for them as a member stay too:
- * as an owner they can use every app, and the exceptions apply again if
- * they stop being one.
+ * Changes a member's role. Leaving it out changes nothing; `canAddApps`, of a
+ * page loaded before Hearth's apps were deleted, is ignored.
  *
  * Throws a Refusal: 404, 403 and 409 as `requireGroupOwner`; 404 when the
  * person to change is not in the group; 409 when it would leave the group
@@ -183,26 +188,18 @@ export function changeMember(db: Db, request: SpaceRequest & { memberId: string;
   db.transaction(() => {
     requireGroupOwner(db, request, "Changing what a member may do");
     if (!membershipOf(db, memberId, spaceId)) throw notFound();
-    if (patch.role === undefined && patch.canAddApps === undefined) return;
-    const flag = patch.canAddApps === undefined ? null : patch.canAddApps ? 1 : 0;
+    const role = patch.role;
+    if (role === undefined) return;
     keepingAnOwner(() =>
-      db
-        .prepare(
-          `UPDATE space_members
-              SET role = coalesce(@role, role), can_add_apps = coalesce(@canAddApps, can_add_apps)
-            WHERE space_id = @spaceId AND user_id = @memberId`,
-        )
-        .run({ spaceId, memberId, role: patch.role ?? null, canAddApps: flag }),
+      db.prepare("UPDATE space_members SET role = ? WHERE space_id = ? AND user_id = ?").run(role, spaceId, memberId),
     );
   }).immediate();
 }
 
 /**
  * Takes someone out of a group: an owner removing a member, or anyone
- * leaving. Their exceptions, switches, pins and own settings in the group's
- * apps go with them, and so do their conversations with their model there
- * (the database cascades); the rows they wrote stay, since they belong to
- * the group.
+ * leaving. Their conversations with their model there go with them (the
+ * database cascades).
  *
  * When the person leaving is the only one in the group, leaving deletes the
  * group (`deleteGroup`), and `confirm` must be the group's name, trimmed.
@@ -267,19 +264,19 @@ function aloneIn(db: Db, spaceId: string): boolean {
 }
 
 /**
- * Deletes a group and everything in it, for good: every app's data through
- * the store, then the apps' entries, whose cascades take access, switches,
- * pins, jobs' status and made apps with their versions; the pending
- * invitations, with the right onto the server of an address whose last
- * invitation that was (as `withdrawInvitation`); then the space, whose
- * cascades take its members, and with them their conversations and the
- * model's requests in them. The caller holds an immediate transaction and
- * has checked that the person asking may do this. Never for a personal space.
+ * Deletes a group and everything in it, for good: what it holds of the
+ * deleted apps' data, rows and settings first, since the database refuses to
+ * drop an install while it has either, then the installs, whose cascades
+ * take who could use them; the pending invitations, with the right onto the
+ * server of an address whose last invitation that was (as
+ * `withdrawInvitation`); then the space, whose cascades take its members,
+ * and with them their conversations, and what it held. The caller holds an
+ * immediate transaction and has checked that the person asking may do
+ * this. Never for a personal space.
  */
 function deleteGroup(db: Db, spaceId: string): void {
-  const apps = db.prepare("SELECT app_id AS appId FROM space_apps WHERE space_id = ?").all(spaceId) as { appId: string }[];
-  // The data first: the database refuses to drop an entry while its app holds any.
-  for (const { appId } of apps) deleteAllData(db, spaceId, appId);
+  db.prepare("DELETE FROM app_rows WHERE space_id = ?").run(spaceId);
+  db.prepare("DELETE FROM app_settings WHERE space_id = ?").run(spaceId);
   db.prepare("DELETE FROM space_apps WHERE space_id = ?").run(spaceId);
 
   const invited = db.prepare("SELECT email FROM space_invitations WHERE space_id = ?").all(spaceId) as { email: string }[];
@@ -316,33 +313,82 @@ export function withdrawInvitation(db: Db, request: SpaceRequest & { email: stri
 }
 
 /**
- * Everyone in a space as its owners see them, in the order they joined: with
- * their email address and whether they may add apps, which the session does
- * not tell other members. The caller has checked that the person asking
- * owns the space.
+ * Everyone in a group and everyone invited to it, as its owners see them,
+ * and how many rows of Money's it holds, which deleting it deletes too
+ * (`SpacePeople`).
+ *
+ * Throws a Refusal: 404, 403 and 409 as `requireGroupOwner`.
  */
-export function listMemberDetails(db: Db, spaceId: string): SpaceMemberDetail[] {
+export function listPeople(db: Db, request: SpaceRequest): SpacePeople {
+  const { spaceId } = request;
+  return db
+    .transaction((): SpacePeople => {
+      requireGroupOwner(db, request, "Listing a group's people with their addresses");
+      const { n } = db
+        .prepare(
+          `SELECT count(*) AS n
+             FROM app_rows r
+             JOIN held_apps h ON h.space_id = r.space_id AND h.app_id = r.app_id
+            WHERE r.space_id = ? AND h.what = 'money'`,
+        )
+        .get(spaceId) as { n: number };
+      return { members: listMemberDetails(db, spaceId), invitations: listInvitations(db, spaceId), held: n };
+    })
+    .deferred();
+}
+
+/**
+ * Everyone in a space as its owners see them, in the order they joined, with
+ * their email address, which the session does not tell other members.
+ * `canAddApps` is false, for a page loaded before Hearth's apps were
+ * deleted. The caller has checked that the person asking owns the space.
+ */
+function listMemberDetails(db: Db, spaceId: string): SpaceMemberDetail[] {
   const rows = db
     .prepare(
-      `SELECT u.id, u.name, u.email, m.role, m.can_add_apps AS canAddApps
+      `SELECT u.id, u.name, u.email, m.role
          FROM space_members m
          JOIN users u ON u.id = m.user_id
         WHERE m.space_id = ?
         ORDER BY m.created_at, u.id`,
     )
-    .all(spaceId) as (Omit<SpaceMemberDetail, "canAddApps"> & { canAddApps: 0 | 1 })[];
-  return rows.map((row) => ({ ...row, canAddApps: row.canAddApps === 1 }));
+    .all(spaceId) as Omit<SpaceMemberDetail, "canAddApps">[];
+  return rows.map((row) => ({ ...row, canAddApps: false }));
 }
 
 /** The people invited to a space who have not arrived yet, oldest invitation first. The caller has checked who asks. */
-export function listInvitations(db: Db, spaceId: string): SpaceInvitation[] {
+function listInvitations(db: Db, spaceId: string): SpaceInvitation[] {
   const rows = db
     .prepare(
-      `SELECT email, role, can_add_apps AS canAddApps
+      `SELECT email, role
          FROM space_invitations
         WHERE space_id = ?
         ORDER BY created_at, email`,
     )
-    .all(spaceId) as (Omit<SpaceInvitation, "canAddApps"> & { canAddApps: 0 | 1 })[];
-  return rows.map((row) => ({ ...row, canAddApps: row.canAddApps === 1 }));
+    .all(spaceId) as Omit<SpaceInvitation, "canAddApps">[];
+  return rows.map((row) => ({ ...row, canAddApps: false }));
+}
+
+/**
+ * A person's spaces as the session lists them, each marked with what it
+ * holds of the deleted apps' data (`Space.held`): "money" in any space that
+ * holds Money's, for everyone in it, and "trending" in a personal space that
+ * holds GitHub Trending's. A group's GitHub Trending, which does not come
+ * back, is never named.
+ */
+export function withHeld(db: Db, userId: string, spaces: readonly Space[]): Space[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT h.space_id AS spaceId, h.what
+         FROM space_members m
+         JOIN spaces s ON s.id = m.space_id
+         JOIN held_apps h ON h.space_id = m.space_id
+        WHERE m.user_id = ? AND (h.what = 'money' OR s.kind = 'personal')
+        ORDER BY h.space_id, h.what`,
+    )
+    .all(userId) as { spaceId: string; what: Held }[];
+  return spaces.map((space) => {
+    const held = rows.filter((row) => row.spaceId === space.id).map((row) => row.what);
+    return held.length === 0 ? space : { ...space, held };
+  });
 }

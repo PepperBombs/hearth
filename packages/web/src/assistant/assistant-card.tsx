@@ -1,27 +1,25 @@
 /**
  * The Assistant card in Settings: what the assistant may do in each of the
  * person's spaces. The assistant is each person's own model, which they
- * save under "Your model" (`ModelCard`, src/made/model-card.tsx) and talk to
- * in the chat (docs/platform.md, "The chat").
+ * save under "Your model" (`ModelCard`, src/chat/model-card.tsx) and talk to
+ * in the chat (docs/chat.md, "The chat").
  *
- * Each space's owners choose its level (Off, Read only, Read and change)
- * and may leave single apps out; everyone else sees what they chose. What
- * the assistant may then do for a person is worked out on the server
- * (`VISIBLE`), never here.
+ * Each space's owners choose its level (Off, Read only, Read and change);
+ * everyone else sees what they chose. Off refuses the chat there; until the
+ * chat has tools of its own again, the other two only let it talk.
  */
-import type { MemberAccess, Space, SpaceApps } from "@hearth/shared";
-import { Button, Checkbox, Segmented } from "@hearth/sdk/web";
-import { focusManager, useMutation, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, ShieldCheck } from "lucide-react";
-import { useEffect, useState } from "react";
+import type { MemberAccess, Space } from "@hearth/shared";
+import { focusManager, useQueryClient } from "@tanstack/react-query";
+import { ShieldCheck } from "lucide-react";
+import { useEffect } from "react";
 import { Card, CardHeader } from "../components/card";
 import { LinkedText } from "../components/linked-text";
-import { applied, useAppLabel, type Change } from "../groups/access-table";
-import { setAppAccess, setAssistantLevel } from "../groups/api";
-import { spaceAppsKey, useGroupChange, useSpaceApps } from "../groups/queries";
+import { setAssistantLevel } from "../groups/api";
+import { useGroupChange } from "../groups/queries";
 import type { PlainMessageKey } from "../i18n";
 import { useI18n } from "../session/preferences";
 import { SESSION_QUERY_KEY, useSession } from "../session/session";
+import { Segmented } from "../ui";
 
 const LEVELS: readonly { value: MemberAccess; label: PlainMessageKey }[] = [
   { value: "none", label: "assistant.levelNone" },
@@ -45,7 +43,7 @@ function useSessionReadAgain(): void {
     const readAgain = () => {
       const readAt = client.getQueryState(SESSION_QUERY_KEY)?.dataUpdatedAt ?? 0;
       if (Date.now() - readAt < SESSION_FRESH_MS) return;
-      // One reading on its way serves, as after an app's `not_found`.
+      // One reading on its way serves.
       void client.invalidateQueries({ queryKey: SESSION_QUERY_KEY }, { cancelRefetch: false });
     };
     readAgain();
@@ -132,79 +130,6 @@ function SpaceLevel({ space }: { space: Space }) {
         </div>
         <Problem>{change.isError ? t("assistant.saveFailed") : null}</Problem>
       </div>
-      {level !== "none" ? <AppChoices space={space} name={name} /> : null}
     </div>
-  );
-}
-
-/** The apps of a space an owner may leave out of what the assistant may use there. */
-function AppChoices({ space, name }: { space: Space; name: string }) {
-  const { t } = useI18n();
-  const client = useQueryClient();
-  const list = useSpaceApps(space);
-  const label = useAppLabel();
-  const key = spaceAppsKey(space.id);
-  // Kept here, not read off the mutation: with two choices on their way it only knows of the later one.
-  const [failed, setFailed] = useState(false);
-
-  const change = useMutation({
-    mutationFn: ({ appId, body }: Change) => setAppAccess(space.id, appId, body),
-    onMutate: async (variables) => {
-      setFailed(false);
-      await client.cancelQueries({ queryKey: key });
-      const was = client.getQueryData<SpaceApps>(key)?.apps.find((app) => app.id === variables.appId)?.assistant;
-      client.setQueryData<SpaceApps>(key, (current) => (current ? applied(current, variables) : current));
-      return { was };
-    },
-    // What was shown ahead of the answer goes back at once: without a connection the list cannot be read again
-    // either. Only this app's own box goes back, so that another choice on its way keeps what it shows.
-    onError: (_error, { appId }, context) => {
-      setFailed(true);
-      const was = context?.was;
-      if (was === undefined) return;
-      client.setQueryData<SpaceApps>(key, (current) => (current ? applied(current, { appId, body: { assistant: was } }) : current));
-    },
-    // Whether it was saved or not, the server says what is.
-    onSettled: () =>
-      Promise.all([client.invalidateQueries({ queryKey: key }), client.invalidateQueries({ queryKey: SESSION_QUERY_KEY })]),
-  });
-
-  // The list as it was last read stays on the page when reading it again fails, as the group's own card keeps
-  // its table: the boxes, the focus on one of them and the word that a change was not saved must not go away.
-  if (!list.data) {
-    return list.isError ? (
-      <div className="flex flex-col items-start gap-2" role="alert">
-        <p className="text-xs text-fg-2">{t("assistant.appsLoadFailed")}</p>
-        <Button size="sm" onClick={() => void list.refetch()}>
-          <RefreshCw size={14} aria-hidden="true" />
-          {t("groups.retry")}
-        </Button>
-      </div>
-    ) : (
-      <p className="text-xs text-fg-3" role="status">
-        {t("groups.loading")}
-      </p>
-    );
-  }
-  // Apps someone can use: those removed from the space or without code on the server are nobody's.
-  const apps = list.data.apps.filter((app) => app.removedAt === null && app.hasCode);
-  if (apps.length === 0) return <p className="text-xs text-fg-3">{t("assistant.noApps")}</p>;
-
-  return (
-    <fieldset className="flex min-w-0 flex-col gap-1.5">
-      <legend className="mb-1 text-xs text-fg-3 wrap-anywhere">
-        {space.kind === "personal" ? t("assistant.appsLabelPersonal") : t("assistant.appsLabel", { space: name })}
-      </legend>
-      {apps.map((app) => (
-        <Checkbox
-          key={app.id}
-          checked={app.assistant}
-          onChange={(checked) => change.mutate({ appId: app.id, body: { assistant: checked } })}
-        >
-          {label(app.id).name}
-        </Checkbox>
-      ))}
-      <Problem>{failed ? t("assistant.saveFailed") : null}</Problem>
-    </fieldset>
   );
 }

@@ -1,11 +1,10 @@
-/** What the quick switcher can find: pages, the person's apps, and a few actions. */
-import type { Locale, Session } from "@hearth/shared";
-import { dictionaries, pickLocalized, type PlainMessageKey, type Translate } from "../../i18n";
+/** What the quick switcher can find: pages, and a few actions. */
+import type { Locale } from "@hearth/shared";
+import { dictionaries, type PlainMessageKey, type Translate } from "../../i18n";
 import { LOCALE_NAMES, otherLocale } from "../../i18n/locale";
-import { appPath, enabledApps } from "../../session/session";
 import type { ResolvedTheme } from "../../theme/theme";
 
-export type SwitcherGroup = "pages" | "apps" | "actions";
+export type SwitcherGroup = "pages" | "actions";
 
 export type SwitcherTarget =
   | { kind: "navigate"; to: string }
@@ -25,8 +24,6 @@ export type SwitcherItem = {
   /** Extra words that find the item, in both languages. */
   keywords: string[];
   target: SwitcherTarget;
-  /** Set for apps, to draw their icon. */
-  app?: { icon: string; color: string };
 };
 
 /** A string in both languages, so an item is found whichever language is typed. */
@@ -34,17 +31,8 @@ function both(key: PlainMessageKey): string[] {
   return [dictionaries.en[key], dictionaries.zh[key]];
 }
 
-export function buildSwitcherItems(options: {
-  session: Session;
-  locale: Locale;
-  resolvedTheme: ResolvedTheme;
-  t: Translate;
-}): SwitcherItem[] {
-  const { session, locale, resolvedTheme, t } = options;
-  const spaceName = (spaceId: string): string => {
-    const space = session.spaces.find((candidate) => candidate.id === spaceId);
-    return !space || space.kind === "personal" ? t("nav.personal") : space.name;
-  };
+export function buildSwitcherItems(options: { locale: Locale; resolvedTheme: ResolvedTheme; t: Translate }): SwitcherItem[] {
+  const { locale, resolvedTheme, t } = options;
 
   const pages: SwitcherItem[] = [
     {
@@ -56,22 +44,6 @@ export function buildSwitcherItems(options: {
       target: { kind: "navigate", to: "/" },
     },
     {
-      id: "page:apps",
-      group: "pages",
-      label: t("nav.apps"),
-      note: t("switcher.openPage"),
-      keywords: both("nav.apps"),
-      target: { kind: "navigate", to: "/apps" },
-    },
-    {
-      id: "page:center",
-      group: "pages",
-      label: t("nav.center"),
-      note: t("switcher.openPage"),
-      keywords: [...both("nav.center"), ...both("center.fromHearth"), "store", "share", "publish", "分享", "发布"],
-      target: { kind: "navigate", to: "/center" },
-    },
-    {
       id: "page:settings",
       group: "pages",
       label: t("nav.settings"),
@@ -80,18 +52,6 @@ export function buildSwitcherItems(options: {
       target: { kind: "navigate", to: "/settings" },
     },
   ];
-
-  const apps: SwitcherItem[] = enabledApps(session)
-    .filter((app) => app.hasPage)
-    .map((app) => ({
-      id: `app:${app.spaceId}/${app.id}`,
-      group: "apps",
-      label: pickLocalized(app.name, locale),
-      note: spaceName(app.spaceId),
-      keywords: [app.name.en, app.name.zh, app.description.en, app.description.zh, spaceName(app.spaceId)],
-      target: { kind: "navigate", to: appPath(app) },
-      app: { icon: app.icon, color: app.color },
-    }));
 
   const nextLocale = otherLocale(locale);
   const themeWords = [...both("settings.theme"), ...both("settings.appearance"), ...both("nav.darkMode"), ...both("nav.lightMode")];
@@ -124,5 +84,5 @@ export function buildSwitcherItems(options: {
     },
   ];
 
-  return [...pages, ...apps, ...actions];
+  return [...pages, ...actions];
 }

@@ -5,13 +5,13 @@
  */
 import { CircleAlert, RefreshCw, UserRoundX } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
-import { Button, EmptyState, buttonClass } from "@hearth/sdk/web";
 import { BrandMark } from "../components/app-icon";
 import { Card } from "../components/card";
 import type { PlainMessageKey } from "../i18n";
 import { HTML_LANG, LOCALE_NAMES, otherLocale } from "../i18n/locale";
 import { usePreferences } from "../session/preferences";
 import type { FailureCode } from "../session/api";
+import { Button, EmptyState, buttonClass } from "../ui";
 
 const SIGN_OUT_PATH = "/cdn-cgi/access/logout";
 

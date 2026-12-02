@@ -2,29 +2,26 @@
  * Groups in Settings: a card for each group the person is in, and one that
  * explains groups and, for whoever the server lets (the session's
  * `canCreateGroups`; owner's decision 4), creates one
- * (docs/mini-app-contract.md, sections A6 and A8, build step 10).
+ * (docs/architecture.md, "Groups, people and access").
  *
  * A group's card shows its people to everyone in it. Its owners also rename
- * it, add people and manage them (./people.tsx), and decide who can use
- * each app (./access-table.tsx). Anyone may leave a group; its last owner
- * cannot while others are in it, so that a group always keeps one (owner's
- * decision 3). Its only member can: leaving then deletes the group and
- * everything in it, once they have typed its name.
+ * it, add people and manage them (./people.tsx). Anyone may leave a group;
+ * its last owner cannot while others are in it, so that a group always
+ * keeps one (owner's decision 3). Its only member can: leaving then deletes
+ * the group and everything in it, once they have typed its name.
  */
 import { createSpaceRequestSchema, spacePatchSchema, type Space } from "@hearth/shared";
-import { Button, Dialog, DialogBody, Field, Input } from "@hearth/sdk/web";
 import { LogOut, Plus, RefreshCw, Users } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Card, CardFooter, CardHeader } from "../components/card";
-import { LinkedText } from "../components/linked-text";
 import { failureCode } from "../session/api";
 import type { PlainMessageKey } from "../i18n";
 import { useI18n } from "../session/preferences";
 import { useSession } from "../session/session";
-import { AccessTable } from "./access-table";
+import { Button, Dialog, DialogBody, Field, Input } from "../ui";
 import { createGroup, removeMember, renameGroup } from "./api";
 import { People } from "./people";
-import { useGroupChange, useSpaceApps } from "./queries";
+import { useGroupChange, usePeople } from "./queries";
 
 /** What the Groups card says after a group was created, or deleted by its only member leaving. */
 type GroupsNotice = { kind: "created" | "deleted"; group: string };
@@ -134,7 +131,7 @@ function CreateGroupForm({ onClose, onCreated }: { onClose: () => void; onCreate
 function GroupCard({ space, onDeleted }: { space: Space; onDeleted: () => void }) {
   const { t } = useI18n();
   const owner = space.role === "owner";
-  const list = useSpaceApps(space);
+  const people = usePeople(space);
   return (
     <Card aria-label={space.name}>
       <CardHeader
@@ -144,31 +141,22 @@ function GroupCard({ space, onDeleted }: { space: Space; onDeleted: () => void }
       />
       <div className="flex flex-col gap-4">
         {owner ? <GroupName space={space} /> : null}
-        {/* Only while they own it: a cached list from before stepping down is not theirs to see any more. */}
-        <People space={space} list={owner ? list.data : undefined} />
-        {!owner && space.canAddApps ? (
-          <p className="text-xs text-fg-2">
-            <LinkedText text={t("groups.youCanAddApps")} to="/apps" />
-          </p>
-        ) : null}
-        {owner ? (
-          list.data ? (
-            <AccessTable space={space} list={list.data} />
-          ) : (
-            <div className="flex flex-col items-start gap-2 border-t border-line pt-4" role={list.isError ? "alert" : "status"}>
-              {list.isError ? (
-                <>
-                  <p className="text-fg-2">{t("groups.loadFailed")}</p>
-                  <Button size="sm" onClick={() => void list.refetch()}>
-                    <RefreshCw size={14} aria-hidden="true" />
-                    {t("groups.retry")}
-                  </Button>
-                </>
-              ) : (
-                <p className="text-fg-3">{t("groups.loading")}</p>
-              )}
-            </div>
-          )
+        {/* Only while they own it: what was read before stepping down is not theirs to see any more. */}
+        <People space={space} people={owner ? people.data : undefined} />
+        {owner && !people.data ? (
+          <div className="flex flex-col items-start gap-2 border-t border-line pt-4" role={people.isError ? "alert" : "status"}>
+            {people.isError ? (
+              <>
+                <p className="text-fg-2">{t("groups.loadFailed")}</p>
+                <Button size="sm" onClick={() => void people.refetch()}>
+                  <RefreshCw size={14} aria-hidden="true" />
+                  {t("groups.retry")}
+                </Button>
+              </>
+            ) : (
+              <p className="text-fg-3">{t("groups.loading")}</p>
+            )}
+          </div>
         ) : null}
         <LeaveGroup space={space} onDeleted={onDeleted} />
       </div>
@@ -260,7 +248,7 @@ function LeaveGroup({ space, onDeleted }: { space: Space; onDeleted: () => void 
   const [open, setOpen] = useState(false);
   // Whoever is alone in a group is its owner: the server keeps one.
   const alone = space.members.length === 1;
-  // Once the group is deleted its owners' list answers 404: only the session is loaded again then.
+  // Once the group is deleted its people answer 404: only the session is loaded again then.
   const leave = useGroupChange(alone ? null : space.id, (confirm: string | undefined) =>
     removeMember(space.id, session.user.id, confirm === undefined ? undefined : { confirm }),
   );
@@ -329,10 +317,10 @@ type LeaveChange = ReturnType<typeof useGroupChange<string | undefined>>;
 
 /**
  * The only member leaving, which deletes the group: says what goes with it
- * (its apps, removed ones too, with all their data; the person's
- * conversations there; its pending invitations) and that it cannot be
- * undone, and wants the group's name typed. The server checks the name again.
- * Mounted each time the dialog opens, so that the box starts empty.
+ * (Money's data it holds, kept for Wealth; the person's conversations
+ * there; its pending invitations) and that it cannot be undone, and wants
+ * the group's name typed. The server checks the name again. Mounted each
+ * time the dialog opens, so that the box starts empty.
  */
 type DeleteGroupProps = {
   space: Space;
@@ -347,14 +335,14 @@ type DeleteGroupProps = {
 function DeleteGroupForm({ space, title, leave, changed, onClose, onDeleted }: DeleteGroupProps) {
   const { t } = useI18n();
   const boxId = useId();
-  const list = useSpaceApps(space);
+  const people = usePeople(space);
   const [typed, setTyped] = useState("");
-  // How many apps go: the owners' list counts removed ones too. Until it is known, nothing is deleted.
-  const apps = list.data?.apps.length;
+  // How much of Money's goes, from the group's people. Until it is known, nothing is deleted.
+  const held = people.data?.held;
   const invitations = space.pendingInvitations ?? 0;
   const name = space.name.trim();
   const matches = name !== "" && typed.trim() === name;
-  const ready = matches && apps !== undefined && !leave.isPending;
+  const ready = matches && held !== undefined && !leave.isPending;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -385,11 +373,11 @@ function DeleteGroupForm({ space, title, leave, changed, onClose, onDeleted }: D
             {t(changed)}
           </p>
         ) : null}
-        {apps !== undefined ? (
+        {held !== undefined ? (
           <div className="flex flex-col gap-2 text-fg-2">
             <p>{t("groups.deleteIntro")}</p>
             <ul className="list-disc pl-5">
-              {apps > 0 ? <li>{apps === 1 ? t("groups.deleteAppsOne") : t("groups.deleteAppsMany", { count: apps })}</li> : null}
+              {held > 0 ? <li>{t("groups.deleteHeld")}</li> : null}
               <li>{t("groups.deleteChats")}</li>
               {invitations > 0 ? (
                 <li>{invitations === 1 ? t("groups.deleteInvitationsOne") : t("groups.deleteInvitationsMany", { count: invitations })}</li>
@@ -397,10 +385,10 @@ function DeleteGroupForm({ space, title, leave, changed, onClose, onDeleted }: D
             </ul>
             <p>{t("groups.deleteUndone")}</p>
           </div>
-        ) : list.isError ? (
+        ) : people.isError ? (
           <div role="alert" className="flex flex-wrap items-center gap-2">
             <p className="text-xs text-down">{t("groups.deleteCheckFailed")}</p>
-            <Button size="sm" onClick={() => void list.refetch()}>
+            <Button size="sm" onClick={() => void people.refetch()}>
               <RefreshCw size={14} aria-hidden="true" />
               {t("groups.retry")}
             </Button>

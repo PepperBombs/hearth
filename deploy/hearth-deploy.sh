@@ -39,10 +39,9 @@
 # commit, or for state/failed to be deleted.
 #
 # A release is the framework alone. Earlier releases also held the mini-apps
-# of the repositories that APPS_REPO named, built in; every app is made in
-# Hearth now, and kept in the database. A config file written for an earlier
-# release may still name APPS_REPO: it is read and ignored, and a run that
-# builds says so.
+# of the repositories that APPS_REPO named, built in; Hearth has no apps any
+# more. A config file written for an earlier release may still name
+# APPS_REPO: it is read and ignored, and a run that builds says so.
 #
 # Which copy does the work
 #
@@ -452,7 +451,7 @@ is_release_name() { [[ $1 =~ ^[0-9]{8}T[0-9]{6}Z$ ]]; }
 # quiet run of every minute.
 say_apps_repo_ignored() {
   [[ -z $APPS_REPO ]] ||
-    log "NOTE: APPS_REPO in $config_file is ignored: a release holds no mini-apps from a repository any more, since every app is made in Hearth. The line can be deleted."
+    log "NOTE: APPS_REPO in $config_file is ignored: a release holds no mini-apps from a repository any more, since Hearth has no apps. The line can be deleted."
 }
 
 # try_fetch REPO LABEL: fetches the branch and leaves the commit it is at in

@@ -2,10 +2,33 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@hearth/shared";
 import { ApiRequestError, failureCode, fetchSession, patchPreferences } from "./api";
 
+/** Sam's own space holds Money's and GitHub Trending's data, the family Money's (docs/quantified.md, "Held until moved"). */
 const session: Session = {
   user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "system" },
   spaces: [
-    { id: "s1", kind: "personal", name: "", role: "owner", canAddApps: true, assistant: "none", members: [{ id: "u1", name: "Sam Example", role: "owner" }] },
+    {
+      id: "s1",
+      kind: "personal",
+      name: "",
+      role: "owner",
+      canAddApps: false,
+      assistant: "none",
+      members: [{ id: "u1", name: "Sam Example", role: "owner" }],
+      held: ["money", "trending"],
+    },
+    {
+      id: "s2",
+      kind: "group",
+      name: "Family",
+      role: "member",
+      canAddApps: false,
+      assistant: "view",
+      members: [
+        { id: "u2", name: "Lin Example", role: "owner" },
+        { id: "u1", name: "Sam Example", role: "member" },
+      ],
+      held: ["money"],
+    },
   ],
   apps: [],
   canCreateGroups: false,
@@ -45,6 +68,14 @@ describe("fetchSession", () => {
 
   it("rejects a 200 whose body is not a session", async () => {
     respondWith(200, { user: { id: "u1" } });
+    expect(failureCode(await fetchSession().catch((caught: unknown) => caught))).toBe("invalid_response");
+  });
+
+  it("rejects a session that lists an app, or marks a space as holding what Hearth does not keep", async () => {
+    const app = { id: "grocery", spaceId: "s1" };
+    respondWith(200, { ...session, apps: [app] });
+    expect(failureCode(await fetchSession().catch((caught: unknown) => caught))).toBe("invalid_response");
+    respondWith(200, { ...session, spaces: [{ ...session.spaces[0], held: ["grocery"] }] });
     expect(failureCode(await fetchSession().catch((caught: unknown) => caught))).toBe("invalid_response");
   });
 

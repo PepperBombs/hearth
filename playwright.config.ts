@@ -28,27 +28,27 @@ import {
  *   test decides exactly what the server says: a member, someone not invited,
  *   a failure. This is where almost every test lives.
  *
- * - "server" runs the few tests in e2e/real-server.spec.ts,
- *   e2e/chat-history.spec.ts, e2e/deleting.spec.ts and e2e/center.spec.ts against the real
- *   server, built and started here with sign-in switched off
- *   (HEARTH_AUTH=dev), serving the same built web app. Three copies run: one that treats every
- *   request as the owner, one as a member of the owner's family and one as a
- *   stranger. The owner's and the member's share a database file in the
- *   system's temporary folder, made afresh when the owner's copy starts, so
- *   that they are two people on one server; the stranger's is in memory.
- *   Every copy answers its apps' fetches from one file of stand-in answers
- *   beside that database (STAND_INS), which the tests write, so that no app
- *   reaches the network. Their chat asks a stand-in model, a small server
- *   started here too (e2e/model-stand-in.ts), never a real one. The tests
- *   share the owner, so they run one at a time. Set HEARTH_E2E_SERVER=0 to
- *   leave this project out.
+ * - "server" runs the few tests in e2e/real-server.spec.ts and
+ *   e2e/chat-history.spec.ts against the real server, built and started
+ *   here with sign-in switched off (HEARTH_AUTH=dev), serving the same built
+ *   web app. Three copies run: one that treats every request as the owner,
+ *   one as a member of the owner's family and one as a stranger. The
+ *   owner's and the member's share a database file in the system's
+ *   temporary folder, made afresh when the owner's copy starts, so that
+ *   they are two people on one server; the stranger's is in memory. Every
+ *   copy answers the requests it makes to outside hosts from one file of
+ *   stand-in answers beside that database (STAND_INS), which the tests
+ *   write, so that none reaches the network. Their chat asks a stand-in
+ *   model, a small server started here too (e2e/model-stand-in.ts), never a
+ *   real one. The tests share the owner, so they run one at a time. Set
+ *   HEARTH_E2E_SERVER=0 to leave this project out.
  *
  * Ports are 4173 to 4177; set HEARTH_E2E_PORT to move all five.
  */
 const reuseExistingServer = !process.env.CI;
 
 /** The tests that run against the real server. */
-const REAL_SERVER_TESTS = /(real-server|chat-history|deleting|center)\.spec\.ts$/;
+const REAL_SERVER_TESTS = /(real-server|chat-history)\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -63,8 +63,7 @@ export default defineConfig({
     locale: "en-US",
     timezoneId: "UTC",
     colorScheme: "light",
-    // Tests of the service worker, and those that collect the errors of an app's sandboxed page,
-    // switch this back on for themselves (see docs/notes/e2e.md).
+    // Tests of the service worker switch this back on for themselves (see docs/notes/e2e.md).
     serviceWorkers: "block",
     trace: "off",
     video: "off",

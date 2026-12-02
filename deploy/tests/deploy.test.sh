@@ -1763,7 +1763,7 @@ printf '# Mini-apps\n' >"$OLD_APPS/commits/$OLD_APPS_COMMIT/README.md"
 printf '%s\n' "$OLD_APPS_COMMIT" >"$OLD_APPS/main"
 make_commit $AG "[$USERS,$LISTS]"
 write_config 5 "APPS_REPO=$OLD_APPS:$T/no-such-clone:repos/more-apps"
-ignored="NOTE: APPS_REPO in $T/deploy.conf is ignored: a release holds no mini-apps from a repository any more, since every app is made in Hearth. The line can be deleted."
+ignored="NOTE: APPS_REPO in $T/deploy.conf is ignored: a release holds no mini-apps from a repository any more, since Hearth has no apps. The line can be deleted."
 deploy
 expect_status 0
 expect_live a5a5a5a

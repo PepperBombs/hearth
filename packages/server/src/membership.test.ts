@@ -56,7 +56,7 @@ describe("resolveMember", () => {
         kind: "personal",
         name: "",
         role: "owner",
-        canAddApps: true,
+        canAddApps: false,
         assistant: "none",
         members: [{ id: user!.id, name: "owner", role: "owner" }],
       },
@@ -98,7 +98,7 @@ describe("resolveMember", () => {
         kind: "personal",
         name: "",
         role: "owner",
-        canAddApps: true,
+        canAddApps: false,
         assistant: "none",
         // Their own space holds them alone: the owner of the server is not in it.
         members: [{ id: lin.id, name: "lin", role: "owner" }],
@@ -128,19 +128,19 @@ describe("resolveMember", () => {
     group("family", "Family");
     group("team", "Team");
     const invite = db.prepare(
-      `INSERT INTO space_invitations (space_id, email, role, can_add_apps, invited_by, created_at)
-       VALUES (?, ?, ?, ?, ?, '2026-01-02T00:00:00.000Z')`,
+      `INSERT INTO space_invitations (space_id, email, role, invited_by, created_at)
+       VALUES (?, ?, ?, ?, '2026-01-02T00:00:00.000Z')`,
     );
-    invite.run("family", "lin@example.com", "member", 1, owner.id);
-    invite.run("team", "lin@example.com", "owner", 0, owner.id);
-    invite.run("team", "kim@example.com", "member", 0, owner.id);
+    invite.run("family", "lin@example.com", "member", owner.id);
+    invite.run("team", "lin@example.com", "owner", owner.id);
+    invite.run("team", "kim@example.com", "member", owner.id);
     addInvitation(db, { email: "lin@example.com", invitedBy: owner.id });
 
     const lin = resolveMember(db, { email: "LIN@example.com", ownerEmail: OWNER_EMAIL })!;
-    expect(listSpacesForUser(db, lin.id).map((space) => [space.kind, space.name, space.role, space.canAddApps])).toEqual([
-      ["personal", "", "owner", true],
-      ["group", "Family", "member", true],
-      ["group", "Team", "owner", true],
+    expect(listSpacesForUser(db, lin.id).map((space) => [space.kind, space.name, space.role])).toEqual([
+      ["personal", "", "owner"],
+      ["group", "Family", "member"],
+      ["group", "Team", "owner"],
     ]);
     // Lin's invitations are used up; Kim's is untouched.
     expect(db.prepare("SELECT email FROM space_invitations").all()).toEqual([{ email: "kim@example.com" }]);

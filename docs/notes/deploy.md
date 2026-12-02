@@ -1,12 +1,7 @@
 # Notes: the deploy script
 
-`deploy/hearth-deploy.sh` and its tests. The script on `main` is live code on the server: read all of this before changing a line of it.
+`deploy/hearth-deploy.sh` and its tests. The script on `main` is live code on the server: read all of this, and the comment at the top of the script, before changing a line of it.
 
-Notes for whoever changes this part, people and agents alike. They are read when needed, not at the start of every session: add what you learn as one line, and correct a note in the change that makes it untrue.
-
-- The deploy script stops the service for a moment at each switch to copy the
-  database, and puts that copy back if the new release does not come up. A
-  migration must therefore work on a copy of the real data in the trial start.
 - `deploy/hearth-deploy.sh` on `main` is live code: a server runs it at its
   next run, about a minute after the merge, to deploy the very commit that
   brought it. The copy installed there (`/usr/local/bin/hearth-deploy`,
@@ -14,46 +9,14 @@ Notes for whoever changes this part, people and agents alike. They are read when
   framework, and when the newest commit's script differs from itself, byte
   for byte, and `bash -n` takes it, it writes it to `state/deploy-script`,
   gives up the lock and starts it in its own place (`SELF_UPDATE=off` in
-  `deploy.conf` switches this off). What a starter counts on must therefore
-  never change, in any later version of the script: the script is the
-  regular file `deploy/hearth-deploy.sh` of the framework repository; it
-  does a run when started as `bash <file> <the starter's arguments>` (the
-  config file, if one was given), holding no lock, with
-  `HEARTH_DEPLOY_HANDED_OVER=<the commit whose script it is>` in its
-  environment and, when the starter has just fetched the framework's
-  branch, `HEARTH_DEPLOY_FETCHED=<that commit>`; the lock is a flock on
-  `$HEARTH_BASE/deploy.lock`; the five settings a starter reads
-  (`HEARTH_BASE`, `FRAMEWORK_REPO`, `REMOTE`, `BRANCH`, `SELF_UPDATE`) keep
-  their names, meanings and defaults, in a config file of `NAME=value`
-  lines found as today; and `state/deploy-script` and
-  `state/deploy-script.new` are the starter's to write (whatever lies at
-  the second, a link or a folder too, is removed before it is written, and
-  so is a folder at the first).
-  That is all a hand-over needs. But an installed copy that cannot hand a
+  `deploy.conf` switches this off). An installed copy that cannot hand a
   run over does that run's work itself, by what it knew on the day it was
-  installed.
-  There are two such runs: the newest commit's script is missing, empty,
-  not a regular file or not parsed, or could not be copied under `state/`
-  (the work as far as the build); and the copy knows no commit of the
-  framework, because the clone cannot be read (`FRAMEWORK_REPO` names none,
-  or one git refuses the deploy user) or the branch was never fetched and
-  the fetch fails (the work as far as step 1, which reports the fetch).
-  So these may not change either, except in a way the oldest installed copy
-  gets right: a release is `releases/<time>` and a finished one holds
-  `RELEASE` with `framework=`, `apps=` and `version=` (such a copy deletes
-  every folder named like a release that has no `RELEASE` and is not
-  `current`); `current` is a link to a release; `state/restart-pending`
-  makes it restart `SERVICE` until `/api/health` at `LIVE_URL` reports that
-  version; `state/failed` is one line, `<stage> <framework commit> <apps
-  commit>`; and it deletes `hearth-deploy-trial-*.db` and
-  `DATABASE.restoring` beside the database. `apps=` and the apps commit are
-  `none` now, as they always were for a release without mini-apps: a
-  release holds none since the mini-apps framework was removed, and the
-  word stays because such a copy compares it. It stops before any of that on
-  a setting it does not know or a value it refuses, so adding a setting is
-  safe, and giving an old file or folder a new meaning is not. Everything
-  else may change. Both lists are at the top of the script: keep them
-  alike.
+  installed. What a starter counts on, for the hand-over and for those
+  runs, is the two lists at the top of the script ("What an installed copy
+  counts on"): no later version of the script may change it, except as the
+  second list allows. A new release's `apps=`, and the apps commit in
+  `state/failed`, are always `none`; the word stays, since such a copy
+  compares it.
 - In the deploy script, everything above "From here on this copy does the
   work" also runs in a copy that only hands the run over, which may be much
   older than the config file and than the script it starts. So nothing
@@ -145,8 +108,7 @@ Notes for whoever changes this part, people and agents alike. They are read when
   start into `started-with` beside it: the trial's, with the name of
   everything in its environment, or the service's. A test holds the trial
   start to the made-up settings the script gives it, and to nothing of the
-  run's own environment (`HEARTH_JOBS` and `HEARTH_APPS_DIR` included, which
-  the mini-apps framework used).
+  run's own environment (`HEARTH_JOBS` and `HEARTH_APPS_DIR` included).
 - Every made-up framework commit of the deploy tests also carries the
   deploy script under test (`commit_files`), so no run is handed over
   unless a test gives a commit another script. `newer_script` writes that
@@ -178,9 +140,7 @@ Notes for whoever changes this part, people and agents alike. They are read when
   a test nobody runs holds the script to nothing. The same holds for the
   whole file: started as root it runs itself as another user with
   `setpriv`, and where that is missing it skips every test, which fails at
-  once where `CI` is set. On GitHub's `ubuntu-24.04` runner the test runs:
-  the first CI run with this rule passed with nothing skipped (its log does
-  not say which of the two ways it took). If the `check` job ever fails on
+  once where `CI` is set. If the `check` job ever fails on
   the skip, add `fakeroot` or the kernel setting there, never a way around
   the test. What a starter must do without is tested by taking it away: a
   `PATH` of links that leaves out node, pnpm, tar and systemctl
@@ -190,13 +150,11 @@ Notes for whoever changes this part, people and agents alike. They are read when
   builds nothing, and
   `deploy` waits a second first, because releases are named after the
   second.
-- `APPS_REPO` named the clones of mini-apps that each release was built
-  with, until the mini-apps framework was removed in November 2026. It is
-  still a setting the script knows, since a server's `deploy.conf` may hold
-  it, and it is ignored, whatever it holds: a run that builds says so once
+- `APPS_REPO`, a setting of earlier releases, is still one the script
+  knows, since a server's `deploy.conf` may hold it, and it is ignored,
+  whatever it holds: a run that builds says so once
   (`say_apps_repo_ignored`), and so does a verbose run that finds nothing
   new, but not the quiet run of every minute, so that such a server gets no
   journal line every minute. Its clones are never fetched. A stage `sdk` in
-  `state/failed`, which an earlier version wrote for mini-apps written for
-  another SDK version, names a commit of theirs and so holds back no commit
-  now.
+  `state/failed`, which an earlier version wrote, names an apps commit and
+  so holds back no commit now.

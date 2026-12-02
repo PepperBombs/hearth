@@ -1,20 +1,20 @@
-import type { Page } from "@playwright/test";
-import {
-  FAMILY_SPACE,
-  PERSONAL_SPACE,
-  PHONE,
-  builtInApp,
-  expect,
-  expectNothingPastTheEdge,
-  sandbox,
-  sessionWithApps,
-  sessionWithBuiltInApps,
-  test,
-} from "./fixtures.ts";
+/**
+ * The shell around every page: the sidebar, the top bar, the dashboard
+ * while it is a stub (docs/quantified.md, "What goes"), Settings' account,
+ * the phone's tab bar, and that nothing reaches past a phone's edge.
+ * Hearth has no apps since December 2026: no page lists any.
+ */
+import type { Session } from "../packages/shared/src/index.ts";
+import { FAMILY_SPACE, PERSONAL_SPACE, PHONE, expect, expectNothingPastTheEdge, sessionWithFamily, test } from "./fixtures.ts";
 
-/** An app's card on the dashboard, by the name it shows. */
-const card = (page: Page, name: string) =>
-  page.getByTestId("widget-grid").locator("section", { has: page.getByRole("heading", { level: 2, name, exact: true }) });
+/** A family's session in which the family holds Money's data and the person's own space GitHub Trending's. */
+function sessionHolding(overrides: Partial<Session["user"]> = {}): Session {
+  const session = sessionWithFamily(overrides);
+  return {
+    ...session,
+    spaces: session.spaces.map((space) => ({ ...space, held: space.id === FAMILY_SPACE ? ["money" as const] : ["trending" as const] })),
+  };
+}
 
 test.describe("shell on a desktop", () => {
   test("shows the sidebar, top bar and an empty dashboard", async ({ page, api }) => {
@@ -25,164 +25,38 @@ test.describe("shell on a desktop", () => {
     await expect(sidebar.getByText("Hearth", { exact: true })).toBeVisible();
     await expect(sidebar.getByRole("button", { name: /Search or jump to/ })).toContainText("Ctrl K");
     await expect(sidebar.getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
-    await expect(sidebar.getByRole("link", { name: "Apps" })).toBeVisible();
-    await expect(sidebar.getByRole("heading", { name: "Personal" })).toBeVisible();
-    await expect(sidebar.getByText("No apps yet")).toBeVisible();
-    await expect(sidebar.getByRole("link", { name: "Settings" })).toBeVisible();
+    await expect(sidebar.getByRole("link")).toHaveText(["Dashboard", "Chat", "Settings"]);
     await expect(sidebar.getByRole("button", { name: "Dark mode" })).toBeVisible();
     await expect(sidebar.getByRole("button", { name: /中文/ })).toBeVisible();
 
     await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
     await expect(page).toHaveTitle("Dashboard · Hearth");
-    await expect(page.getByRole("heading", { name: "No widgets yet" })).toBeVisible();
-    await expect(page.getByText("Widgets appear here when apps are added.")).toBeVisible();
-    await expect(page.getByRole("main").getByRole("link", { name: "Go to the Apps page" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible();
+    await expect(page.getByText("Your numbers will show here. Until then, you can talk with your model in the chat.")).toBeVisible();
+    // Nothing is held for a page to come on a new server, so the dashboard says nothing of it.
+    await expect(page.locator("[data-held-note]")).toHaveCount(0);
 
     await expect(page.getByRole("navigation", { name: "Tabs" })).toBeHidden();
     expect(api.sessionRequests).toBe(1);
   });
 
-  test("leads to the Apps page, where apps are added, from the sidebar and from the empty dashboard", async ({ page, api }) => {
-    void api;
+  test("the dashboard leads to the chat, and says what comes back while a space holds it; the Apps page is gone", async ({ page, api }) => {
+    api.setSession(sessionHolding());
     await page.goto("/");
-    const sidebar = page.getByRole("navigation", { name: "Main" });
+    await expect(page.locator("[data-held-note]")).toHaveText([
+      "Money comes back as Wealth. What it held is kept until then.",
+      "GitHub Trending comes back as a page of its own, in your personal space. What it held there is kept until then.",
+    ]);
+    // In the top bar, on phones too, where there is no sidebar.
+    await page.getByRole("banner").getByRole("link", { name: "Chat" }).click();
+    await expect(page).toHaveURL(/\/chat$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Chat" })).toBeVisible();
 
-    await sidebar.getByRole("link", { name: "Apps" }).click();
-    await expect(page).toHaveURL(/\/apps$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Apps" })).toBeVisible();
-    await expect(sidebar.getByRole("link", { name: "Apps" })).toHaveAttribute("aria-current", "page");
-    await expect(sidebar.getByRole("link", { name: "Dashboard" })).not.toHaveAttribute("aria-current", "page");
-
-    await sidebar.getByRole("link", { name: "Dashboard" }).click();
-    await page.getByRole("main").getByRole("link", { name: "Go to the Apps page" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Apps" })).toBeVisible();
-  });
-
-  test("lists enabled apps under Personal and under each group space", async ({ page, api }) => {
-    api.setSession(sessionWithApps());
-    await page.goto("/");
-
-    const sidebar = page.getByRole("navigation", { name: "Main" });
-    const personal = sidebar.getByRole("region", { name: "Personal" });
-    await expect(personal.getByRole("link")).toHaveText(["GitHub Trending", "Stocks", "Notes"]);
-    const family = sidebar.getByRole("region", { name: "Family" });
-    await expect(family.getByRole("link")).toHaveText(["Grocery"]);
-    // Switched off, so shown nowhere.
-    await expect(page.getByText("Finance")).toHaveCount(0);
-
-    await family.getByRole("link", { name: "Grocery" }).click();
-    await expect(page).toHaveURL(/\/apps\/space-family\/grocery$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Grocery" })).toBeVisible();
-    await expect(family.getByRole("link", { name: "Grocery" })).toHaveAttribute("aria-current", "page");
-    // The app's own page is not the Apps page.
-    await expect(sidebar.getByRole("link", { name: "Apps" })).not.toHaveAttribute("aria-current", "page");
-    // The app draws its whole page there, in its sandbox.
-    await expect(sandbox(page, "grocery").locator("body")).toHaveAttribute("data-view", "page");
-  });
-
-  test("draws each app's page small in its card, in its sandbox, inside the shell's frame", async ({ page, api }) => {
-    api.setSession(sessionWithBuiltInApps());
-    await page.goto("/");
-    const checklist = card(page, "Checklist");
-    // The frame is the shell's: the icon and name, the space's tag, the settings and the link to the page.
-    await expect(checklist.getByText("Family", { exact: true })).toBeVisible();
-    await expect(checklist.getByRole("button", { name: "Settings of Checklist in Family" })).toBeVisible();
-    await expect(checklist.getByRole("link", { name: "Open Checklist in Family" })).toHaveAttribute("href", `/apps/${FAMILY_SPACE}/m-checklist`);
-    // Inside it, the app's own page, asked for as a card, in the person's language and theme.
-    const inside = sandbox(page, "m-checklist");
-    await expect(inside.getByRole("heading", { name: "Checklist" })).toBeVisible();
-    await expect(inside.locator("body")).toHaveAttribute("data-view", "card");
-    await expect(inside.locator("body")).toHaveAttribute("data-version", "1");
-    await expect(inside.locator("html")).toHaveAttribute("lang", "en");
-    await expect(inside.locator("html")).toHaveAttribute("data-theme", "light");
-    // The frame is sandboxed: the page in it has an origin of its own and reaches nothing of Hearth's.
-    const frame = checklist.locator("iframe");
-    await expect(frame).toHaveAttribute("sandbox", /^(?!.*allow-same-origin).*allow-scripts/);
-    await expect(frame).toHaveAttribute("src", new RegExp(`^/api/spaces/${FAMILY_SPACE}/apps/m-checklist/frame\\?`));
-    await expect(card(page, "Feed").getByRole("link", { name: "Open Feed", exact: true })).toHaveAttribute("href", `/apps/${PERSONAL_SPACE}/m-feed`);
-
-    // The link opens the app's whole page, in its sandbox too. The session was loaded once:
-    // moving between the dashboard and a page reloads nothing.
-    await checklist.getByRole("link", { name: "Open Checklist in Family" }).click();
-    await expect(page).toHaveURL(new RegExp(`/apps/${FAMILY_SPACE}/m-checklist$`));
-    await expect(page.getByRole("heading", { level: 1, name: "Checklist" })).toBeVisible();
-    await expect(sandbox(page, "m-checklist").locator("body")).toHaveAttribute("data-view", "page");
-    expect(api.sessionRequests).toBe(1);
-  });
-
-  test("a card takes the room its app asked for: two rows, or two columns", async ({ page, api }) => {
-    api.setSession(sessionWithBuiltInApps());
-    await page.goto("/");
-    const span = (name: string) =>
-      card(page, name).evaluate((el) => {
-        const style = getComputedStyle(el);
-        // A card without a span of its own takes one cell.
-        return [style.gridColumnEnd, style.gridRowEnd].map((end) => (end === "auto" ? "span 1" : end));
-      });
-    await expect(sandbox(page, "m-feed").getByRole("heading", { name: "Feed" })).toBeVisible();
-    expect(await span("Checklist")).toEqual(["span 1", "span 2"]);
-    expect(await span("Feed")).toEqual(["span 2", "span 1"]);
-    const tall = (await card(page, "Checklist").boundingBox())!;
-    const wide = (await card(page, "Feed").boundingBox())!;
-    // Both start on the first row, which is as tall as the taller of what they hold; the tall card
-    // goes on through the second row, which is at least 200px.
-    expect(Math.abs(tall.y - wide.y)).toBeLessThan(1);
-    expect(tall.height).toBeGreaterThan(wide.height + 200);
-    expect(wide.width).toBeGreaterThan(tall.width * 1.9);
-
-    // In a single column every card is one cell.
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(() => span("Checklist")).toEqual(["span 1", "span 1"]);
-    await expect.poll(() => span("Feed")).toEqual(["span 1", "span 1"]);
-  });
-
-  test("a built-in app added to two spaces gets cards and links a screen reader can tell apart", async ({ page, api }) => {
-    const session = sessionWithBuiltInApps();
-    // The checklist in the personal space too: an app of its own, made from the same built-in app.
-    api.setSession({ ...session, apps: [...session.apps, builtInApp("checklist", PERSONAL_SPACE, { id: "m-checklist-2" })] });
-    await page.goto("/");
-    const grid = page.getByTestId("widget-grid");
-    await expect(grid.getByRole("region", { name: "Checklist", exact: true })).toBeVisible();
-    await expect(grid.getByRole("region", { name: "Checklist in Family", exact: true })).toBeVisible();
-    await expect(grid.getByRole("link", { name: "Open Checklist", exact: true })).toHaveAttribute("href", `/apps/${PERSONAL_SPACE}/m-checklist-2`);
-    await expect(grid.getByRole("link", { name: "Open Checklist in Family", exact: true })).toHaveAttribute(
-      "href",
-      `/apps/${FAMILY_SPACE}/m-checklist`,
-    );
-  });
-
-  test("lays widgets out in four columns, then two, then one", async ({ page, api }) => {
-    api.setSession(sessionWithApps());
-    await page.goto("/");
-    const grid = page.getByTestId("widget-grid");
-    const columns = () => grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
-
-    await expect(grid.getByRole("heading", { level: 2 })).toHaveText(["Grocery", "GitHub Trending", "Stocks", "Notes"]);
-    await expect(grid.getByText("Family", { exact: true })).toBeVisible();
-    expect(await columns()).toBe(4);
-    await page.setViewportSize({ width: 1000, height: 800 });
-    await expect.poll(columns).toBe(2);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(columns).toBe(1);
-  });
-
-  test("groups the app list under Pinned, Personal and each group space", async ({ page, api }) => {
-    api.setSession(sessionWithApps());
-    await page.goto("/apps");
-
-    await expect(page.getByRole("heading", { level: 1, name: "Apps" })).toBeVisible();
-    await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Pinned", "Personal", "Family"]);
-    const section = (name: string) => page.getByRole("main").locator("section", { has: page.getByRole("heading", { name }) });
-    await expect(section("Pinned").getByRole("link")).toHaveCount(1);
-    await expect(section("Pinned").getByRole("link")).toContainText("Grocery");
-    await expect(section("Personal").getByRole("link")).toHaveCount(3);
-    await expect(section("Family").getByRole("link")).toContainText("Shared shopping list");
-  });
-
-  test("shows an empty state on the app list when there are no apps", async ({ page, api }) => {
-    void api;
-    await page.goto("/apps");
-    await expect(page.getByRole("heading", { name: "No apps yet" })).toBeVisible();
+    // An address of the Apps page, kept from before, leads nowhere now.
+    for (const path of ["/apps", `/apps/${PERSONAL_SPACE}/m-sample`]) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+    }
   });
 
   test("shows the account, saves a new name, and explains signing out", async ({ page, api }) => {
@@ -250,47 +124,11 @@ test.describe("shell on a desktop", () => {
     await expect(bar.getByText("Friday, November 13")).toBeVisible();
   });
 
-  test("a long group space name gives way to the app's own name", async ({ page, api }) => {
-    const longName = "Lee and Wang families, Shanghai and Vancouver";
-    const session = sessionWithApps();
-    api.setSession({
-      ...session,
-      spaces: session.spaces.map((space) => (space.kind === "group" ? { ...space, name: longName } : space)),
-    });
-    const whole = (element: Element) => element.scrollWidth <= element.clientWidth;
-
-    for (const width of [1440, 1280, 390]) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.goto("/");
-      const card = page.getByTestId("widget-grid").locator("section", { has: page.getByRole("heading", { name: "Grocery" }) });
-      const title = card.getByRole("heading", { level: 2 });
-      await expect(title).toBeVisible();
-      expect(await title.evaluate(whole), `the card title is cut short at ${width}px`).toBe(true);
-
-      // The tag is still there, cut short, and stays inside the card. (The link's hidden text names the group too.)
-      const tag = card.getByText(longName, { exact: true });
-      await expect(tag).toBeVisible();
-      const cardBox = (await card.boundingBox())!;
-      const tagBox = (await tag.boundingBox())!;
-      expect(tagBox.width).toBeGreaterThanOrEqual(28);
-      expect(tagBox.x + tagBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
-
-      await page.keyboard.press("Control+K");
-      const option = page.getByRole("dialog").getByRole("option", { name: /Grocery/ });
-      const label = option.getByText("Grocery", { exact: true });
-      await expect(label).toBeVisible();
-      expect(await label.evaluate(whole), `the switcher label is cut short at ${width}px`).toBe(true);
-      const optionBox = (await option.boundingBox())!;
-      const noteBox = (await option.getByText(longName).boundingBox())!;
-      expect(noteBox.x + noteBox.width).toBeLessThanOrEqual(optionBox.x + optionBox.width);
-    }
-  });
-
-  test("styles the UI kit, whose components live in the SDK package", async ({ page, api }) => {
+  test("styles the UI kit", async ({ page, api }) => {
     void api;
     await page.goto("/settings");
     // The look of the pressed choice comes from classes that only the kit's own
-    // source uses, so it is lost if the stylesheet is built without reading the SDK.
+    // source uses (src/ui), so it is lost if the stylesheet is built without reading it.
     const pressed = page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Light" });
     await expect(pressed).toHaveAttribute("aria-pressed", "true");
     const look = await pressed.evaluate((el) => {
@@ -327,7 +165,7 @@ test.describe("shell on a desktop", () => {
 test.describe("shell on a phone", () => {
   test.use(PHONE);
 
-  test("replaces the sidebar with a tab bar of four 44px targets", async ({ page, api }) => {
+  test("replaces the sidebar with a tab bar of three 44px targets: Home, Search and Me", async ({ page, api }) => {
     void api;
     await page.goto("/");
 
@@ -335,11 +173,11 @@ test.describe("shell on a phone", () => {
     await expect(tabs).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
     await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "No widgets yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible();
 
+    await expect(tabs.locator(":scope > *")).toHaveText(["Home", "Search", "Me"]);
     const targets = [
       tabs.getByRole("link", { name: "Home" }),
-      tabs.getByRole("link", { name: "Apps" }),
       tabs.getByRole("button", { name: "Search" }),
       tabs.getByRole("link", { name: "Me", exact: true }),
     ];
@@ -357,19 +195,17 @@ test.describe("shell on a phone", () => {
     expect((bar?.y ?? 0) + (bar?.height ?? 0)).toBe(844);
   });
 
-  test("moves between Home, Apps and Me with the tabs", async ({ page, api }) => {
+  test("moves between Home and Me with the tabs", async ({ page, api }) => {
     void api;
     await page.goto("/");
     const tabs = page.getByRole("navigation", { name: "Tabs" });
-
-    await tabs.getByRole("link", { name: "Apps" }).tap();
-    await expect(page.getByRole("heading", { level: 1, name: "Apps" })).toBeVisible();
-    await expect(tabs.getByRole("link", { name: "Apps" })).toHaveAttribute("aria-current", "page");
 
     await tabs.getByRole("link", { name: "Me", exact: true }).tap();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
     await expect(page.getByRole("group", { name: "Theme" })).toBeVisible();
+    await expect(tabs.getByRole("link", { name: "Me", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(tabs.getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current", "page");
 
     // Controls on the page are finger-sized too.
     const search = page.getByRole("banner").getByRole("button", { name: "Search" });
@@ -377,23 +213,19 @@ test.describe("shell on a phone", () => {
     expect(box?.height).toBeGreaterThanOrEqual(44);
     expect(box?.width).toBeGreaterThanOrEqual(44);
     await expectNothingPastTheEdge(page);
+
+    await tabs.getByRole("link", { name: "Home" }).tap();
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(tabs.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
   });
 
-  test("keeps every screen inside the edges, with apps, in both languages", async ({ page, api }) => {
+  test("keeps every screen inside the edges, the dashboard's notes too, in both languages", async ({ page, api }) => {
     for (const locale of ["en", "zh"] as const) {
-      api.setSession(sessionWithApps({ locale, name: "A person with quite a long name indeed" }));
-      for (const path of ["/", "/apps", "/settings", "/apps/space-family/grocery", "/no/such/page"]) {
+      api.setSession(sessionHolding({ locale, name: "A person with quite a long name indeed" }));
+      for (const path of ["/", "/settings", "/chat", "/no/such/page"]) {
         await page.goto(path);
         await page.getByRole("heading", { level: 1 }).waitFor();
-        await expectNothingPastTheEdge(page);
-      }
-
-      // The same with built-in apps, once their pages are drawn in their sandboxes: tall and wide cards in one column.
-      api.setSession(sessionWithBuiltInApps({ locale, name: "A person with quite a long name indeed" }));
-      for (const path of ["/", `/apps/${FAMILY_SPACE}/m-checklist`]) {
-        await page.goto(path);
-        await page.getByRole("heading", { level: 1 }).waitFor();
-        await expect(sandbox(page, "m-checklist").getByRole("heading", { name: locale === "zh" ? "清单" : "Checklist" })).toBeVisible();
+        if (path === "/") await expect(page.locator("[data-held-note]")).toHaveCount(2);
         await expectNothingPastTheEdge(page);
       }
     }
@@ -402,7 +234,7 @@ test.describe("shell on a phone", () => {
   test("the chat, its conversations and the list of them stay inside the edges, in both languages", async ({ page, api }) => {
     const long = "Make me a ledger for our daily spending, with a column for who paid and one for what it was for, kept for the whole year";
     for (const locale of ["en", "zh"] as const) {
-      const session = sessionWithApps({ locale, name: "A person with quite a long name indeed" });
+      const session = sessionWithFamily({ locale, name: "A person with quite a long name indeed" });
       api.setSession({ ...session, spaces: session.spaces.map((space) => ({ ...space, assistant: "edit" as const })) });
       api.model = { protocol: "openai", baseUrl: "https://api.example.com/v1", model: "sample-model", hasKey: true };
       const at = "2026-11-20T08:00:00.000Z";
@@ -435,14 +267,6 @@ test.describe("shell on a phone", () => {
       await expect(page).toHaveURL(/chat=chat-\d+/);
       await expectNothingPastTheEdge(page);
     }
-  });
-
-  test("an app's page in a group names the group in the top bar", async ({ page, api }) => {
-    api.setSession(sessionWithBuiltInApps());
-    await page.goto(`/apps/${FAMILY_SPACE}/m-checklist`);
-    const bar = page.locator("header");
-    await expect(bar.getByRole("heading", { level: 1, name: "Checklist" })).toBeVisible();
-    await expect(bar.getByText("Family", { exact: true })).toBeVisible();
   });
 
   test("the edge check notices content that is too wide", async ({ page, api }) => {

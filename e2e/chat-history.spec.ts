@@ -1,5 +1,5 @@
 /**
- * The chat keeps its conversations (docs/platform.md, "The chat"), against
+ * The chat keeps its conversations (docs/chat.md, "The chat"), against
  * the real server: the owner saves a model in Settings, switches the
  * assistant on for their own space where the chat page offers it, and talks
  * to it. Every copy of the server asks the stand-in model
@@ -129,7 +129,7 @@ test("the owner's conversations are kept: listed, opened again after a reload, c
     await deleteFirst.focus();
     await page.keyboard.press("Enter");
     const confirm = page.getByRole("dialog", { name: "Delete this conversation?" });
-    await expect(confirm.getByText("It cannot be undone. What the model made stays.")).toBeVisible();
+    await expect(confirm.getByText("It cannot be undone.", { exact: true })).toBeVisible();
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(confirm).toBeHidden();
     await expect(deleteFirst).toBeFocused();

@@ -1,6 +1,6 @@
 /**
  * Who may create groups, and who may let new people onto this server by
- * adding them to a group (owner's decision 4 in docs/mini-app-contract.md).
+ * adding them to a group (the owner's decision 4, docs/architecture.md).
  *
  * This is the one place that decides it. The session tells the interface
  * what it says (`canCreateGroups`, `canInvitePeople`), and the routes that

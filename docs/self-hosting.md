@@ -3,18 +3,11 @@
 This guide sets up one Linux server with no public ports. Cloudflare Tunnel
 carries traffic to it and Cloudflare Access decides who gets in.
 
-**Tested on one real server so far.** The steps below have been run end to
-end once, with the releases up to the grocery list. The deploy script's
-handing each run over to the newest copy of itself (step 5) came later and
-has run there too, on its ordinary path: the one-time install, and one
-release that was handed to its own script and deployed by it. What it does
-when something is wrong (a commit whose script is broken, a fetch that
-fails, `SELF_UPDATE=off`) has run only in its tests. Releases then also
-held mini-apps built in from a second repository, `hearth-stones`, and ran
-their scheduled jobs, GitHub Trending's reaching GitHub; both went in
-November 2026, when every app became one made in Hearth
-(`docs/platform.md`). Expect details to differ on yours, and correct them
-here.
+**Tested on one real server so far.** The deploy script's handing each run
+over to the newest copy of itself (step 5) has run there on its ordinary
+path only; what it does when something is wrong (a commit whose script is
+broken, a fetch that fails, `SELF_UPDATE=off`) has run only in its tests.
+Expect details to differ on yours, and correct them here.
 
 Everything personal (your domain, email address, secrets) stays on the server
 and never goes into a repository.
@@ -45,24 +38,10 @@ only (`UMask=0077` in `hearth.service`).
 sudo -u hearth git clone https://github.com/YOUR-ORG/hearth.git /opt/hearth/repos/hearth
 ```
 
-`hearth-data` is private and is only needed once notes exist; it will go
-beside this one, and will need a deploy key with write access.
-
-A release is this repository alone. Every app is made in Hearth and kept
-in the database, the ones Hearth ships among them (`docs/platform.md`), so
-nothing else is checked out or built in.
-
-A server set up before November 2026 built every release with the
-mini-apps of `hearth-stones` and of any other repository that `APPS_REPO`
-in `deploy.conf` named. The deploy now ignores that line, says so once
-when it builds a release, and fetches none of those clones: delete the
-line, then the clones it named. In `hearth.env`, `HEARTH_APPS_DIR` and
-`HEARTH_JOBS` lines are read no more either, and can go. If installs of
-the grocery list, Ideas or GitHub Trending of those releases are still
-left, the server moves each to the built-in app of the same name when it
-starts, with its data, settings and access, and its log says so. The apps
-of any other repository disappear from the site, and their data stays in
-the database.
+A server set up before November 2026 may still name `APPS_REPO` in
+`deploy.conf`, and `HEARTH_APPS_DIR` or `HEARTH_JOBS` in `hearth.env`: all
+three are read no more. Delete those lines, and the clones `APPS_REPO`
+named.
 
 ## 4. Write the settings
 
@@ -76,19 +55,16 @@ Edit `/etc/hearth/hearth.env`: your email address as owner, and the two
 Cloudflare values from step 6. Leave `HEARTH_AUTH=cloudflare-access` as it
 is: `dev` signs nobody in and is for a developer's own machine only.
 
-A built-in app may fetch from hosts outside, through the server, while
-someone has it open (GitHub Trending searches `api.github.com`); see "What
-the server connects to" below.
-
 Set `HEARTH_SECRET` in `hearth.env` (`openssl rand -base64 32`): it seals
-the key each person gives for their own model (docs/platform.md), and
+the key each person gives for their own model (docs/chat.md), and
 without it the chat cannot keep one. Keep it safe and keep it the same: a
 new secret makes every saved key unreadable. Never set
 `HEARTH_MODEL_STANDIN` on a server; Hearth refuses it outside dev mode.
 
-Never set `HEARTH_FETCH_STANDINS` on a server: it answers every app's
-fetch from a file of made-up answers, for end-to-end tests, and the server
-refuses it unless sign-in is switched off.
+Never set `HEARTH_FETCH_STANDINS` on a server: it answers every request
+the server makes to an outside host from a file of made-up answers, for
+end-to-end tests, and the server refuses it unless sign-in is switched off.
+`HEARTH_DATA_DIR` is not used yet: leave it as it is.
 
 `/etc/hearth/deploy.conf` works as it is for the layout in this guide. If you
 move the database (`HEARTH_DB` in `hearth.env`), give `DATABASE` in
@@ -143,44 +119,36 @@ set; it is a run like any other, and deploys what is new:
 sudo -u hearth env HEARTH_DEPLOY_VERBOSE=1 /usr/local/bin/hearth-deploy /etc/hearth/deploy.conf
 ```
 
-A copy that was installed before the script could do this has to be
-replaced by hand, one last time. You have such a copy if
-`grep -c SELF_UPDATE /usr/local/bin/hearth-deploy` prints 0; its runs say
-after each switch that "deploy/hearth-deploy.sh in this release differs
-from the installed copy". Install the new one from the release that is
-running, not from the checkout of step 3: the deploy only fetches into
-`/opt/hearth/repos/hearth`, so the files there stay as they were when you
-cloned it, and the `install` line above would put the old copy back. Keep
-the old copy, look at the new one, install it, and check:
+To install the script of the release that is running (before you set
+`SELF_UPDATE=off`, below, or when a later version of this guide asks),
+take it from that release, not from the checkout of step 3: the deploy
+only fetches into `/opt/hearth/repos/hearth`, so the files there stay as
+they were when you cloned it, and the `install` line above would put an
+old copy back. Keep the old copy, look at the new one, install it:
 
 ```sh
 sudo cp -p /usr/local/bin/hearth-deploy /usr/local/bin/hearth-deploy.old
 sudo -u hearth bash -n /opt/hearth/current/hearth/deploy/hearth-deploy.sh
 sudo install -m 755 /opt/hearth/current/hearth/deploy/hearth-deploy.sh /usr/local/bin/hearth-deploy
-grep -c SELF_UPDATE /usr/local/bin/hearth-deploy
 ```
 
 The second line is bash reading the script without running it. It must say
 nothing: what it says is an error in a script that must not be installed.
-The last line must now print a number above 0. If it still prints 0, the
-release that is running does not hold the new script yet, because it is not
-deployed or its deploy failed (look at the journal), and you have installed
-the old script again, which changes nothing: install once more when that
-release runs. The hand-over has run on one real server so far (see the
-top of this guide). Should the new copy misbehave on yours, this puts the
-old one back; take a `SELF_UPDATE` line out of `deploy.conf` with it, since
-the old copy stops on one:
+Should the new copy misbehave on your server, this puts the old one back:
 
 ```sh
 sudo install -m 755 /usr/local/bin/hearth-deploy.old /usr/local/bin/hearth-deploy
 ```
 
-Until the new copy is installed, the old one does every run itself, by
-what it knew on the day it was installed.
+A copy installed before the script could hand runs over (`grep -c
+SELF_UPDATE /usr/local/bin/hearth-deploy` prints 0) does every run itself,
+by what it knew on the day it was installed, and stops on a `deploy.conf`
+that names `SELF_UPDATE`: install the new one with the lines above, once
+the release that is running holds it.
 
 `SELF_UPDATE=off` in `/etc/hearth/deploy.conf` switches the hand-over off.
-The installed copy then does all the work itself, as it used to, and the
-journal says after a switch when the release's script differs from it. Use
+The installed copy then does all the work itself, and the journal says
+after a switch when the release's script differs from it. Use
 it if you would rather read a new deploy script before it runs on your
 server, and install it yourself with the `bash -n` and `install` lines
 above; or for a while, to deploy with the installed copy when a commit's
@@ -193,36 +161,21 @@ install as for any script that differs. When a commit whose script works is
 on `main`, take the `SELF_UPDATE=off` line out again: the next run is
 handed to that script.
 
-Two things to know before you write that line:
-
-- **The installed copy must know the setting.** A copy from before the
-  hand-over existed stops on a config file that names `SELF_UPDATE`, at
-  every run, and deploys nothing ("SELF_UPDATE is not a setting this script
-  knows"). Install the new copy first (the lines above), then write the
-  setting. If the `grep` there still prints 0, the release that is running
-  is itself from before the hand-over, and installing from it changes
-  nothing: take the `SELF_UPDATE` line out of `deploy.conf` again, let the
-  next run deploy the release that brings the new script, then install and
-  write the setting. To have no run in between, which would be
-  handed over because "on" is the default, stop the timer while you do
-  both: `sudo systemctl stop hearth-deploy.timer`, install, write the
-  setting, `sudo systemctl start hearth-deploy.timer`.
-- **With "off" the installed copy does the work, however old it is.** While
-  the hand-over is on, that copy stays the one from the day you installed
-  it, and by the time you need "off" it may be much older than the release
-  it would deploy: it does not know what later deploy scripts learned, and
-  it stops on a setting in `deploy.conf` that was added since. So before
-  you set `SELF_UPDATE=off`, also as the way out of a broken deploy script,
-  install the script of the release that is running, with the lines above.
-  In that order: once "off" has deployed a commit whose script is broken,
-  the release that is running is the one that holds it. The running
-  release's script is the last one that worked, with one exception. A
-  script whose fault shows only after it has deployed its own commit (when
-  it finds nothing new, tidies up or finishes a restart) is the script of
-  the running release itself. Then take
-  the script of the release before it: `sudo ls /opt/hearth/releases` lists
-  the releases that are kept, oldest first, and each holds
-  `hearth/deploy/hearth-deploy.sh`.
+**With "off" the installed copy does the work, however old it is.** While
+the hand-over is on, that copy stays the one from the day you installed
+it, and by the time you need "off" it may be much older than the release
+it would deploy: it does not know what later deploy scripts learned, and
+it stops on a setting in `deploy.conf` that was added since. So before
+you set `SELF_UPDATE=off`, also as the way out of a broken deploy script,
+install the script of the release that is running, with the lines above.
+In that order: once "off" has deployed a commit whose script is broken,
+the release that is running is the one that holds it. The running
+release's script is the last one that worked, with one exception. A
+script whose fault shows only after it has deployed its own commit (when
+it finds nothing new, tidies up or finishes a restart) is the script of
+the running release itself. Then take the script of the release before
+it: `sudo ls /opt/hearth/releases` lists the releases that are kept,
+oldest first, and each holds `hearth/deploy/hearth-deploy.sh`.
 
 The name must be written exactly, with nothing before it: `deploy.conf` is
 not a shell script. A line the script can tell is `SELF_UPDATE` misspelt
@@ -374,6 +327,33 @@ replicas before upload. Older releases could (with `age` keys); that has not
 been confirmed for the current one. Until it is, do not rely on this section,
 and keep your own copy of the database file.
 
+## When the apps were deleted (December 2026)
+
+The release that deleted Hearth's apps (step 2 of `docs/quantified.md`)
+deletes their data the first time it starts: migration 11 deletes every
+app's entries, settings and installs, and what the chat kept of the
+changes models made to them, but for Money's and GitHub Trending's, which
+are kept until their own pages take them over. The server then writes the
+database file anew, so that the file holds nothing of what was deleted,
+and says so in its log. What still holds the deleted data:
+
+- the newest `/var/lib/hearth/hearth-deploy-before-<release>.db`, the copy
+  made just before that release, until the next release that switches
+  replaces it;
+- a `hearth-deploy-failed-<release>.db`, which stays until another release
+  fails: once the release that deleted the apps runs, delete any older
+  than it;
+- your own copies and backups of the database made before that release:
+  delete them, or keep them knowing what they hold;
+- the conversations people kept, where they and their models wrote about
+  those apps and quoted their entries: they stay until each person deletes
+  them, and every later message in one of them sends it, up to its newest
+  40,000 characters, to that person's model.
+
+Going back to a release before that one means copying the before-copy over
+the database, as under "When a deployment fails": nothing else brings the
+deleted data back.
+
 ## What the server connects to
 
 Nothing connects to the server from outside: the tunnel carries every
@@ -381,24 +361,12 @@ request to it. It makes these connections itself:
 
 - **Cloudflare Access**, for the public keys that sign each request's
   identity (`https://your-team.cloudflareaccess.com/cdn-cgi/access/certs`).
-- **The hosts the built-in apps name**, when an app's page asks the server
-  to fetch from one (`hearth.fetch`). A built-in app lists in its manifest
-  the hosts it fetches from, and the Apps page names them when someone adds
-  it ("Fetches data from api.github.com on its own."); an app a person's
-  model makes names none. GitHub Trending uses `api.github.com`: when
-  someone who may edit it opens it and its lists are more than an hour old,
-  or presses "Refresh now", three searches, and three more for each
-  language the space follows. Every request is a GET over https that says
-  it is from Hearth (`User-Agent: Hearth`) and carries nothing of anyone's:
-  no cookie, no sign-in. Requests to one host start at least 6.5 seconds
-  apart across the whole server, which keeps every space's apps together
-  within GitHub's limit of 10 searches a minute for an address without a
-  token. Nothing is fetched without a page open in someone's browser, so a
-  release on trial fetches nothing.
-- **Each person's own model**, when they use the chat (docs/platform.md):
-  the address they gave in Settings, which must be https on a public name,
-  with their own key. What it is sent is the conversation, a description of
-  the apps made in that space, and the rows the model asks to read there.
+- **Each person's own model**, when they use the chat (docs/chat.md): the
+  address they gave in Settings, which must be https on a public name, with
+  their own key. What it is sent is the conversation, with the person's
+  name, the space's and the date.
+
+No other host.
 
 `cloudflared` connects to Cloudflare to carry the tunnel. The deploy script
 fetches the framework from its remote (GitHub) and, for each release it

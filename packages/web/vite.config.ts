@@ -54,12 +54,6 @@ function serviceWorker(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), serviceWorker()],
-  resolve: {
-    // The UI kit lives in the SDK, outside this package. Its imports of
-    // react, and the ones its JSX compiles to, get this package's copy, so
-    // that the page holds one React and not two.
-    dedupe: ["react", "react-dom"],
-  },
   server: {
     port: 5173,
     strictPort: true,

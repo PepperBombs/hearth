@@ -1,50 +1,43 @@
 /**
  * Groups in Settings, against the stand-in server (e2e/fixtures.ts):
  * creating a group, adding and inviting people, an owner's controls for a
- * member, taking an invitation back, and the table of who can use each app,
- * on a desktop and on a phone, in English and in Chinese. The same is done
- * between two people on the real server in e2e/real-server.spec.ts.
+ * member, taking an invitation back, leaving, and the only member's
+ * leaving, which deletes the group with what it holds of Money's
+ * (docs/quantified.md, "Held until moved"), on a desktop and on a phone, in
+ * English and in Chinese. The only member's leaving is done on the real
+ * server too, in e2e/real-server.spec.ts.
  */
 import type { Page } from "@playwright/test";
 import type { Session } from "../packages/shared/src/index.ts";
-import { FAMILY_SPACE, FakeApi, KIM, LIN, PHONE, builtInApp, emptySession, expect, expectNothingPastTheEdge, ownAFamily, test } from "./fixtures.ts";
+import { FAMILY_SPACE, FakeApi, KIM, LIN, PHONE, emptySession, expect, expectNothingPastTheEdge, ownAFamily, test } from "./fixtures.ts";
 
 const card = (page: Page, name: string) => page.getByRole("main").getByRole("region", { name });
 
+/** What the dashboard says while a space the person is in holds Money's data. */
+const MONEY_BACK = "Money comes back as Wealth. What it held is kept until then.";
+
 /**
  * The family after Lin and Kim left it: Sam is its only member. It still
- * has the checklist, a feed it removed, a conversation of Sam's and Pat's
- * invitation.
+ * holds some of Money's rows, kept for Wealth, a conversation of Sam's and
+ * Pat's invitation.
  */
 function aloneInTheFamily(api: FakeApi, user: Partial<Session["user"]> = {}): void {
   ownAFamily(api, user);
   const me = api.session.user;
   api.setSession({
     ...api.session,
-    spaces: api.session.spaces.map((space) => (space.id === FAMILY_SPACE ? { ...space, members: [{ id: me.id, name: me.name, role: "owner" }] } : space)),
+    spaces: api.session.spaces.map((space) =>
+      space.id === FAMILY_SPACE ? { ...space, members: [{ id: me.id, name: me.name, role: "owner" }], held: ["money"] } : space,
+    ),
   });
   const family = api.groups[FAMILY_SPACE]!;
   family.members = family.members.filter((member) => member.id === me.id);
-  for (const app of family.apps) app.members = {};
-  const feed = builtInApp("feed", FAMILY_SPACE);
-  family.apps.push({
-    id: feed.id,
-    template: "feed",
-    hasCode: true,
-    removedAt: "2026-11-01T09:00:00.000Z",
-    rowCount: 4,
-    memberAccess: "none",
-    members: {},
-    assistant: true,
-    name: feed.name,
-    icon: feed.icon,
-    color: feed.color,
-  });
+  family.held = 4;
   api.chats[FAMILY_SPACE] = [{ chat: { id: "chat-1", title: "Plans", createdAt: "2026-11-02T09:00:00.000Z", updatedAt: "2026-11-02T09:00:00.000Z" }, entries: [] }];
 }
 
 test.describe("groups in Settings", () => {
-  test("the server's owner creates a group, adds someone, invites someone and gives the group an app", async ({ page, api }) => {
+  test("the server's owner creates a group, adds someone and invites someone", async ({ page, api }) => {
     api.people = [LIN];
     api.setSession({ ...emptySession(), canCreateGroups: true, canInvitePeople: true });
     await page.goto("/settings");
@@ -56,8 +49,8 @@ test.describe("groups in Settings", () => {
     await expect(create).toBeHidden();
     const family = card(page, "Family");
     await expect(family.getByText("You are an owner")).toBeVisible();
-    // The new group is a space of its own everywhere, the sidebar included.
-    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("region", { name: "Family" })).toBeVisible();
+    // Nothing about apps: a group has none to add.
+    await expect(family.getByText(/apps/i)).toHaveCount(0);
 
     await family.getByRole("button", { name: "Add a person" }).click();
     let add = page.getByRole("dialog", { name: "Add a person to Family" });
@@ -74,45 +67,33 @@ test.describe("groups in Settings", () => {
     await expect(family.getByText("pat@example.com is invited, and joins the group when they first open Hearth.")).toBeVisible();
     await expect(family.getByRole("listitem").filter({ hasText: "pat@example.com" })).toContainText("InvitedOwner");
 
-    // No apps yet; the card leads to the Apps page, where a built-in app added "everyone can view" then shows in the table.
-    await expect(family.getByText("No apps in this group yet. Add one on the Apps page.")).toBeVisible();
-    await family.getByRole("link", { name: "the Apps page" }).click();
-    await card(page, "Family").getByRole("button", { name: "Add an app" }).click();
-    const addApp = page.getByRole("dialog", { name: "Add an app to Family" });
-    await addApp.getByRole("radio", { name: "Everyone can view" }).check();
-    await addApp.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(addApp).toBeHidden();
-    await page.getByRole("link", { name: "Settings" }).click();
-    const table = card(page, "Family").getByRole("table", { name: "Who can use each app" });
-    await expect(table.getByRole("combobox", { name: "Everyone's access to Checklist" })).toHaveValue("view");
-    await table.getByRole("combobox", { name: "Lin Example's access to Checklist" }).selectOption({ label: "Can edit" });
     const spaceId = api.session.spaces.find((space) => space.name === "Family")?.id;
-    await expect.poll(() => api.groupChanges.at(-1)).toBe(`PUT /api/spaces/${spaceId}/apps/m-checklist/access {"members":{"${LIN.id}":"edit"}}`);
-    expect(api.groupChanges.slice(0, 3)).toEqual([
+    expect(api.groupChanges).toEqual([
       'POST /api/spaces {"name":"Family"}',
-      `POST /api/spaces/${spaceId}/members {"email":"lin@example.com","role":"member","canAddApps":false}`,
+      `POST /api/spaces/${spaceId}/members {"email":"lin@example.com","role":"member"}`,
       `POST /api/spaces/${spaceId}/members {"email":"pat@example.com","role":"owner"}`,
     ]);
   });
 
-  test("an owner manages a member, takes an invitation back, and decides who can use an app", async ({ page, api }) => {
+  test("an owner manages a member and takes an invitation back", async ({ page, api }) => {
     ownAFamily(api);
     await page.goto("/settings");
     const family = card(page, "Family");
-
-    const table = family.getByRole("table", { name: "Who can use each app" });
-    await expect(table.getByRole("columnheader")).toHaveText(["App", "Everyone", "Lin Example", "Kim Example"]);
-    await expect(table.getByRole("combobox", { name: "Lin Example's access to Checklist" })).toHaveValue("everyone");
-    await expect(table.getByRole("combobox", { name: "Kim Example's access to Checklist" })).toHaveValue("edit");
-    await table.getByRole("combobox", { name: "Everyone's access to Checklist" }).selectOption({ label: "No access" });
-    await expect(table.getByRole("combobox", { name: "Lin Example's access to Checklist" }).getByRole("option", { name: "As everyone: no access" })).toBeAttached();
+    await expect(family.getByRole("listitem")).toHaveText([
+      "SSam Example (you)sam@example.comOwner",
+      "LLin Examplelin@example.com",
+      "KKim Examplekim@example.com",
+      "pat@example.comInvited",
+    ]);
 
     await family.getByRole("button", { name: "Manage Lin Example" }).click();
     const manage = page.getByRole("dialog", { name: "Lin Example in Family" });
-    await manage.getByRole("switch", { name: "Can add apps" }).click();
-    await expect(manage.getByRole("switch", { name: "Can add apps" })).toHaveAttribute("aria-checked", "true");
+    // A role, and no right to add apps to give.
+    await expect(manage.getByRole("switch")).toHaveCount(0);
+    await manage.getByRole("group", { name: "Role" }).getByRole("button", { name: "Owner" }).click();
+    await expect(manage.getByRole("group", { name: "Role" }).getByRole("button", { name: "Owner" })).toHaveAttribute("aria-pressed", "true");
     await manage.getByRole("button", { name: "Close" }).click();
-    await expect(family.getByRole("listitem").filter({ hasText: "Lin Example" })).toContainText("Can add apps");
+    await expect(family.getByRole("listitem").filter({ hasText: "Lin Example" })).toContainText("Owner");
 
     await family.getByRole("button", { name: "Take back the invitation for pat@example.com" }).click();
     await expect(family.getByText("pat@example.com")).toHaveCount(0);
@@ -121,11 +102,9 @@ test.describe("groups in Settings", () => {
     await page.getByRole("dialog", { name: "Kim Example in Family" }).getByRole("button", { name: "Remove from the group" }).click();
     await page.getByRole("dialog", { name: "Remove Kim Example from Family?" }).getByRole("button", { name: "Remove" }).click();
     await expect(family.getByRole("listitem").filter({ hasText: "Kim Example" })).toHaveCount(0);
-    await expect(table.getByRole("columnheader")).toHaveText(["App", "Everyone", "Lin Example"]);
 
     expect(api.groupChanges).toEqual([
-      `PUT /api/spaces/${FAMILY_SPACE}/apps/m-checklist/access {"memberAccess":"none"}`,
-      `PATCH /api/spaces/${FAMILY_SPACE}/members/${LIN.id} {"canAddApps":true}`,
+      `PATCH /api/spaces/${FAMILY_SPACE}/members/${LIN.id} {"role":"owner"}`,
       `DELETE /api/spaces/${FAMILY_SPACE}/invitations {"email":"pat@example.com"}`,
       `DELETE /api/spaces/${FAMILY_SPACE}/members/${KIM.id} null`,
     ]);
@@ -157,7 +136,7 @@ test.describe("groups in Settings", () => {
     expect(api.groupChanges).toEqual([]);
   });
 
-  test("a member sees who is in the group and leaves it", async ({ page, api }) => {
+  test("a member sees who is in the group and leaves it, and with it the note about what the group holds", async ({ page, api }) => {
     const session = emptySession();
     api.setSession({
       ...session,
@@ -174,23 +153,26 @@ test.describe("groups in Settings", () => {
             { id: LIN.id, name: LIN.name, role: "owner" },
             { id: session.user.id, name: session.user.name, role: "member" },
           ],
+          // A member cannot read the group's people: the session says that it holds Money's data.
+          held: ["money"],
         },
       ],
-      apps: [builtInApp("checklist", FAMILY_SPACE, { access: "view" })],
     });
-    api.groups[FAMILY_SPACE] = { apps: [], members: [], invitations: [] };
-    await page.goto("/settings");
+    api.groups[FAMILY_SPACE] = { members: [], invitations: [], held: 4 };
+    await page.goto("/");
+    await expect(page.getByText(MONEY_BACK)).toBeVisible();
+    await page.getByRole("link", { name: "Settings" }).click();
     const family = card(page, "Family");
     await expect(family.getByRole("listitem")).toHaveText(["LLin ExampleOwner", "SSam Example (you)"]);
-    await expect(family.getByRole("table")).toHaveCount(0);
 
     await family.getByRole("button", { name: "Leave the group" }).click();
     await page.getByRole("dialog", { name: "Leave Family?" }).getByRole("button", { name: "Leave" }).click();
     await expect(family).toHaveCount(0);
     await expect(card(page, "Groups").getByText("You are not in a group yet.", { exact: false })).toBeVisible();
-    // Its apps went with it.
+    // No space of theirs holds Money's data now.
     await page.getByRole("link", { name: "Dashboard" }).click();
-    await expect(page.getByRole("heading", { name: "No widgets yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible();
+    await expect(page.getByText(MONEY_BACK)).toHaveCount(0);
   });
 
   test("the only person in a group leaves it once they have typed its name, which deletes it with everything in it", async ({ page, api }) => {
@@ -199,8 +181,8 @@ test.describe("groups in Settings", () => {
     const family = card(page, "Family");
     await family.getByRole("button", { name: "Leave the group" }).click();
     const dialog = page.getByRole("dialog", { name: "Leave and delete Family?" });
-    // What goes: both apps, the removed feed too, the conversations, and Pat's invitation, for good.
-    await expect(dialog.getByRole("listitem")).toHaveText(["its 2 apps, with all their data", "your conversations in it", "its pending invitation"]);
+    // What goes: Money's data, kept for Wealth until now, the conversations, and Pat's invitation, for good.
+    await expect(dialog.getByRole("listitem")).toHaveText(["Money's data, kept for Wealth", "your conversations in it", "its pending invitation"]);
     await expect(dialog.getByText("This cannot be undone.")).toBeVisible();
 
     const box = dialog.getByLabel("Type “Family” to confirm");
@@ -229,10 +211,10 @@ test.describe("groups in Settings", () => {
     expect(api.groups[FAMILY_SPACE]).toBeUndefined();
     expect(api.chats[FAMILY_SPACE]).toBeUndefined();
 
-    // Gone from everywhere: the sidebar, and its apps from the dashboard.
-    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("region", { name: "Family" })).toHaveCount(0);
+    // Gone from everywhere: the dashboard says nothing of Money's data any more.
     await page.getByRole("link", { name: "Dashboard" }).click();
-    await expect(page.getByRole("heading", { name: "No widgets yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible();
+    await expect(page.getByText(MONEY_BACK)).toHaveCount(0);
   });
 
   test("the stand-in, as the server, refuses the only member's leave without the group's name and keeps the group", async ({ page, api }) => {
@@ -298,7 +280,7 @@ test.describe("groups in Settings", () => {
   test.describe("on a phone, in Chinese", () => {
     test.use(PHONE);
 
-    test("fits the screen: the table scrolls inside the card, and every control is large enough to tap", async ({ page, api }) => {
+    test("fits the screen, and every control is large enough to tap", async ({ page, api }) => {
       ownAFamily(api, { locale: "zh" });
       api.groups[FAMILY_SPACE]!.members.push({ id: "user-4", name: "Noa Example", email: "noa@example.com", role: "member", canAddApps: false });
       api.setSession({
@@ -309,12 +291,8 @@ test.describe("groups in Settings", () => {
       });
       await page.goto("/settings");
       const family = card(page, "Family");
-      const table = family.getByRole("table", { name: "每个应用谁可以使用" });
-      await expect(table.getByRole("combobox", { name: "Lin Example对清单的权限" })).toBeVisible();
-      // The table scrolls inside its own scroller, which fits; nothing else reaches past the edge.
+      await expect(family.getByRole("listitem").filter({ hasText: "Noa Example" })).toContainText("noa@example.com");
       await expectNothingPastTheEdge(page);
-      const scroller = family.getByTestId("access-scroller");
-      expect(await scroller.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
       const familyBox = await family.boundingBox();
       expect((familyBox?.x ?? 0) + (familyBox?.width ?? 0)).toBeLessThanOrEqual(390);
 
@@ -323,7 +301,6 @@ test.describe("groups in Settings", () => {
         family.getByRole("button", { name: "撤回对 pat@example.com 的邀请" }),
         family.getByRole("button", { name: "添加成员" }),
         family.getByRole("button", { name: "退出群组" }),
-        table.getByRole("combobox", { name: "所有人对清单的权限" }),
       ]) {
         expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
@@ -343,7 +320,7 @@ test.describe("groups in Settings", () => {
       const family = card(page, "Family");
       await family.getByRole("button", { name: "退出群组" }).tap();
       const dialog = page.getByRole("dialog", { name: "要退出并删除Family吗？" });
-      await expect(dialog.getByRole("listitem")).toHaveText(["它的 2 个应用及其全部数据", "你在其中的对话", "它的 2 个待接受的邀请"]);
+      await expect(dialog.getByRole("listitem")).toHaveText(["为“财富”保留的“记账”数据", "你在其中的对话", "它的 2 个待接受的邀请"]);
       await expect(dialog.getByText("此操作无法撤销。")).toBeVisible();
       await dialog.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)));
       const box = (await dialog.boundingBox())!;

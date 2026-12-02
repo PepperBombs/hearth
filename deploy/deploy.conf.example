@@ -9,9 +9,9 @@ HEARTH_BASE=/opt/hearth
 FRAMEWORK_REPO=/opt/hearth/repos/hearth
 
 # APPS_REPO is no longer used. It named the clones of mini-apps that each
-# release was built with; every app is made in Hearth now, and kept in the
-# database. A file that still holds it deploys all the same, and each build
-# says that the line is ignored: delete it when convenient.
+# release was built with; Hearth has no apps any more. A file that still
+# holds it deploys all the same, and each build says that the line is
+# ignored: delete it when convenient.
 
 REMOTE=origin
 BRANCH=main

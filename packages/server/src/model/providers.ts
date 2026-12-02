@@ -1,5 +1,5 @@
 /**
- * A conversation with a person's own model (docs/platform.md, "Your own
+ * A conversation with a person's own model (docs/chat.md, "Your own
  * model"), over one of the two ways models are reached:
  *
  * - "openai": OpenAI's chat completions, which most services answer
@@ -11,7 +11,8 @@
  *   thinking included.
  *
  * Each step is one request; the chat (chat.ts) runs the tools and hands the
- * outcomes back.
+ * outcomes back. A conversation given no tools sends none: OpenAI's API
+ * refuses `tool_choice` without them.
  */
 import Anthropic from "@anthropic-ai/sdk";
 import type { ChatMessage, ModelProtocol } from "@hearth/shared";
@@ -55,8 +56,8 @@ export type ConversationOptions = {
   fetch?: typeof fetch;
 };
 
-/** Most output a step may have: room for an app's whole page in one tool call. */
-const MAX_OUTPUT_TOKENS = 16_000;
+/** Most output a step may have: room for an answer of a few pages. */
+const MAX_OUTPUT_TOKENS = 4_000;
 
 export function openConversation(options: ConversationOptions): Conversation {
   // Earlier turns as text. A message with nothing in it is left out: some models refuse one.
@@ -77,6 +78,8 @@ function openAiConversation(options: ConversationOptions): Conversation {
     type: "function",
     function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
   }));
+  // Both left out when there are no tools: OpenAI's API refuses tool_choice without tools.
+  const offered = tools.length === 0 ? {} : { tools, tool_choice: "auto" };
   const send = options.fetch ?? fetch;
 
   return {
@@ -87,7 +90,7 @@ function openAiConversation(options: ConversationOptions): Conversation {
           method: "POST",
           signal,
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${options.apiKey}` },
-          body: JSON.stringify({ model: options.model, messages, tools, tool_choice: "auto" }),
+          body: JSON.stringify({ model: options.model, messages, ...offered }),
         });
       } catch (error) {
         if (isAbort(error)) throw error;
@@ -151,13 +154,14 @@ function anthropicConversation(options: ConversationOptions): Conversation {
     description: tool.description,
     input_schema: tool.inputSchema as Anthropic.Tool.InputSchema,
   }));
+  const offered = tools.length === 0 ? {} : { tools };
 
   return {
     async step(signal) {
       let message: Anthropic.Message;
       try {
         message = await client.messages
-          .stream({ model: options.model, max_tokens: MAX_OUTPUT_TOKENS, system: options.system, messages, tools }, { signal })
+          .stream({ model: options.model, max_tokens: MAX_OUTPUT_TOKENS, system: options.system, messages, ...offered }, { signal })
           .finalMessage();
       } catch (error) {
         if (error instanceof Anthropic.APIUserAbortError || isAbort(error)) throw error;

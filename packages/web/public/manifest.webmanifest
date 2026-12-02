@@ -1,7 +1,7 @@
 {
   "name": "Hearth",
   "short_name": "Hearth",
-  "description": "A home for personal mini-apps.",
+  "description": "Your numbers over time, and your family's.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

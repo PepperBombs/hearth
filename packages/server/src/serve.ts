@@ -1,28 +1,26 @@
 /**
  * The server as a process runs it: what main.ts starts.
  *
- * `startServer` is the part a test can run: the apps' way out (the
+ * `startServer` is the part a test can run: the server's way out (the
  * stand-in file HEARTH_FETCH_STANDINS names, or the network, paced), the
- * built-in apps brought up to date and the installs of the apps of the
- * releases before them moved to them, the application, listening, and a
- * stop that closes the database once the server has stopped listening.
+ * application, listening, and a stop that closes the database once the
+ * server has stopped listening.
  *
  * `serveHearth` is the process around it: the settings are checked before
- * the database is opened, a rejection nothing handled is logged instead of
- * ending the process, and SIGTERM or SIGINT stop it.
+ * the database is opened, what the migrations deleted is cleared out of the
+ * file before the server listens, a rejection nothing handled is logged
+ * instead of ending the process, and SIGTERM or SIGINT stop it.
  */
 import type { AddressInfo } from "node:net";
 import { serve, type ServerType } from "@hono/node-server";
 import type { Hono } from "hono";
 import { createApp } from "./app";
-import { outboundFor, processClock, type Clock } from "./apps/fetch";
-import { madeAppsRegistry } from "./made/apps";
-import { loadCatalog } from "./made/catalog";
-import { moveLegacyInstalls, updateBuiltInApps } from "./made/builtin";
+import { processClock, type Clock } from "./clock";
 import type { Identify } from "./auth";
 import { ConfigError, isLoopbackHost, loadConfig, type Config } from "./config";
-import { migrate, openDatabase, type Db } from "./db/database";
+import { afterMigrating, migrate, openDatabase, type Db } from "./db/database";
 import type { Env } from "./http/env";
+import { outboundFor, type Outbound } from "./outbound";
 
 /** The longest a stop waits for the open connections: then the database is closed all the same. */
 export const STOP_LIMIT_MS = 5_000;
@@ -40,8 +38,8 @@ export type StartOptions = {
   readonly db: Db;
   readonly log: ServerLog;
   /**
-   * Times the pace of the apps' fetches, each answer's 20 seconds and the
-   * stop's limit: the process's own clock, unless a test gives one that
+   * Times the pace of the server's requests, each answer's 20 seconds and
+   * the stop's limit: the process's own clock, unless a test gives one that
    * moves when told.
    */
   readonly clock?: Clock;
@@ -57,6 +55,12 @@ export type RunningServer = {
   /** Resolves once the server listens; rejects when it cannot. */
   readonly listening: Promise<AddressInfo>;
   /**
+   * The server's way out, one for the whole process, so that one pace holds
+   * every request to the host (src/outbound.ts). Nothing asks for it until
+   * GitHub Trending comes back as Hearth's own page; tests ask for it here.
+   */
+  readonly outbound: Outbound;
+  /**
    * Stops for good: the server stops listening and lets its open
    * connections finish, then the database is closed; after STOP_LIMIT_MS it
    * is closed whatever holds things up. Resolves when it is closed.
@@ -64,27 +68,16 @@ export type RunningServer = {
   readonly stop: () => Promise<void>;
 };
 
-/** Starts the server: the built-in apps brought up to date, the application and the listening socket. */
+/** Starts the server: its way out, the application and the listening socket. */
 export function startServer(options: StartOptions): RunningServer {
   const { config, db, log } = options;
   const clock = options.clock ?? processClock;
 
-  // The apps' way out, one for the whole server, so that one pace holds every request to a host:
+  // The way out, one for the whole server, so that one pace holds every request to the host:
   // the stand-in file when HEARTH_FETCH_STANDINS names one, and the network, paced, otherwise.
   const outbound = outboundFor(config, clock);
 
-  // The apps shipped with Hearth (docs/platform.md, "Built-in apps"): their untouched copies brought
-  // up to date, and the installs of the apps of the same name that releases before them left moved
-  // to them, once, in place, data and all.
-  const catalog = loadCatalog();
-  const updates = updateBuiltInApps(db, catalog);
-  for (const copy of updates.updated) log.info(`Updated the built-in app "${copy.template}" of space ${copy.spaceId} (${copy.appId}) to version ${copy.version}.`);
-  for (const copy of updates.failed) log.error(`Could not update the built-in app "${copy.template}" of space ${copy.spaceId} (${copy.appId}): ${copy.reason}`);
-  const { moved, failed } = moveLegacyInstalls(db, madeAppsRegistry(db), catalog);
-  for (const install of moved) log.info(`Moved the app "${install.from}" of space ${install.spaceId} to the built-in app (${install.to}).`);
-  for (const install of failed) log.error(`Could not move the app "${install.from}" of space ${install.spaceId}: ${install.reason}`);
-
-  const app = createApp({ config, db, identify: options.identify, outbound, catalog });
+  const app = createApp({ config, db, identify: options.identify });
 
   let markListening: (info: AddressInfo) => void = () => {};
   let markFailed: (error: unknown) => void = () => {};
@@ -97,7 +90,7 @@ export function startServer(options: StartOptions): RunningServer {
   // serve() puts lighter classes of its own in the place of the globals Request and Response, and it must
   // be left to: Hono's bodyLimit makes a `new Request` of the listener's own request, which only the
   // listener's class can read. So an answer of Node's fetch is no instance of the global Response from
-  // here on; apps/fetch.ts knows one by the platform's class instead (PlatformResponse there).
+  // here on; outbound.ts knows one by the platform's class instead (PlatformResponse there).
   const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
     announce(config, info, log);
     markListening(info);
@@ -123,7 +116,7 @@ export function startServer(options: StartOptions): RunningServer {
     return stopped;
   };
 
-  return { app, server, listening, stop };
+  return { app, server, listening, outbound, stop };
 }
 
 /** The lines a server says once it listens: where, and what is switched off or stood in for. */
@@ -139,7 +132,7 @@ function announce(config: Config, info: AddressInfo, log: ServerLog): void {
   }
   if (config.fetchStandIns !== null) {
     log.warn(
-      `Apps reach no network (HEARTH_FETCH_STANDINS): every fetch of an app is answered from the stand-ins in ${config.fetchStandIns}. This is for end-to-end tests only.`,
+      `Hearth reaches no network (HEARTH_FETCH_STANDINS): every request it makes is answered from the stand-ins in ${config.fetchStandIns}. This is for end-to-end tests only.`,
     );
   }
 }
@@ -166,9 +159,9 @@ function oneLine(text: string): string {
 /**
  * Runs the server as a process: reads its settings before it opens the
  * database (a problem ends the process with status 1, which fails the
- * deploy's trial start, and changes nothing), applies the migrations,
- * starts the server, and stops it on SIGTERM or SIGINT, ending with
- * status 0.
+ * deploy's trial start, and changes nothing), applies the migrations and
+ * clears what they deleted out of the file (`afterMigrating`), starts the
+ * server, and stops it on SIGTERM or SIGINT, ending with status 0.
  *
  * A rejected promise that nothing handled is logged on one line instead of
  * ending the process: the server serves everyone, and one request's loose
@@ -189,8 +182,12 @@ export function serveHearth(): void {
   }
 
   const db = openDatabase(config.dbPath);
-  for (const migration of migrate(db)) {
+  const applied = migrate(db);
+  for (const migration of applied) {
     console.log(`Applied database migration ${migration.id} (${migration.name}).`);
+  }
+  if (afterMigrating(db, applied)) {
+    console.log("Wrote the database file anew, so that nothing of the deleted apps' data stays in it.");
   }
 
   const running = startServer({

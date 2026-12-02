@@ -1,10 +1,11 @@
 /**
  * The Assistant card in Settings: what the assistant, each person's own
- * model in the chat (docs/platform.md, "The chat"), may do in each space.
- * The whole web app is drawn against a stand-in for the server with one
- * person, their own space and a family.
+ * model in the chat (docs/chat.md, "The chat"), may do in each space: a
+ * level per space, and nothing per app, since Hearth has none (December
+ * 2026, docs/quantified.md). The whole web app is drawn against a stand-in
+ * for the server with one person, their own space and a family.
  */
-import type { AppSummary, Localized, MemberAccess, Session, Space, SpaceApps, SpaceRole } from "@hearth/shared";
+import type { MemberAccess, Session, Space, SpaceRole } from "@hearth/shared";
 import { focusManager, QueryClient } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -16,50 +17,15 @@ import { ROUTER_OPTIONS } from "../lib/router";
 const PERSONAL = "space-personal";
 const FAMILY = "space-family";
 
-/** The names of the apps, all made in Hearth, as the session lists them. */
-const NAMES: Record<string, Localized> = {
-  checklist: { en: "Checklist", zh: "清单" },
-  feed: { en: "Feed", zh: "动态" },
-};
-
-type Install = { id: string; assistant: boolean };
-
-/** One of the apps in a space, as the session lists it. */
-function summary(install: Install, spaceId: string): AppSummary {
-  const name = NAMES[install.id] ?? { en: install.id, zh: install.id };
-  return {
-    id: install.id,
-    spaceId,
-    name,
-    description: { en: `${name.en}, made in Hearth.`, zh: `${name.zh}，在 Hearth 里做的。` },
-    icon: "list-checks",
-    color: "teal",
-    widgetSize: "wide",
-    access: "edit",
-    enabled: true,
-    pinned: false,
-    hasPage: true,
-    made: true,
-    version: 1,
-  };
-}
-
 class FakeServer {
   locale: "en" | "zh" = "en";
   familyRole: SpaceRole = "owner";
   levels: Record<string, MemberAccess> = { [PERSONAL]: "none", [FAMILY]: "none" };
-  apps: Record<string, Install[]> = {
-    [PERSONAL]: [{ id: "checklist", assistant: true }],
-    [FAMILY]: [
-      { id: "checklist", assistant: true },
-      { id: "feed", assistant: true },
-    ],
-  };
+  /** Every request, as `METHOD path`. */
+  requests: string[] = [];
   changes: string[] = [];
   /** The ending of a request to turn down, with 409. */
   refuse: string | null = null;
-  /** While true, nothing reaches the server: every request fails as a dropped connection does. */
-  offline = false;
   /** How many times the session was read. */
   sessionReads = 0;
   /** Groups besides the family, which the person owns. */
@@ -73,13 +39,13 @@ class FakeServer {
     return {
       user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: this.locale, theme: "light" },
       spaces: [
-        { id: PERSONAL, kind: "personal", name: "", role: "owner", canAddApps: true, members: [me], assistant: this.levels[PERSONAL]! },
+        { id: PERSONAL, kind: "personal", name: "", role: "owner", canAddApps: false, members: [me], assistant: this.levels[PERSONAL]! },
         {
           id: FAMILY,
           kind: "group",
           name: "Family",
           role: this.familyRole,
-          canAddApps: this.familyRole === "owner",
+          canAddApps: false,
           members: [{ ...me, role: this.familyRole }, { id: "u2", name: "Lin Example", role: this.familyRole === "owner" ? "member" : "owner" }],
           assistant: this.levels[FAMILY]!,
         },
@@ -88,39 +54,24 @@ class FakeServer {
             ...group,
             kind: "group",
             role: "owner",
-            canAddApps: true,
+            canAddApps: false,
             members: [me],
             assistant: this.levels[group.id] ?? "none",
           }),
         ),
       ],
-      apps: Object.entries(this.apps).flatMap(([spaceId, installs]) => installs.map((install) => summary(install, spaceId))),
+      apps: [],
       canCreateGroups: true,
       canInvitePeople: true,
       version: "test",
     };
   }
 
-  ownersList(spaceId: string): SpaceApps {
-    return {
-      apps: (this.apps[spaceId] ?? []).map((install) => ({
-        ...install,
-        hasCode: true,
-        removedAt: null,
-        rowCount: 0,
-        memberAccess: "none",
-        members: {},
-      })),
-      members: [{ id: "u1", name: "Sam Example", role: "owner", email: "sam@example.com", canAddApps: false }],
-      invitations: [],
-    };
-  }
-
   fetch = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
-    if (this.offline) throw new TypeError("Failed to fetch");
     const path = String(input);
     const method = init.method ?? "GET";
     const body = (typeof init.body === "string" ? JSON.parse(init.body) : undefined) as Record<string, unknown> | undefined;
+    this.requests.push(`${method} ${path}`);
     if (method !== "GET") this.changes.push(`${method} ${path} ${JSON.stringify(body ?? null)}`);
     const json = (status: number, value: unknown) =>
       new Response(status === 204 ? null : JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
@@ -141,18 +92,9 @@ class FakeServer {
     const rest = match?.[2] ?? "";
     const owner = spaceId === PERSONAL || this.familyRole === "owner";
     if (!(spaceId in this.levels)) return refuse(404, "not_found");
-    if (rest === "apps" && method === "GET") return owner ? json(200, this.ownersList(spaceId)) : refuse(403, "forbidden");
     if (rest === "assistant" && method === "PUT") {
       if (!owner) return refuse(403, "forbidden");
       this.levels[spaceId] = body?.level as MemberAccess;
-      return json(204, null);
-    }
-    const access = /^apps\/([^/]+)\/access$/.exec(rest);
-    const install = this.apps[spaceId]?.find((candidate) => candidate.id === access?.[1]);
-    if (access && method === "PUT") {
-      if (!install) return refuse(404, "not_found");
-      if (!owner) return refuse(403, "forbidden");
-      if (typeof body?.assistant === "boolean") install.assistant = body.assistant;
       return json(204, null);
     }
     return refuse(404, "not_found");
@@ -216,30 +158,23 @@ describe("the Assistant card", () => {
     await screen.findByRole("heading", { level: 1, name: "Chat" });
   });
 
-  it("lets an owner switch a space on, and leave one of its apps out", async () => {
+  it("lets an owner switch a space on, with no apps to choose from", async () => {
     const server = new FakeServer();
     start(server);
     const card = await assistantCard();
     const personal = spaceRow(card, PERSONAL);
     const levels = within(personal).getByRole("group", { name: "What the assistant may do in your personal space" });
     expect(within(levels).getByRole("button", { name: "Off" }).getAttribute("aria-pressed")).toBe("true");
-    // Off, no apps to choose from.
-    expect(within(personal).queryByRole("checkbox")).toBeNull();
 
     fireEvent.click(within(levels).getByRole("button", { name: "Read and change" }));
     await waitFor(() => expect(server.levels[PERSONAL]).toBe("edit"));
-    const checklist = await within(personal).findByRole("checkbox", { name: "Checklist" });
-    expect((checklist as HTMLInputElement).checked).toBe(true);
-    expect(within(personal).getByRole("group", { name: "Apps the assistant may use in your personal space" })).toBeTruthy();
-    expect(within(levels).getByRole("button", { name: "Read and change" }).getAttribute("aria-pressed")).toBe("true");
-
-    fireEvent.click(checklist);
-    await waitFor(() => expect(server.apps[PERSONAL]![0]!.assistant).toBe(false));
-    await waitFor(() => expect((within(personal).getByRole("checkbox", { name: "Checklist" }) as HTMLInputElement).checked).toBe(false));
-    expect(server.changes).toEqual([
-      `PUT /api/spaces/${PERSONAL}/assistant {"level":"edit"}`,
-      `PUT /api/spaces/${PERSONAL}/apps/checklist/access {"assistant":false}`,
-    ]);
+    await waitFor(() => expect(within(levels).getByRole("button", { name: "Read and change" }).getAttribute("aria-pressed")).toBe("true"));
+    // On, and still nothing per app: Hearth has none.
+    expect(within(card).queryByRole("checkbox")).toBeNull();
+    expect(within(personal).queryByRole("group", { name: /Apps the assistant may use/ })).toBeNull();
+    expect(server.changes).toEqual([`PUT /api/spaces/${PERSONAL}/assistant {"level":"edit"}`]);
+    // Nothing on the page asks for a space's apps.
+    expect(server.requests.filter((request) => /\/apps(\/|$)/.test(request))).toEqual([]);
   });
 
   it("shows a member what the group's owners chose, with nothing to change", async () => {
@@ -292,7 +227,6 @@ describe("the Assistant card", () => {
     ageSession(client);
     lookAgain();
     await waitFor(() => expect(pressed(family)).toEqual(["Read and change"]));
-    expect((await within(family).findByRole("checkbox", { name: "Checklist" }) as HTMLInputElement).checked).toBe(true);
 
     // And coming back to Settings from another page reads it again too.
     server.levels[FAMILY] = "view";
@@ -330,43 +264,6 @@ describe("the Assistant card", () => {
     expect(server.locale).toBe("zh");
   });
 
-  it("keeps the apps on the page when a choice could not be sent, and says that it was not saved", async () => {
-    const server = new FakeServer();
-    server.levels[FAMILY] = "edit";
-    start(server);
-    const family = spaceRow(await assistantCard(), FAMILY);
-    const checklist = (await within(family).findByRole("checkbox", { name: "Checklist" })) as HTMLInputElement;
-    checklist.focus();
-    server.offline = true;
-    fireEvent.click(checklist);
-    await within(family).findByText("That change could not be saved. Try again.", undefined, { timeout: 5000 });
-    // The list could not be read again either: the boxes stay as they were saved, and so does the focus.
-    await waitFor(() => expect((within(family).getByRole("checkbox", { name: "Checklist" }) as HTMLInputElement).checked).toBe(true), {
-      timeout: 5000,
-    });
-    expect(within(family).queryByText("The apps could not be loaded.")).toBeNull();
-    expect(document.activeElement).toBe(within(family).getByRole("checkbox", { name: "Checklist" }));
-    expect(server.apps[FAMILY]![0]!.assistant).toBe(true);
-  }, 20_000);
-
-  it("offers to try again when the apps could not be read at all", async () => {
-    const server = new FakeServer();
-    server.levels[FAMILY] = "edit";
-    server.refuse = null;
-    const original = server.fetch;
-    let failing = true;
-    server.fetch = async (input, init) => {
-      if (failing && String(input) === `/api/spaces/${FAMILY}/apps`) return new Response("{}", { status: 500 });
-      return original(input, init);
-    };
-    start(server);
-    const family = spaceRow(await assistantCard(), FAMILY);
-    await within(family).findByText("The apps could not be loaded.", undefined, { timeout: 5000 });
-    failing = false;
-    fireEvent.click(within(family).getByRole("button", { name: "Try again" }));
-    expect(((await within(family).findByRole("checkbox", { name: "Checklist" })) as HTMLInputElement).checked).toBe(true);
-  });
-
   it("lets a long name without a space break anywhere, so that it fits a phone", async () => {
     const server = new FakeServer();
     server.moreGroups = [{ id: "space-hikers", name: "TheExampleFamilyOfTheNorthernHillsAndValleysWhoWalkEveryWeekend" }];
@@ -386,7 +283,6 @@ describe("the Assistant card", () => {
     expect(within(personal).getByText("个人")).toBeTruthy();
     // The person's own space is spoken of as theirs, not put into the sentence as a name.
     expect(within(personal).getByRole("group", { name: "AI 助手在你的个人空间里可以做什么" })).toBeTruthy();
-    expect(await within(personal).findByRole("group", { name: "AI 助手在你的个人空间里可以使用的应用" })).toBeTruthy();
     const chat = within(card).getByRole("link", { name: "对话" });
     expect(chat.getAttribute("href")).toBe("/chat");
     expect(chat.closest("p")!.textContent).toBe(
@@ -396,6 +292,5 @@ describe("the Assistant card", () => {
     const levels = within(family).getByRole("group", { name: "AI 助手在Family里可以做什么" });
     expect(within(levels).getAllByRole("button").map((button) => button.textContent)).toEqual(["关闭", "只读", "读写"]);
     expect(within(levels).getByRole("button", { name: "读写" }).getAttribute("aria-pressed")).toBe("true");
-    expect(((await within(family).findByRole("checkbox", { name: "清单" })) as HTMLInputElement).checked).toBe(true);
   });
 });

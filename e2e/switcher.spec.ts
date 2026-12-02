@@ -1,4 +1,4 @@
-import { PHONE, expect, sessionWithApps, test } from "./fixtures.ts";
+import { PHONE, expect, test } from "./fixtures.ts";
 
 test.describe("quick switcher", () => {
   test("Ctrl+K opens it, typing filters, and Enter goes to the page", async ({ page, api }) => {
@@ -11,7 +11,7 @@ test.describe("quick switcher", () => {
     await expect(dialog).toBeVisible();
     const input = dialog.getByRole("combobox");
     await expect(input).toBeFocused();
-    await expect(dialog.getByRole("option")).toHaveText([/Dashboard/, /Apps/, /App center/, /Settings/, /Switch to dark mode/, /Use the device theme/, /中文/]);
+    await expect(dialog.getByRole("option")).toHaveText([/Dashboard/, /Settings/, /Switch to dark mode/, /Use the device theme/, /中文/]);
 
     await page.keyboard.type("sett");
     await expect(dialog.getByRole("option")).toHaveText([/Settings/]);
@@ -76,9 +76,9 @@ test.describe("quick switcher", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("option", { name: /Dashboard/ })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowDown");
-    await expect(dialog.getByRole("option", { name: /Apps/ })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByRole("option", { name: /Settings/ })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/apps$/);
+    await expect(page).toHaveURL(/\/settings$/);
 
     await page.keyboard.press("Control+K");
     await page.getByRole("dialog").getByRole("option", { name: /Dashboard/ }).click();
@@ -86,25 +86,25 @@ test.describe("quick switcher", () => {
     await expect(page.getByRole("dialog")).toBeHidden();
   });
 
-  test("finds pages and apps by their Chinese names while the interface is English", async ({ page, api }) => {
-    api.setSession(sessionWithApps());
-    await page.goto("/");
+  test("finds pages by their Chinese names while the interface is English, and no apps", async ({ page, api }) => {
+    void api;
+    await page.goto("/settings");
     await page.getByRole("heading", { level: 1 }).waitFor();
     await page.keyboard.press("Control+K");
     const dialog = page.getByRole("dialog");
     const input = dialog.getByRole("combobox");
+    await expect(input).toHaveAttribute("placeholder", "Search pages and actions");
 
-    await input.fill("购物");
-    await expect(dialog.getByRole("option")).toHaveText([/Grocery.*Family/]);
     await input.fill("设置");
     await expect(dialog.getByRole("option")).toHaveText([/Settings/]);
-    await input.fill("没有这个");
+    await input.fill("应用");
     await expect(dialog.getByText("Nothing matches. Try another word.")).toBeVisible();
 
-    await input.fill("笔记");
+    await input.fill("仪表盘");
+    await expect(dialog.getByRole("option")).toHaveText([/Dashboard/]);
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/apps\/space-personal\/notes$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Notes" })).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   });
 
   test("does not open a result when Enter only confirms Chinese input", async ({ page, api }) => {
@@ -158,8 +158,6 @@ test.describe("quick switcher", () => {
     await page.keyboard.press("Control+K");
     await expect(page.getByRole("dialog", { name: "快速切换" }).getByRole("option")).toHaveText([
       /仪表盘/,
-      /^应用打开/,
-      /应用中心/,
       /设置/,
       /切换到浅色模式/,
       /主题跟随系统/,
@@ -193,7 +191,7 @@ test.describe("quick switcher on a phone", () => {
 
   test("the search button in the top bar opens it, and the close button closes it", async ({ page, api }) => {
     void api;
-    await page.goto("/apps");
+    await page.goto("/settings");
     await page.getByRole("banner").getByRole("button", { name: "Search" }).tap();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();

@@ -143,11 +143,13 @@ describe("GET /api/session", () => {
           kind: "personal",
           name: "",
           role: "owner",
-          canAddApps: true,
+          // Sent for one release, false: Hearth has no apps to add (docs/quantified.md).
+          canAddApps: false,
           assistant: "none",
           members: [{ id: session.user.id, name: "owner", role: "owner" }],
         },
       ],
+      // Sent for one release, empty: Hearth has no apps.
       apps: [],
       // The server's owner may create groups and invite people (owner's decision 4).
       canCreateGroups: true,

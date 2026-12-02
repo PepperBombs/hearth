@@ -2,9 +2,9 @@ import { existsSync, mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { migrate, openDatabase } from "./database";
+import { afterMigrating, migrate, openDatabase } from "./database";
 import { newId } from "./ids";
-import { MIGRATIONS, type Migration } from "./migrations";
+import { APPS_DELETED, MIGRATIONS, type Migration } from "./migrations";
 
 const tables = (db: ReturnType<typeof openDatabase>) =>
   (
@@ -14,13 +14,14 @@ const tables = (db: ReturnType<typeof openDatabase>) =>
   ).map((row) => row.name);
 
 describe("openDatabase", () => {
-  it("creates the folder, and turns on WAL and foreign keys", () => {
+  it("creates the folder, and turns on WAL, foreign keys and overwriting what is deleted", () => {
     const path = join(mkdtempSync(join(tmpdir(), "hearth-db-")), "nested", "data", "hearth.db");
     const db = openDatabase(path);
     try {
       expect(existsSync(path)).toBe(true);
       expect(db.pragma("journal_mode", { simple: true })).toBe("wal");
       expect(db.pragma("foreign_keys", { simple: true })).toBe(1);
+      expect(db.pragma("secure_delete", { simple: true })).toBe(1);
     } finally {
       db.close();
     }
@@ -54,18 +55,13 @@ describe("migrate", () => {
     expect(ran.map((migration) => migration.id)).toEqual(MIGRATIONS.map((m) => m.id));
     expect(tables(db)).toEqual([
       "app_access",
-      "app_jobs",
-      "app_prefs",
       "app_rows",
       "app_settings",
-      "chat_confirmations",
       "chat_entries",
       "chats",
+      "held_apps",
       "invitations",
-      "made_app_versions",
-      "made_apps",
       "migrations",
-      "published_apps",
       "space_apps",
       "space_invitations",
       "space_members",
@@ -125,6 +121,36 @@ describe("migrate", () => {
         { id: 1, name: "again", sql: "CREATE TABLE b (x TEXT);" },
       ]),
     ).toThrow(/unique/);
+  });
+});
+
+describe("afterMigrating", () => {
+  it("empties the write-ahead log after any migration, and writes the file anew after migration 11 alone", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "hearth-db-")), "hearth.db");
+    const wal = `${path}-wal`;
+    const db = openDatabase(path);
+    try {
+      const before = migrate(db, MIGRATIONS.filter((migration) => migration.id < APPS_DELETED));
+      expect(afterMigrating(db, before)).toBe(false);
+      expect(statSync(wal).size).toBe(0);
+
+      // Nothing applied: nothing done, the log left as it is.
+      db.prepare("INSERT INTO users (id, email, name, locale, theme, created_at) VALUES (?, 'sam@example.com', 'Sam', 'en', 'system', ?)").run(newId(), "2026-01-01T00:00:00.000Z");
+      expect(statSync(wal).size).toBeGreaterThan(0);
+      expect(afterMigrating(db, [])).toBe(false);
+      expect(statSync(wal).size).toBeGreaterThan(0);
+
+      // Migration 11 drops tables, whose pages are free until the file is written anew.
+      const deleting = migrate(db);
+      expect(deleting.map((migration) => migration.id)).toEqual([APPS_DELETED]);
+      expect(db.pragma("freelist_count", { simple: true })).toBeGreaterThan(0);
+      expect(afterMigrating(db, deleting)).toBe(true);
+      expect(db.pragma("freelist_count", { simple: true })).toBe(0);
+      expect(statSync(wal).size).toBe(0);
+      expect(db.prepare("SELECT email FROM users").all()).toEqual([{ email: "sam@example.com" }]);
+    } finally {
+      db.close();
+    }
   });
 });
 

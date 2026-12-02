@@ -11,14 +11,14 @@ describe("listSpacesForUser", () => {
   let kim: string;
 
   /** No route creates groups yet, so the rows are written here as that route will write them. */
-  function group(id: string, name: string, createdAt: string, members: [string, string, number?][]) {
+  function group(id: string, name: string, createdAt: string, members: [string, string][]) {
     db.prepare(
       "INSERT INTO spaces (id, kind, name, created_by, created_at) VALUES (?, 'group', ?, ?, ?)",
     ).run(id, name, members[0]![0], createdAt);
-    members.forEach(([userId, role, canAddApps = 0], index) => {
+    members.forEach(([userId, role], index) => {
       db.prepare(
-        "INSERT INTO space_members (space_id, user_id, role, can_add_apps, created_at) VALUES (?, ?, ?, ?, ?)",
-      ).run(id, userId, role, canAddApps, `${createdAt.slice(0, 10)}T00:00:0${index}.000Z`);
+        "INSERT INTO space_members (space_id, user_id, role, created_at) VALUES (?, ?, ?, ?)",
+      ).run(id, userId, role, `${createdAt.slice(0, 10)}T00:00:0${index}.000Z`);
     });
   }
 
@@ -66,17 +66,15 @@ describe("listSpacesForUser", () => {
     spaceSchema.extend({ members: spaceSchema.shape.members.element.strict().array() }).strict().parse(family);
   });
 
-  it("says who may add apps: every owner, and the members an owner allowed", () => {
+  it("says that nobody may add apps, owners included, since Hearth has none", () => {
     group("family", "Family", "2026-02-01T00:00:00.000Z", [
       [sam, "owner"],
-      [lin, "member", 1],
-      [kim, "member"],
+      [lin, "member"],
     ]);
     const canAddApps = (userId: string) =>
       listSpacesForUser(db, userId).map((space) => [space.kind, space.canAddApps]);
-    expect(canAddApps(sam)).toEqual([["personal", true], ["group", true]]);
-    expect(canAddApps(lin)).toEqual([["personal", true], ["group", true]]);
-    expect(canAddApps(kim)).toEqual([["personal", true], ["group", false]]);
+    expect(canAddApps(sam)).toEqual([["personal", false], ["group", false]]);
+    expect(canAddApps(lin)).toEqual([["personal", false], ["group", false]]);
   });
 
   it("shows nothing of a space the person is not in", () => {

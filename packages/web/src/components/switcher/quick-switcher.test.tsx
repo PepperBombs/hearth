@@ -11,24 +11,10 @@ import { ROUTER_OPTIONS } from "../../lib/router";
 const session: Session = {
   user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "light" },
   spaces: [
-    { id: "p", kind: "personal", name: "", role: "owner", canAddApps: true, assistant: "none", members: [{ id: "u1", name: "Sam Example", role: "owner" }] },
-    { id: "f", kind: "group", name: "Family", role: "owner", canAddApps: true, assistant: "none", members: [{ id: "u1", name: "Sam Example", role: "owner" }] },
+    { id: "p", kind: "personal", name: "", role: "owner", canAddApps: false, assistant: "none", members: [{ id: "u1", name: "Sam Example", role: "owner" }] },
+    { id: "f", kind: "group", name: "Family", role: "owner", canAddApps: false, assistant: "none", members: [{ id: "u1", name: "Sam Example", role: "owner" }] },
   ],
-  apps: [
-    {
-      id: "grocery",
-      spaceId: "f",
-      name: { en: "Grocery", zh: "购物清单" },
-      description: { en: "Shared shopping list", zh: "全家共用的购物清单" },
-      icon: "shopping-bag",
-      color: "green",
-      widgetSize: "tall",
-      access: "edit",
-      enabled: true,
-      pinned: false,
-      hasPage: true,
-    },
-  ],
+  apps: [],
   canCreateGroups: false,
   canInvitePeople: false,
   version: "dev",
@@ -80,25 +66,22 @@ describe("quick switcher", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
-  it("lists pages, apps and actions, and finds them in either language", () => {
+  it("lists pages and actions, no app and no Apps page, and finds them in either language", () => {
     renderShell();
     pressShortcut({ ctrlKey: true });
     expect(options().join("|")).toContain("Dashboard");
-    expect(options().join("|")).toContain("Grocery");
     expect(options().join("|")).toContain("Switch to dark mode");
+    expect(screen.queryByRole("group", { name: "Apps" })).toBeNull();
+    expect(options().some((option) => option?.startsWith("Apps"))).toBe(false);
 
     const input = screen.getByRole("combobox");
-    fireEvent.change(input, { target: { value: "购物" } });
+    fireEvent.change(input, { target: { value: "主页" } });
     expect(options()).toHaveLength(1);
-    expect(options()[0]).toContain("Grocery");
+    expect(options()[0]).toContain("Dashboard");
 
     fireEvent.change(input, { target: { value: "设置" } });
     expect(options()).toHaveLength(1);
     expect(options()[0]).toContain("Settings");
-
-    fireEvent.change(input, { target: { value: "应用中心" } });
-    expect(options()).toHaveLength(1);
-    expect(options()[0]).toContain("App center");
 
     fireEvent.change(input, { target: { value: "语言" } });
     expect(options()[0]).toContain("中文");
@@ -128,12 +111,12 @@ describe("quick switcher", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
-  it("opens an app and runs actions", () => {
+  it("opens a page and runs actions", () => {
     renderShell();
     pressShortcut({ ctrlKey: true });
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "gro" } });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "sett" } });
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
-    expect(where()).toBe("/apps/f/grocery");
+    expect(where()).toBe("/settings");
 
     pressShortcut({ ctrlKey: true });
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "dark" } });
