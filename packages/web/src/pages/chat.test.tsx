@@ -1,11 +1,11 @@
 /**
- * The chat page and the conversations the server keeps (docs/platform.md,
+ * The chat page and the conversations the server keeps (docs/chat.md,
  * "The chat"): the list of the person's own conversations in a space,
  * opening one, a new one getting its ID, changing the space, deleting, and
  * what the page says when the server turns a message down. The whole web
  * app is drawn against a stand-in for the server.
  */
-import type { AppSummary, ChatEntry, ChatEvent, ChatSummary, ConfirmationResult, Session } from "@hearth/shared";
+import type { ChatEntry, ChatEvent, ChatSummary, Session } from "@hearth/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
@@ -13,37 +13,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
 import { ROUTER_OPTIONS } from "../lib/router";
 
-/** The apps whose pages on screen were told to read their rows again, in order. */
-const notified = vi.hoisted(() => [] as string[]);
-vi.mock("../made/frame", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../made/frame")>();
-  return {
-    ...real,
-    notifyMadeAppChanged: (appId: string, source: Window | null = null) => {
-      notified.push(appId);
-      real.notifyMadeAppChanged(appId, source);
-    },
-  };
-});
-
 const PERSONAL = "space-personal";
 const FAMILY = "space-family";
-
-const NOTES: AppSummary = {
-  id: "m-notes",
-  spaceId: PERSONAL,
-  name: { en: "Notes", zh: "笔记" },
-  description: { en: "Notes, made in Hearth.", zh: "笔记，在 Hearth 里做的。" },
-  icon: "list-checks",
-  color: "teal",
-  widgetSize: "wide",
-  access: "edit",
-  enabled: true,
-  pinned: false,
-  hasPage: true,
-  made: true,
-  version: 2,
-};
 
 const summary = (id: string, title: string, updatedAt: string): ChatSummary => ({ id, title, createdAt: updatedAt, updatedAt });
 
@@ -59,7 +30,6 @@ class FakeServer {
     "c-recent": [
       { kind: "user", text: "Keep notes for me" },
       { kind: "model", text: "I changed Notes for you." },
-      { kind: "action", action: "app_updated", appId: "m-notes", appName: "Notes", version: 2, previous: 1 },
       { kind: "failure", failure: "too_many_steps", detail: "" },
     ],
     "c-older": [{ kind: "user", text: "Groceries please" }],
@@ -82,15 +52,6 @@ class FakeServer {
   finish: Promise<void> | null = null;
   requests: string[] = [];
   bodies: unknown[] = [];
-  apps: AppSummary[] = [NOTES];
-  /**
-   * Requests of the model's to delete, by ID: where each stands, which the
-   * conversation is given with, and what answering it does now (`refuse`,
-   * or else the answer it gets).
-   */
-  confirmations: Record<string, ConfirmationResult & { refuse?: { status: number; code: string } }> = {};
-  /** Holds the answer to a request to delete back until it settles. */
-  answerGate: Promise<void> | null = null;
   /** Whether the person has saved a model with its key, and how far the assistant may go in their own space. */
   hasKey = true;
   personalAssistant: "none" | "edit" = "edit";
@@ -100,10 +61,10 @@ class FakeServer {
     return {
       user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: this.locale, theme: "light" },
       spaces: [
-        { id: PERSONAL, kind: "personal", name: "", role: "owner", canAddApps: true, members: [me], assistant: this.personalAssistant },
-        { id: FAMILY, kind: "group", name: "Family", role: "owner", canAddApps: true, members: [me], assistant: "edit" },
+        { id: PERSONAL, kind: "personal", name: "", role: "owner", canAddApps: false, members: [me], assistant: this.personalAssistant },
+        { id: FAMILY, kind: "group", name: "Family", role: "owner", canAddApps: false, members: [me], assistant: "edit" },
       ],
-      apps: this.apps,
+      apps: [],
       canCreateGroups: false,
       canInvitePeople: false,
       version: "test",
@@ -124,18 +85,6 @@ class FakeServer {
       if (decodeURIComponent(assistant[1]!) === PERSONAL) this.personalAssistant = level;
       return new Response(null, { status: 204 });
     }
-    const answer = /^\/api\/spaces\/([^/]+)\/chats\/([^/]+)\/confirmations\/([^/]+)$/.exec(path);
-    if (answer && method === "POST") {
-      this.bodies.push(JSON.parse(String(init.body)));
-      const asked = this.confirmations[decodeURIComponent(answer[3]!)];
-      if (!asked) return json({ error: { code: "not_found", message: "Not found." } }, 404);
-      if (asked.refuse) return json({ error: { code: asked.refuse.code, message: "Sample refusal." } }, asked.refuse.status);
-      if (asked.status !== "pending") return json({ error: { code: "conflict", message: "Answered already." } }, 409);
-      const { decision } = JSON.parse(String(init.body)) as { decision: "confirm" | "decline" };
-      const result: ConfirmationResult = decision === "confirm" ? { status: "confirmed", deleted: asked.deleted } : { status: "declined", deleted: 0 };
-      this.confirmations[decodeURIComponent(answer[3]!)] = result;
-      return json(result);
-    }
     const list = /^\/api\/spaces\/([^/]+)\/chats$/.exec(path);
     if (list) return json({ chats: this.chats[decodeURIComponent(list[1]!)] ?? [] });
     const one = /^\/api\/spaces\/([^/]+)\/chats\/([^/]+)$/.exec(path);
@@ -147,12 +96,7 @@ class FakeServer {
         this.chats[spaceId] = this.chats[spaceId]!.filter((candidate) => candidate !== chat);
         return new Response(null, { status: 204 });
       }
-      // Where each request to delete stands is read afresh, as the server does.
-      const entries = (this.entries[chat.id] ?? []).map((entry) => {
-        const now = entry.kind === "action" && entry.confirmationId ? this.confirmations[entry.confirmationId] : undefined;
-        return now ? { ...entry, status: now.status, deleted: now.deleted } : entry;
-      });
-      return json({ chat, entries });
+      return json({ chat, entries: this.entries[chat.id] ?? [] });
     }
     if (path === "/api/chat" && method === "POST") {
       const body = JSON.parse(String(init.body)) as { spaceId: string; chatId?: string; message: string };
@@ -201,7 +145,6 @@ function Address() {
 function start(server: FakeServer, at: string | string[] = "/chat") {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
     if (server.gate && String(input) === "/api/chat") await server.gate;
-    if (server.answerGate && String(input).includes("/confirmations/")) await server.answerGate;
     return server.answer(String(input), init);
   });
   const entries = Array.isArray(at) ? at : [at];
@@ -226,7 +169,6 @@ const searchOf = () => Object.fromEntries(new URL(where, "http://localhost").sea
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  notified.length = 0;
 });
 
 describe("the list of conversations", () => {
@@ -253,27 +195,17 @@ describe("the list of conversations", () => {
 });
 
 describe("opening a conversation", () => {
-  it("draws what was kept, with the Undo of a change, and keeps it open in the address", async () => {
+  it("draws what was kept, and keeps it open in the address", async () => {
     const server = new FakeServer();
     start(server);
     fireEvent.click(await within(await listed()).findByRole("link", { name: /Plan the week/ }));
 
     expect(await screen.findByText("I changed Notes for you.")).toBeTruthy();
     expect(screen.getByText("Keep notes for me")).toBeTruthy();
-    expect(screen.getByText(/Changed the app “Notes” \(version 2\)/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
     expect(screen.getByText("Your model took too many steps and was stopped.")).toBeTruthy();
     expect(searchOf()).toEqual({ space: PERSONAL, chat: "c-recent" });
     expect(server.requests).toContain(`GET /api/spaces/${PERSONAL}/chats/c-recent`);
     expect(within(conversations()).getByRole("link", { name: /Plan the week/ }).getAttribute("aria-current")).toBe("page");
-  });
-
-  it("offers no Undo of a change once the app has changed again since", async () => {
-    const server = new FakeServer();
-    server.apps = [{ ...NOTES, version: 4 }];
-    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
-    expect(await screen.findByText(/Changed the app “Notes” \(version 2\)/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("opens the conversation the address names, as after a reload, and sends what follows to it", async () => {
@@ -516,7 +448,7 @@ describe("deleting a conversation", () => {
 
     fireEvent.click(within(conversations()).getByRole("button", { name: "Delete conversation Plan the week" }));
     let dialog = await screen.findByRole("dialog", { name: "Delete this conversation?" });
-    expect(within(dialog).getByText("It cannot be undone. What the model made stays.")).toBeTruthy();
+    expect(within(dialog).getByText("It cannot be undone.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.requests.some((request) => request.startsWith("DELETE"))).toBe(false);
@@ -657,60 +589,44 @@ describe("on a phone", () => {
 });
 
 describe("a new conversation, before anything is said", () => {
-  it("greets the person and offers examples; one clicked goes into the box, to send or change, and is not sent", async () => {
+  it("greets the person and says what the chat is, with no examples: it only talks", async () => {
     const server = new FakeServer();
     start(server);
-    expect(await screen.findByRole("heading", { level: 2, name: "What would you like to make?" })).toBeTruthy();
-    expect(screen.getByText(/Describe what you want to keep track of/)).toBeTruthy();
-    const examples = screen.getByRole("group", { name: "Examples" });
-    const chips = within(examples).getAllByRole("button");
-    expect(chips.map((chip) => chip.textContent)).toEqual([
-      "A list of books I want to read",
-      "Track my runs: how far and how long",
-      "A chore rota for the family",
-      "A ledger for my daily spending",
-    ]);
-    const chore = within(examples).getByRole("button", { name: "A chore rota for the family" });
-    await waitFor(() => expect((chore as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(chore);
-    expect((box() as HTMLTextAreaElement).value).toBe("A chore rota for the family");
-    expect(document.activeElement).toBe(box());
-    expect((box() as HTMLTextAreaElement).selectionStart).toBe("A chore rota for the family".length);
-    expect(server.bodies).toEqual([]);
+    expect(await screen.findByRole("heading", { level: 2, name: "What's on your mind?" })).toBeTruthy();
+    expect(screen.getByText("Talk with your own model, with the key you saved. Only you see your conversations.")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
+    await waitFor(() => expect((box() as HTMLTextAreaElement).disabled).toBe(false));
     expect(server.requests.some((request) => request.startsWith("POST"))).toBe(false);
 
     // Sent, it is a conversation: the greeting goes.
-    send("A chore rota for the family");
+    send("Hello there");
     expect(await screen.findByText("Noted: Hello there")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "What would you like to make?" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "What's on your mind?" })).toBeNull();
   });
 
-  it("is not what an open conversation shows: no greeting, no examples, no introduction", async () => {
+  it("is not what an open conversation shows: no greeting, no introduction", async () => {
     const server = new FakeServer();
     start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
     expect(await screen.findByText("Keep notes for me")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "What would you like to make?" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
-    expect(screen.queryByText(/Describe what you want to keep track of/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "What's on your mind?" })).toBeNull();
+    expect(screen.queryByText(/Talk with your own model/)).toBeNull();
   });
 
-  it("asks for a model first, in place of the examples, when the person has none", async () => {
+  it("asks for a model first, under the greeting, when the person has none", async () => {
     const server = new FakeServer();
     server.hasKey = false;
     start(server);
     expect(await screen.findByRole("link", { name: "Choose your model" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "What would you like to make?" })).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "What's on your mind?" })).toBeTruthy();
     expect((box() as HTMLTextAreaElement).disabled).toBe(true);
   });
 
-  it("offers to allow the assistant, in place of the examples, where it is off", async () => {
+  it("offers to allow the assistant, under the greeting, where it is off", async () => {
     const server = new FakeServer();
     server.personalAssistant = "none";
     start(server);
     expect(await screen.findByRole("button", { name: "Allow it here" })).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "What's on your mind?" })).toBeTruthy();
     expect((box() as HTMLTextAreaElement).disabled).toBe(true);
   });
 });
@@ -883,9 +799,9 @@ describe("an open conversation where the box is off", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Allow it here" })).toBeNull());
     await waitFor(() => expect((box() as HTMLTextAreaElement).disabled).toBe(false));
     expect(server.requests).toContain(`PUT /api/spaces/${PERSONAL}/assistant`);
-    // Still the conversation: no greeting, no examples.
+    // Still the conversation: no greeting.
     expect(screen.getByText("Keep notes for me")).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "What's on your mind?" })).toBeNull();
   });
 
   it("asks for a model above the box when the person has none", async () => {
@@ -902,9 +818,9 @@ describe("the greeting", () => {
   it("balances its lines, so that no word or two is left alone on the last", async () => {
     const server = new FakeServer();
     start(server);
-    const heading = await screen.findByRole("heading", { level: 2, name: "What would you like to make?" });
+    const heading = await screen.findByRole("heading", { level: 2, name: "What's on your mind?" });
     expect(heading.className).toContain("text-balance");
-    expect(screen.getByText(/Describe what you want to keep track of/).className).toContain("text-balance");
+    expect(screen.getByText(/Talk with your own model/).className).toContain("text-balance");
   });
 });
 
@@ -933,7 +849,7 @@ describe("what a screen reader hears", () => {
   it("has it in a new conversation too, before anything is said", async () => {
     const server = new FakeServer();
     start(server);
-    const greeting = await screen.findByRole("heading", { level: 2, name: "What would you like to make?" });
+    const greeting = await screen.findByRole("heading", { level: 2, name: "What's on your mind?" });
     const region = regionOf(greeting);
     expect(region).not.toBeNull();
     expect(region!.className).not.toMatch(hidden);
@@ -982,187 +898,5 @@ describe("reading back while a turn runs", () => {
     act(() => end());
     expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy();
     expect(top).toBe(100);
-  });
-});
-
-describe("a request of the model's to delete", () => {
-  const LEDGER_PREVIEW = ["Lunch · 12.50", "Coffee · 3.20", "Bus · 2.80", "Books · 30", "Cinema · 11"];
-  const requested = (fields: Partial<Extract<ChatEntry, { kind: "action" }>> = {}): Extract<ChatEntry, { kind: "action" }> => ({
-    kind: "action",
-    action: "delete_requested",
-    appId: "m-notes",
-    appName: "Ledger",
-    confirmationId: "q-1",
-    collection: "entries",
-    count: 7,
-    preview: LEDGER_PREVIEW,
-    ...fields,
-  });
-  /** The conversation "Plan the week", holding the request. */
-  function withRequest(server: FakeServer, entry = requested(), result: ConfirmationResult = { status: "pending", deleted: 7 }) {
-    server.entries["c-recent"] = [{ kind: "user", text: "delete last week" }, entry];
-    server.confirmations[entry.confirmationId!] = result;
-  }
-  const card = (name: string | RegExp) => screen.findByRole("group", { name });
-
-  it("shows what would go, a few words of each row, with Delete and Cancel, and deletes nothing by itself", async () => {
-    const server = new FakeServer();
-    server.events = [
-      { type: "chat", chatId: "c-new", title: "delete last week" },
-      { type: "action", action: "delete_requested", appId: "m-notes", appName: "Ledger", confirmationId: "q-1", collection: "entries", count: 7, preview: LEDGER_PREVIEW, status: "pending" },
-      { type: "text", text: "I asked you first." },
-      { type: "done" },
-    ];
-    server.confirmations["q-1"] = { status: "pending", deleted: 7 };
-    start(server);
-    await listed();
-    send("delete last week");
-
-    const box = await card("Delete 7 entries from “Ledger”?");
-    expect(within(box).getAllByRole("listitem").map((item) => item.textContent)).toEqual(LEDGER_PREVIEW);
-    expect(within(box).getByText("and 2 more")).toBeTruthy();
-    expect(within(box).getByRole("button", { name: "Delete" })).toBeTruthy();
-    expect(within(box).getByRole("button", { name: "Cancel" })).toBeTruthy();
-    expect(await screen.findByText("I asked you first.")).toBeTruthy();
-    // Nothing was answered, nothing changed: no page was told to read again.
-    expect(server.requests.filter((request) => request.includes("/confirmations/"))).toEqual([]);
-    expect(notified).toEqual([]);
-  });
-
-  it("deletes once the person confirms: the buttons wait while it is sent, then the card says how many went", async () => {
-    const server = new FakeServer();
-    withRequest(server);
-    let open = () => {};
-    server.answerGate = new Promise((resolve) => (open = resolve));
-    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
-
-    const box = await card("Delete 7 entries from “Ledger”?");
-    const remove = within(box).getByRole("button", { name: "Delete" }) as HTMLButtonElement;
-    remove.focus();
-    fireEvent.click(remove);
-    await waitFor(() => expect(remove.disabled).toBe(true));
-    expect((within(box).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(box.getAttribute("aria-busy")).toBe("true");
-    open();
-
-    const said = await within(box).findByRole("status");
-    expect(said.textContent).toBe("Deleted 7 entries.");
-    expect(within(box).queryByRole("button")).toBeNull();
-    // The buttons went: focus goes to what the card says now.
-    await waitFor(() => expect(document.activeElement).toBe(said));
-    expect(server.requests).toContain(`POST /api/spaces/${PERSONAL}/chats/c-recent/confirmations/q-1`);
-    expect(server.bodies.at(-1)).toEqual({ decision: "confirm" });
-    // The app's pages on screen read their rows again.
-    expect(notified).toEqual(["m-notes"]);
-  });
-
-  it("keeps everything when the person cancels", async () => {
-    const server = new FakeServer();
-    withRequest(server, requested({ count: 1, preview: ["Lunch · 12.50"] }), { status: "pending", deleted: 1 });
-    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
-
-    const box = await card("Delete 1 entry from “Ledger”?");
-    expect(within(box).queryByText(/more/)).toBeNull();
-    fireEvent.click(within(box).getByRole("button", { name: "Cancel" }));
-    expect((await within(box).findByRole("status")).textContent).toBe("Kept: nothing was deleted.");
-    expect(within(box).queryByRole("button")).toBeNull();
-    expect(server.bodies.at(-1)).toEqual({ decision: "decline" });
-    expect(notified).toEqual([]);
-  });
-
-  it("shows a request kept from before as it stands now, after a reload or on another device", async () => {
-    const server = new FakeServer();
-    server.entries["c-recent"] = [
-      requested({ confirmationId: "q-done", count: 3 }),
-      requested({ confirmationId: "q-one", count: 1, preview: ["Lunch"] }),
-      requested({ confirmationId: "q-gone", count: 2 }),
-      requested({ confirmationId: "q-no", count: 2 }),
-      requested({ confirmationId: "q-old", count: 2 }),
-      requested({ confirmationId: "q-wait", count: 2 }),
-    ];
-    server.confirmations = {
-      "q-done": { status: "confirmed", deleted: 3 },
-      "q-one": { status: "confirmed", deleted: 1 },
-      "q-gone": { status: "confirmed", deleted: 0 },
-      "q-no": { status: "declined", deleted: 0 },
-      "q-old": { status: "expired", deleted: 0 },
-      "q-wait": { status: "pending", deleted: 2 },
-    };
-    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
-
-    const cards = await screen.findAllByRole("group", { name: /^Delete \d+ entr(y|ies) from “Ledger”\?$/ });
-    expect(cards.map((one) => within(one).queryByRole("status")?.textContent ?? "buttons")).toEqual([
-      "Deleted 3 entries.",
-      "Deleted 1 entry.",
-      "Nothing was deleted: those entries were gone already.",
-      "Kept: nothing was deleted.",
-      "This request expired. Nothing was deleted.",
-      "buttons",
-    ]);
-    expect(cards.slice(0, 5).every((one) => within(one).queryByRole("button") === null)).toBe(true);
-    expect(within(cards[5]!).getByRole("button", { name: "Delete" })).toBeTruthy();
-  });
-
-  it("says the request expired when the server finds it too old as it is answered", async () => {
-    const server = new FakeServer();
-    withRequest(server);
-    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
-    const box = await card("Delete 7 entries from “Ledger”?");
-    server.confirmations["q-1"] = { status: "pending", deleted: 0 };
-    // The stand-in answers as the server does for a request past its 24 hours.
-    server.answer = ((original) => (path: string, init: RequestInit) =>
-      path.includes("/confirmations/")
-        ? new Response(JSON.stringify({ status: "expired", deleted: 0 }), { status: 200, headers: { "Content-Type": "application/json" } })
-        : original(path, init))(server.answer.bind(server));
-    fireEvent.click(within(box).getByRole("button", { name: "Delete" }));
-    expect((await within(box).findByRole("status")).textContent).toBe("This request expired. Nothing was deleted.");
-    expect(notified).toEqual([]);
-  });
-
-  it("says why an answer was not taken, and keeps the buttons: access lost, the app changed, the request gone, no connection", async () => {
-    const server = new FakeServer();
-    withRequest(server);
-    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
-    const box = await card("Delete 7 entries from “Ledger”?");
-    const tries: Array<[{ status: number; code: string }, string]> = [
-      [{ status: 403, code: "forbidden" }, "Nothing was deleted: you, or your model, may no longer change this app here."],
-      [{ status: 409, code: "conflict" }, "Nothing was deleted: the app has changed since. Ask your model again."],
-      [{ status: 404, code: "not_found" }, "This request is gone. Nothing was deleted."],
-      [{ status: 500, code: "internal" }, "Your answer could not be sent. Try again."],
-    ];
-    for (const [refuse, message] of tries) {
-      server.confirmations["q-1"] = { status: "pending", deleted: 7, refuse };
-      fireEvent.click(within(box).getByRole("button", { name: "Delete" }));
-      expect((await within(box).findByRole("alert")).textContent).toBe(message);
-      expect((within(box).getByRole("button", { name: "Delete" }) as HTMLButtonElement).disabled).toBe(false);
-    }
-    expect(within(box).queryByRole("status")).toBeNull();
-    expect(notified).toEqual([]);
-  });
-
-  it("shows the answer given elsewhere when the server says it was answered already", async () => {
-    const server = new FakeServer();
-    withRequest(server);
-    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
-    const box = await card("Delete 7 entries from “Ledger”?");
-    // Meanwhile it was declined on another device.
-    server.confirmations["q-1"] = { status: "declined", deleted: 0 };
-    fireEvent.click(within(box).getByRole("button", { name: "Delete" }));
-    expect((await within(box).findByRole("status")).textContent).toBe("Kept: nothing was deleted.");
-    expect(within(box).queryByRole("alert")).toBeNull();
-    expect(within(box).queryByRole("button")).toBeNull();
-  });
-
-  it("speaks Chinese, the rows' own words left as they are", async () => {
-    const server = new FakeServer();
-    server.locale = "zh";
-    withRequest(server, requested({ appName: "账本" }));
-    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
-    const box = await card("要从「账本」删除 7 条数据吗？");
-    expect(within(box).getByText("还有 2 条")).toBeTruthy();
-    expect(within(box).getByText("Lunch · 12.50")).toBeTruthy();
-    expect(within(box).getByRole("button", { name: "取消" })).toBeTruthy();
-    fireEvent.click(within(box).getByRole("button", { name: "删除" }));
-    expect((await within(box).findByRole("status")).textContent).toBe("已删除 7 条数据。");
   });
 });

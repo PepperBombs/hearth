@@ -1,9 +1,7 @@
 /**
- * The chat (docs/platform.md, "The chat"): the person tells their own model
- * what they want to keep track of, and it makes an app for it in the chosen
- * space, or adds to and changes the rows of an app there. What it did shows
- * in the conversation, and an app it made shows right there, as on the
- * dashboard.
+ * The chat (docs/chat.md, "The chat"): the person talks with their own
+ * model, in the chosen space. Until it has tools for numbers it only talks:
+ * it sees and changes nothing in Hearth.
  *
  * The server keeps each conversation, for the person alone, in its space:
  * the space and the open conversation are in the address
@@ -16,22 +14,15 @@
  * to write in stays at the bottom of it, above the tab bar on a phone. The
  * model's replies are drawn from Markdown (`components/markdown.tsx`, which
  * says what a reply may not do); what the person wrote stays their text.
- *
- * The model deletes nothing by itself (owner's decision 7): it asks, and the
- * conversation shows a card with what would go, which the person confirms
- * or declines (`DeleteRequestCard`). The server keeps where each request
- * stands, so the card shows the answer after a reload and on another device.
  */
-import type { AppSummary, ChatEntry, ChatEvent, ChatFailure, ChatSummary, ConfirmationResult, Space } from "@hearth/shared";
-import { Button, Dialog, DialogBody, IconButton, Row, Rows, Segmented, buttonClass, chipClass } from "@hearth/sdk/web";
+import type { ChatEntry, ChatEvent, ChatFailure, ChatSummary, Space } from "@hearth/shared";
+import { Button, Dialog, DialogBody, IconButton, Segmented, buttonClass } from "@hearth/sdk/web";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AppWindow, ArrowUp, CircleAlert, History, MessagesSquare, PencilLine, Plus, Sparkles, Square, SquarePen, Trash2, Undo2 } from "lucide-react";
+import { ArrowUp, CircleAlert, MessagesSquare, Plus, Sparkles, Square, SquarePen, Trash2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -39,39 +30,21 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { flushSync } from "react-dom";
 import { Link, useSearchParams } from "react-router";
 import { Card } from "../components/card";
 import { Markdown } from "../components/markdown";
 import { Page } from "../components/shell/page";
+import { MODEL_QUERY_KEY, deleteChat, fetchModelSettings, listChats, readChat, streamChat } from "../chat/api";
 import { setAssistantLevel } from "../groups/api";
-import { spaceAppsKey } from "../groups/queries";
 import type { PlainMessageKey } from "../i18n";
 import { cx } from "../lib/cx";
 import { dayGroup, formatListTime, type DayGroup } from "../lib/date";
-import { MadeAppFrame, notifyMadeAppChanged } from "../made/frame";
-import {
-  MODEL_QUERY_KEY,
-  answerDeleteRequest,
-  deleteChat,
-  fetchModelSettings,
-  listChats,
-  readChat,
-  restoreVersion,
-  streamChat,
-} from "../made/api";
 import { ApiRequestError } from "../session/api";
 import { useI18n } from "../session/preferences";
 import { SESSION_QUERY_KEY, useSession } from "../session/session";
 
 /** What the page shows: the kept entries, and two of its own, which are never kept. */
 type Entry = ChatEntry | { kind: "failure"; failure: "network" | "stopped"; detail: string };
-
-/** A thing the model did, as an entry. */
-type ActionEntry = Extract<ChatEntry, { kind: "action" }>;
-
-/** The entry an action event is kept as, with all it says. */
-const actionEntry = ({ type: _type, ...fields }: Extract<ChatEvent, { type: "action" }>): ActionEntry => ({ kind: "action", ...fields });
 
 const FAILURES: Record<ChatFailure | "network" | "stopped", PlainMessageKey | "chat.failModel"> = {
   no_model: "chat.failNoModel",
@@ -85,24 +58,6 @@ const FAILURES: Record<ChatFailure | "network" | "stopped", PlainMessageKey | "c
   network: "chat.failNetwork",
   stopped: "chat.stopped",
 };
-
-const ACTIONS = {
-  app_created: "chat.actionAppCreated",
-  row_added: "chat.actionRowAdded",
-  row_updated: "chat.actionRowUpdated",
-} as const;
-
-/** The small icon beside each thing the model did. (A request to delete is a card of its own.) */
-const ACTION_ICONS = {
-  app_created: AppWindow,
-  app_updated: PencilLine,
-  app_restored: History,
-  row_added: Plus,
-  row_updated: PencilLine,
-} as const;
-
-/** What a new conversation offers to start from: a click puts one in the box, to send or change. */
-const EXAMPLES = ["chat.example1", "chat.example2", "chat.example3", "chat.example4"] as const;
 
 /** The parts of the list of conversations, in the order they come. */
 const DAY_GROUPS: ReadonlyArray<[DayGroup, PlainMessageKey]> = [
@@ -256,7 +211,7 @@ export function Chat() {
     view.scrollTop = view.scrollHeight;
     atEnd.current = true;
   }, [entries.length, openKey]);
-  // What grows later (an app's frame drawn, the box to write in taller) keeps the end in view, unless the person scrolled up.
+  // What grows later (a reply drawn taller, the box to write in taller) keeps the end in view, unless the person scrolled up.
   useEffect(() => {
     const view = scroller.current;
     if (!view || !content.current) return;
@@ -332,13 +287,6 @@ export function Chat() {
         void queryClient.invalidateQueries({ queryKey: chatsQueryKey(sentSpace) });
       } else if (event.type === "text") add({ kind: "model", text: event.text });
       else if (event.type === "error") add({ kind: "failure", failure: event.failure, detail: event.detail });
-      else if (event.type === "action") {
-        add(actionEntry(event));
-        // A new app, or a new version of one, comes with the session, and its page is drawn afresh;
-        // a changed row goes to every page of its app on screen. A request to delete changes nothing yet.
-        if (event.action === "row_added" || event.action === "row_updated") notifyMadeAppChanged(event.appId);
-        else if (event.action !== "delete_requested") void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
-      }
     };
     try {
       await streamChat({ spaceId: sentSpace, ...(sentChat === undefined ? {} : { chatId: sentChat }), message: text }, onEvent, current.stop.signal);
@@ -367,17 +315,6 @@ export function Chat() {
     }
   };
 
-  /** The person answered a request to delete, here: its card shows the answer for the rest of the visit. */
-  const settle = (confirmationId: string, result: ConfirmationResult) =>
-    setShown((now) => ({
-      ...now,
-      entries: now.entries.map((entry) =>
-        entry.kind === "action" && entry.confirmationId === confirmationId ? { ...entry, status: result.status, deleted: result.deleted } : entry,
-      ),
-    }));
-  /** What a card needs to answer a request: the open conversation, once it has its ID. */
-  const where = chatId === undefined ? undefined : { spaceId, chatId, onSettled: settle };
-
   const submit = (event: FormEvent) => {
     event.preventDefault();
     void send(draft);
@@ -390,14 +327,14 @@ export function Chat() {
   };
 
   const shownNotice = notice?.key === openKey ? notice.notice : null;
-  /** A new conversation with nothing said in it yet: a greeting and examples in place of the conversation. */
+  /** A new conversation with nothing said in it yet: a greeting in place of the conversation. */
   const empty = chatId === undefined && entries.length === 0;
   const openTitle = chatId === undefined ? undefined : chats.data?.find((chat) => chat.id === chatId)?.title;
   const noModel = model.isSuccess && model.data?.hasKey !== true;
   const off = space !== undefined && space.assistant === "none";
   /**
-   * Why the box is off: no model yet, or the assistant off in this space. In a new conversation, in full in place
-   * of the examples; in an open one, a line above the box (`compact`), so that the conversation keeps its room.
+   * Why the box is off: no model yet, or the assistant off in this space. In a new conversation, in full under
+   * its greeting; in an open one, a line above the box (`compact`), so that the conversation keeps its room.
    */
   const setUpView = (compact: boolean) =>
     noModel || off ? (
@@ -457,15 +394,6 @@ export function Chat() {
     />
   );
 
-  /** Puts an example in the box, with the cursor after it, to send or change: it is not sent by itself. */
-  const takeExample = (text: string) => {
-    flushSync(() => setDraft(text));
-    const box = input.current;
-    if (!box) return;
-    box.focus();
-    box.setSelectionRange(text.length, text.length);
-  };
-
   /** The sides of the conversation and of the box under it: on a phone, clear of the screen's rounded corners. */
   const gutter = "px-6 max-md:pr-[max(16px,env(safe-area-inset-right))] max-md:pl-[max(16px,env(safe-area-inset-left))]";
 
@@ -522,23 +450,7 @@ export function Chat() {
                   <p className="max-w-[460px] text-balance text-fg-2">{t("chat.intro")}</p>
                   {/* Beside the conversation, the list holds the switcher; on a phone the list is a dialog, so it is here too. */}
                   {switcher ? <div className="flex max-w-full justify-center @min-[768px]/main:hidden">{switcher}</div> : null}
-                  {setUp ? (
-                    <div className="mt-2 w-full max-w-[460px]">{setUp}</div>
-                  ) : (
-                    <div role="group" aria-label={t("chat.examples")} className="mt-2 flex max-w-[560px] flex-wrap justify-center gap-2">
-                      {EXAMPLES.map((key) => (
-                        <button
-                          key={key}
-                          type="button"
-                          disabled={!ready}
-                          onClick={() => takeExample(t(key))}
-                          className={chipClass("max-w-full hover:border-accent hover:text-fg disabled:cursor-not-allowed disabled:opacity-55")}
-                        >
-                          <span className="clip">{t(key)}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {setUp ? <div className="mt-2 w-full max-w-[460px]">{setUp}</div> : null}
                 </div>
               ) : null}
 
@@ -546,7 +458,7 @@ export function Chat() {
               {heard > 0 ? (
                 <div className="flex flex-col gap-5">
                   {entries.slice(0, heard).map((entry, index) => (
-                    <EntryView key={index} entry={entry} where={where} />
+                    <EntryView key={index} entry={entry} />
                   ))}
                 </div>
               ) : null}
@@ -565,7 +477,7 @@ export function Chat() {
                   </div>
                 ) : null}
                 {entries.slice(heard).map((entry, index) => (
-                  <EntryView key={heard + index} entry={entry} where={where} />
+                  <EntryView key={heard + index} entry={entry} />
                 ))}
                 {running ? <Working /> : null}
               </div>
@@ -929,16 +841,8 @@ function AllowHere({ space, compact = false }: { space: Space; compact?: boolean
   );
 }
 
-/** Where an entry is, for a card that answers a request: the conversation, and what to do with the answer. */
-type EntryPlace = { spaceId: string; chatId: string; onSettled: (confirmationId: string, result: ConfirmationResult) => void };
-
-function EntryView({ entry, where }: { entry: Entry; where: EntryPlace | undefined }) {
+function EntryView({ entry }: { entry: Entry }) {
   const { t } = useI18n();
-  const session = useSession();
-  const app = useMemo(
-    () => (entry.kind === "action" ? session.apps.find((candidate) => candidate.id === entry.appId) : undefined),
-    [entry, session.apps],
-  );
   switch (entry.kind) {
     case "user":
       // The person's own words, as they wrote them: never read as Markdown.
@@ -955,38 +859,6 @@ function EntryView({ entry, where }: { entry: Entry; where: EntryPlace | undefin
           <Markdown text={entry.text} />
         </div>
       );
-    case "action": {
-      if (entry.action === "delete_requested") return <DeleteRequestCard entry={entry} where={where} />;
-      const Icon = ACTION_ICONS[entry.action];
-      return (
-        <div className="flex flex-col gap-2">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-2">
-            <span aria-hidden="true" className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-accent-soft text-accent-fg">
-              <Icon size={14} />
-            </span>
-            <span className="min-w-0">
-              {entry.action === "app_updated"
-                ? t("chat.actionAppUpdated", { app: entry.appName, version: entry.version ?? 0 })
-                : entry.action === "app_restored"
-                  ? t("chat.actionAppRestored", { app: entry.appName, restored: entry.restored ?? 0 })
-                  : t(ACTIONS[entry.action], { app: entry.appName })}
-            </span>
-            {(entry.action === "app_updated" || entry.action === "app_restored") &&
-            app &&
-            entry.previous !== undefined &&
-            entry.version !== undefined ? (
-              <Undo app={app} version={entry.previous} made={entry.version} />
-            ) : null}
-          </p>
-          {/* The app it made, drawn as on the dashboard, once the session holds it. */}
-          {entry.action === "app_created" && app ? (
-            <Card className="p-0">
-              <MadeAppFrame app={app} />
-            </Card>
-          ) : null}
-        </div>
-      );
-    }
     case "failure": {
       const key = FAILURES[entry.failure];
       return (
@@ -998,174 +870,3 @@ function EntryView({ entry, where }: { entry: Entry; where: EntryPlace | undefin
     }
   }
 }
-
-/** Why an answer to a request to delete was not taken; the request still waits. */
-type AnswerProblem = "forbidden" | "conflict" | "gone" | "failed";
-
-const ANSWER_PROBLEMS: Record<AnswerProblem, PlainMessageKey> = {
-  forbidden: "chat.deleteRequestForbidden",
-  conflict: "chat.deleteRequestConflict",
-  gone: "chat.deleteRequestGone",
-  failed: "chat.deleteRequestFailed",
-};
-
-/**
- * A request of the model's to delete rows of an app (owner's decision 7):
- * what would go, a few words of each of the first rows, and Delete or
- * Cancel. Nothing goes until the person presses Delete, and the server
- * checks again then. Once answered, here or anywhere else, the card says
- * what became of it, and the buttons are gone. After a delete, every page
- * of the app on screen reads its rows again.
- */
-function DeleteRequestCard({ entry, where }: { entry: ActionEntry; where: EntryPlace | undefined }) {
-  const { t } = useI18n();
-  const queryClient = useQueryClient();
-  const titleId = useId();
-  const card = useRef<HTMLElement>(null);
-  const outcome = useRef<HTMLParagraphElement>(null);
-  /** Whether focus was in the card when it was answered: it goes to what the card says now, as the buttons go. */
-  const hadFocus = useRef(false);
-  const [state, setState] = useState<"idle" | "sending" | AnswerProblem>("idle");
-  const preview = entry.preview ?? [];
-  const count = entry.count ?? preview.length;
-  const more = count - preview.length;
-  const status = entry.status ?? "pending";
-  const confirmationId = entry.confirmationId;
-  const title =
-    count === 1 ? t("chat.deleteRequestOne", { app: entry.appName }) : t("chat.deleteRequestMany", { count, app: entry.appName });
-
-  useEffect(() => {
-    if (status === "pending" || !hadFocus.current) return;
-    hadFocus.current = false;
-    outcome.current?.focus();
-  }, [status]);
-
-  const answer = async (decision: "confirm" | "decline") => {
-    if (!where || confirmationId === undefined || state === "sending") return;
-    hadFocus.current = card.current?.contains(document.activeElement) ?? false;
-    setState("sending");
-    try {
-      const result = await answerDeleteRequest(where.spaceId, where.chatId, confirmationId, decision);
-      setState("idle");
-      where.onSettled(confirmationId, result);
-      if (result.status === "confirmed") {
-        notifyMadeAppChanged(entry.appId);
-        void queryClient.invalidateQueries({ queryKey: spaceAppsKey(where.spaceId) });
-      }
-    } catch (error) {
-      const status = error instanceof ApiRequestError ? error.status : 0;
-      if (status === 409) {
-        // Answered already, perhaps on another device: the conversation, read again, says how.
-        const now = await readChat(where.spaceId, where.chatId).then(
-          (chat) => chat.entries.find((other) => other.kind === "action" && other.confirmationId === confirmationId),
-          () => undefined,
-        );
-        if (now?.kind === "action" && now.status !== undefined && now.status !== "pending") {
-          setState("idle");
-          where.onSettled(confirmationId, { status: now.status, deleted: now.deleted ?? 0 });
-          return;
-        }
-      }
-      setState(status === 403 ? "forbidden" : status === 409 ? "conflict" : status === 404 ? "gone" : "failed");
-    }
-  };
-
-  const deleted = entry.deleted ?? 0;
-  const said =
-    status === "confirmed"
-      ? deleted === 0
-        ? t("chat.deleteRequestDoneNone")
-        : deleted === 1
-          ? t("chat.deleteRequestDoneOne")
-          : t("chat.deleteRequestDoneMany", { count: deleted })
-      : status === "declined"
-        ? t("chat.deleteRequestDeclined")
-        : status === "expired"
-          ? t("chat.deleteRequestExpired")
-          : null;
-  const sending = state === "sending";
-  const problem = state === "idle" || state === "sending" ? null : state;
-
-  return (
-    <Card ref={card} role="group" aria-labelledby={titleId} aria-busy={sending || undefined} className="gap-3">
-      <p id={titleId} className="flex items-start gap-2 font-medium text-fg">
-        <span aria-hidden="true" className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-surface-2 text-down">
-          <Trash2 size={14} />
-        </span>
-        <span className="min-w-0 self-center [overflow-wrap:anywhere]">{title}</span>
-      </p>
-      {preview.length > 0 ? (
-        // What the rows hold, as they are: data, never translated.
-        <Rows className="rounded-ctl border border-line px-3">
-          {preview.map((text, index) => (
-            <Row key={index} className="text-sm text-fg-2">
-              {text}
-            </Row>
-          ))}
-        </Rows>
-      ) : null}
-      {more > 0 ? <p className="text-xs text-fg-3">{t("chat.deleteRequestMore", { count: more })}</p> : null}
-      {said !== null ? (
-        <p ref={outcome} tabIndex={-1} role="status" className={cx("rounded-ctl text-sm outline-none", status === "confirmed" ? "text-fg-2" : "text-fg-3")}>
-          {said}
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {problem ? (
-            <p role="alert" className="mr-auto basis-full text-sm text-down">
-              {t(ANSWER_PROBLEMS[problem])}
-            </p>
-          ) : null}
-          <Button size="sm" disabled={sending || !where} onClick={() => void answer("decline")}>
-            {t("chat.deleteRequestCancel")}
-          </Button>
-          <Button size="sm" variant="danger" disabled={sending || !where} onClick={() => void answer("confirm")}>
-            <Trash2 size={14} aria-hidden="true" />
-            {t("chat.deleteRequestConfirm")}
-          </Button>
-        </div>
-      )}
-    </Card>
-  );
-}
-
-/**
- * Undoes a change the model made to an app: the version before it comes
- * back into use, as a new version, which the server refuses when an entry
- * written since would not fit it. Offered only while the version in use is
- * still the one the change made (`made`), also in a conversation opened
- * again later.
- */
-function Undo({ app, version, made }: { app: AppSummary; version: number; made: number }) {
-  const { t } = useI18n();
-  const queryClient = useQueryClient();
-  const [state, setState] = useState<"idle" | "working" | "done" | "conflict" | "failed">("idle");
-  const undo = async () => {
-    setState("working");
-    try {
-      await restoreVersion(app.spaceId, app.id, version);
-      await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
-      setState("done");
-    } catch (error) {
-      setState(error instanceof ApiRequestError && error.status === 409 ? "conflict" : "failed");
-    }
-  };
-  if (state === "done") return <span className="text-fg-3">{t("chat.undone")}</span>;
-  // Another change came since (this person's, or someone else's in a group): undoing to `version` now
-  // would take that back too, so this entry no longer offers it. An Undo already done made a newer version too.
-  if (app.version !== made) return null;
-  return (
-    <>
-      <Button size="sm" disabled={state === "working"} onClick={() => void undo()}>
-        <Undo2 size={14} aria-hidden="true" />
-        {t("chat.undo")}
-      </Button>
-      {state === "conflict" || state === "failed" ? (
-        <span role="alert" className="basis-full text-down">
-          {t(state === "conflict" ? "chat.undoConflict" : "chat.undoFailed")}
-        </span>
-      ) : null}
-    </>
-  );
-}
-

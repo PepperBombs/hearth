@@ -1,5 +1,5 @@
 /**
- * The chat's history (docs/platform.md, "The chat"). The risks: one person
+ * The chat's history (docs/chat.md, "The chat"). The risks: one person
  * reading or deleting another's conversation, in the same group too; a
  * conversation of one space reached through another; rows left behind when
  * someone leaves a group; entries kept out of order; the history the model
@@ -9,7 +9,7 @@
  */
 import type { ChatEntry } from "@hearth/shared";
 import { describe, expect, it } from "vitest";
-import { family, KIM, LIN, SAM } from "../apps/test-world";
+import { family, KIM, LIN, SAM } from "../test-world";
 import { as, testApp, testConfig } from "../testing";
 import { HISTORY_BUDGET, MAX_CHATS, MAX_ENTRIES, appendEntry, createChat, historyFor, listChats, readChat, titleOf } from "./chats";
 
@@ -220,7 +220,7 @@ describe("one run per conversation", () => {
       asked.push(init?.body);
       // The person deletes it in another tab while the model is thinking.
       expect((await its.world!.call(SAM, `/api/spaces/${its.world!.samsSpace}/chats/${its.chatId}`, { method: "DELETE" })).status).toBe(204);
-      // Text and a tool call: without the stop, the tool would run and the model be asked again.
+      // Text and a tool call: without the stop, the model would be told there is no such tool, and asked again.
       const call = { id: "call_1", type: "function", function: { name: "list_rows", arguments: JSON.stringify({ appId: "app-1", collection: "items" }) } };
       return Response.json({
         choices: [{ index: 0, finish_reason: "tool_calls", message: { role: "assistant", content: "Adding it.", tool_calls: [call] } }],
@@ -243,70 +243,17 @@ describe("one run per conversation", () => {
     // The conversation is free again, and gone.
     expect((await post(SAM, { spaceId: samsSpace, chatId, message: "Again" })).status).toBe(404);
   });
-
-  it("keeps nothing a stop prevented: no further change of the step, and no further step", async () => {
-    let asked = 0;
-    const make = (id: string, name: string) => ({
-      id,
-      type: "function",
-      function: {
-        name: "create_app",
-        arguments: JSON.stringify({ manifest: { name, icon: "wallet", collections: { items: { fields: { item: { type: "text" } } } } }, html: "<p>x</p>" }),
-      },
-    });
-    const model = (async (_input: unknown, init?: RequestInit) => {
-      // As a real fetch does, a stopped request is not sent.
-      init?.signal?.throwIfAborted();
-      asked++;
-      return Response.json({
-        choices: [
-          {
-            index: 0,
-            finish_reason: "tool_calls",
-            message: { role: "assistant", content: "Making three.", tool_calls: [make("call_1", "One"), make("call_2", "Two"), make("call_3", "Three")] },
-          },
-        ],
-      });
-    }) as unknown as typeof fetch;
-    const { samsSpace, db, sam, saveModel, post, count, errors } = world(model);
-    await saveModel(SAM);
-    db.prepare("UPDATE spaces SET assistant = 'edit' WHERE id = ?").run(samsSpace);
-
-    // The person presses Stop once the first app shows.
-    const response = await post(SAM, { spaceId: samsSpace, message: "Make apps" });
-    const reader = response.body!.getReader();
-    const decoder = new TextDecoder();
-    let seen = "";
-    while (!seen.includes('"type":"action"')) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      seen += decoder.decode(value, { stream: true });
-    }
-    const chatId = /"chatId":"([^"]+)"/.exec(seen)![1]!;
-    await reader.cancel();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    expect(readChat(db, { spaceId: samsSpace, userId: sam.id, chatId })!.entries).toEqual([
-      { kind: "user", text: "Make apps" },
-      { kind: "model", text: "Making three." },
-      { kind: "action", action: "app_created", appId: expect.any(String), appName: "One" },
-    ]);
-    expect(count("made_apps", "space_id = ?", samsSpace)).toBe(1);
-    expect(asked).toBe(1);
-    expect(errors).toEqual([]);
-  });
 });
 
 describe("historyFor", () => {
   const user = (text: string): ChatEntry => ({ kind: "user", text });
   const model = (text: string): ChatEntry => ({ kind: "model", text });
 
-  it("gives what was said as plain text, without changes or failures, the steps of one side joined", () => {
+  it("gives what was said as plain text, without failures, the steps of one side joined", () => {
     expect(
       historyFor([
         user("Make a list"),
         model("Making it."),
-        { kind: "action", action: "app_created", appId: "app-1", appName: "List" },
         model("Done."),
         user("Add milk"),
         { kind: "failure", failure: "model_failed", detail: "Cut off." },

@@ -164,7 +164,7 @@ describe("loadConfig", () => {
       expect(problemsOf({ HEARTH_AUTH: "dev" })).toContain("HEARTH_OWNER_EMAIL is required");
     });
 
-    it("may answer every fetch of an app from a file of stand-ins, for end-to-end tests", () => {
+    it("may answer every request to another host from a file of stand-ins, for end-to-end tests", () => {
       expect(load(dev).fetchStandIns).toBeNull();
       expect(load({ ...dev, HEARTH_FETCH_STANDINS: "e2e/standins.json" }).fetchStandIns).toBe(
         "/srv/hearth/e2e/standins.json",
@@ -175,7 +175,7 @@ describe("loadConfig", () => {
 
   it("refuses stand-in answers for apps' fetches on a server that checks who signs in", () => {
     const message = problemsOf({ ...cloudflare, HEARTH_FETCH_STANDINS: "/tmp/standins.json" });
-    expect(message).toContain("HEARTH_FETCH_STANDINS answers every fetch of an app from a file");
+    expect(message).toContain("HEARTH_FETCH_STANDINS answers every request the server makes to another host from a file");
     expect(message).toContain("so it needs HEARTH_AUTH=dev");
     // Unset, or empty, is what a real server has.
     expect(load({ ...cloudflare, HEARTH_FETCH_STANDINS: " " }).fetchStandIns).toBeNull();

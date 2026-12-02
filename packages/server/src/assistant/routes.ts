@@ -1,7 +1,6 @@
 /**
- * The routes about the assistant (docs/mini-app-contract.md, section F):
- * what an assistant may do in a space. Whether it may use one app there is
- * part of the access route (src/apps/routes.ts).
+ * The route about the assistant (docs/chat.md, "The assistant's switches"):
+ * what an assistant may do in a space.
  */
 import { assistantLevelRequestSchema } from "@hearth/shared";
 import type { Hono } from "hono";

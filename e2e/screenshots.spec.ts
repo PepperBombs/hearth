@@ -5,7 +5,7 @@
  */
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { FAMILY_SPACE, ownAFamily, sandbox, sessionWithApps, sessionWithBuiltInApps, test } from "./fixtures.ts";
+import { FAMILY_SPACE, ownAFamily, sessionWithFamily, test } from "./fixtures.ts";
 
 /** Animations are run to their end first, so a dialog is never caught half faded in. */
 const shot = (page: Page, path: string) => page.screenshot({ path, animations: "disabled" });
@@ -36,9 +36,6 @@ test.describe("screenshots", () => {
             await page.goto("/settings");
             await page.getByRole("heading", { level: 1 }).waitFor();
             await shot(page, file("settings"));
-            await page.goto("/apps");
-            await page.getByRole("heading", { level: 1 }).waitFor();
-            await shot(page, file("apps"));
             await page.goto("/");
             await page.getByRole("heading", { level: 1 }).waitFor();
             await page.keyboard.press("Control+K");
@@ -48,61 +45,42 @@ test.describe("screenshots", () => {
             await shot(page, file("switcher-typed"));
           });
 
-          test("with a few apps", async ({ page, api }) => {
-            api.setSession(sessionWithApps({ theme, locale }));
+          test("with what the deleted apps left, held", async ({ page, api }) => {
+            // The family holds Money's data and the person's own space GitHub Trending's: the dashboard says both come back.
+            const session = sessionWithFamily({ theme, locale });
+            api.setSession({
+              ...session,
+              spaces: session.spaces.map((space) => ({ ...space, held: space.id === FAMILY_SPACE ? ["money" as const] : ["trending" as const] })),
+            });
             await page.goto("/");
-            await page.getByRole("heading", { level: 1 }).waitFor();
-            await shot(page, file("sample-dashboard"));
-            await page.goto("/apps");
-            await page.getByRole("heading", { level: 1 }).waitFor();
-            await shot(page, file("sample-apps"));
-            await page.keyboard.press("Control+K");
-            await page.getByRole("dialog").waitFor();
-            await page.getByRole("combobox").fill(locale === "zh" ? "购物" : "gro");
-            await shot(page, file("sample-switcher"));
-          });
-
-          test("with built-in apps", async ({ page, api }) => {
-            api.setSession(sessionWithBuiltInApps({ theme, locale }));
-            await page.goto("/");
-            await sandbox(page, "m-checklist").getByRole("heading").waitFor();
-            await sandbox(page, "m-feed").getByRole("heading").waitFor();
-            await shot(page, file("widgets"));
-            await page.goto(`/apps/${FAMILY_SPACE}/m-checklist`);
-            await sandbox(page, "m-checklist").getByRole("heading").waitFor();
-            await shot(page, file("app-page"));
-            await page.getByRole("banner").getByRole("button", { name: /Checklist|清单/ }).click();
-            await page.getByRole("dialog").getByRole("switch").waitFor();
-            await shot(page, file("app-settings"));
-            await page.keyboard.press("Escape");
-            await page.goto("/apps");
-            await page.getByRole("main").getByRole("switch").first().waitFor();
-            await shot(page, file("apps-manage"));
-            await page.getByRole("main").getByRole("button", { name: /Add an app|添加应用/ }).first().click();
-            await page.getByRole("dialog").getByRole("radio").first().waitFor();
-            await shot(page, file("apps-add"));
-            await page.keyboard.press("Escape");
-            await page.getByRole("main").getByRole("button", { name: /^(Move Feed|移动动态)$/ }).click();
-            await page.getByRole("dialog").getByRole("radio").first().waitFor();
-            await shot(page, file("apps-move"));
-            await page.getByRole("dialog").getByRole("button", { name: /^(Move|移动)$/ }).click();
-            await page.getByRole("main").getByText(/Feed was moved here|动态已移到这里/).waitFor();
-            await shot(page, file("apps-moved"));
+            await page.locator("[data-held-note]").first().waitFor();
+            await shot(page, file("dashboard-held"));
           });
 
           test("a family in Settings", async ({ page, api }) => {
             ownAFamily(api, { theme, locale });
             await page.goto("/settings");
             const family = page.getByRole("main").getByRole("region", { name: "Family" });
-            await family.getByRole("table").waitFor();
+            await family.getByText("lin@example.com").waitFor();
             await family.screenshot({ path: file("group-card"), animations: "disabled" });
             await family.getByRole("button", { name: /Add a person|添加成员/ }).click();
             await page.getByRole("dialog").getByRole("textbox").waitFor();
             await shot(page, file("group-add"));
             await page.keyboard.press("Escape");
             await family.getByRole("button", { name: /Lin Example/ }).click();
-            await page.getByRole("dialog").getByRole("switch").waitFor();
+            await page.getByRole("dialog").getByRole("group").waitFor();
             await shot(page, file("group-member"));
+            await page.keyboard.press("Escape");
+            // The only person left deletes the group with what it holds.
+            api.setSession({
+              ...api.session,
+              spaces: api.session.spaces.map((space) => (space.id === FAMILY_SPACE ? { ...space, members: space.members.slice(0, 1), held: ["money"] } : space)),
+            });
+            api.groups[FAMILY_SPACE]!.held = 4;
+            await page.reload();
+            await family.getByRole("button", { name: /Leave the group|退出群组/ }).click();
+            await page.getByRole("dialog").getByRole("listitem").first().waitFor();
+            await shot(page, file("group-delete"));
           });
         });
       }

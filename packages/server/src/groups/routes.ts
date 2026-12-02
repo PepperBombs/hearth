@@ -1,11 +1,11 @@
 /**
- * The routes for groups and their members (docs/mini-app-contract.md,
- * section A8): create a group, rename it, add someone, change what a member
- * may do, remove a member or leave (which deletes a group that nobody else
- * is in), and take back an invitation. The
- * request shapes are in `@hearth/shared`. Creating a group and adding
- * someone answer with a body; after the others the web app reloads what it
- * shows.
+ * The routes for groups and their members (docs/architecture.md, "Groups,
+ * people and access"): create a group, rename it, list its people for its
+ * owners, add someone, change a member's role, remove a member or leave
+ * (which deletes a group that nobody else is in), and take back an
+ * invitation. The request and answer shapes are in `@hearth/shared`.
+ * Creating a group, listing its people and adding someone answer with a
+ * body; after the others the web app reloads what it shows.
  */
 import {
   addMemberRequestSchema,
@@ -16,13 +16,14 @@ import {
   withdrawInvitationRequestSchema,
   type AddMemberResponse,
   type Space,
+  type SpacePeople,
 } from "@hearth/shared";
 import type { Hono } from "hono";
 import type { Config } from "../config";
 import type { Db } from "../db/database";
 import { readBody, readOptionalBody } from "../http/body";
 import type { Env, RequireMember } from "../http/env";
-import { addMember, changeMember, createGroup, removeMember, renameGroup, withdrawInvitation } from "./members";
+import { addMember, changeMember, createGroup, listPeople, removeMember, renameGroup, withdrawInvitation } from "./members";
 import { groupRights } from "./policy";
 
 export type GroupRoutesOptions = { db: Db; config: Config; requireMember: RequireMember };
@@ -46,6 +47,12 @@ export function registerGroupRoutes(app: Hono<Env>, options: GroupRoutesOptions)
     return c.body(null, 204);
   });
 
+  // Everyone in the group with their address, and everyone invited to it: for its owners.
+  app.get("/api/spaces/:spaceId/people", requireMember, (c) => {
+    const people: SpacePeople = listPeople(db, { userId: c.get("user").id, spaceId: c.req.param("spaceId") });
+    return c.json(people);
+  });
+
   // Add someone by their address: a member at once if they are on the server, else invited.
   app.post("/api/spaces/:spaceId/members", requireMember, async (c) => {
     const request = await readBody(c, addMemberRequestSchema);
@@ -54,7 +61,7 @@ export function registerGroupRoutes(app: Hono<Env>, options: GroupRoutesOptions)
     return c.json({ outcome } satisfies AddMemberResponse);
   });
 
-  // Change a member's role, or whether they may add apps.
+  // Change a member's role.
   app.patch("/api/spaces/:spaceId/members/:memberId", requireMember, async (c) => {
     const patch = await readBody(c, memberPatchSchema);
     const { spaceId, memberId } = c.req.param();

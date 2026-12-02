@@ -1,15 +1,15 @@
-import { House, LayoutGrid, Search, UserRound } from "lucide-react";
+import { House, Search, UserRound } from "lucide-react";
 import { NavLink } from "react-router";
 import { cx } from "../../lib/cx";
 import { useI18n } from "../../session/preferences";
 import { useSwitcher } from "./switcher-state";
 
-/** Each tab fills a quarter of the bar and is at least 44px tall. */
+/** Each tab fills a third of the bar and is at least 44px tall. */
 const TAB =
   "flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 text-2xs text-fg-3 " +
   "aria-[current=page]:font-semibold aria-[current=page]:text-accent-fg aria-expanded:font-semibold aria-expanded:text-accent-fg";
 
-/** The phone navigation: Home, Apps, Search, Me. Search opens the quick switcher rather than a page. */
+/** The phone navigation: Home, Search, Me. Search opens the quick switcher rather than a page. */
 export function TabBar({ className }: { className?: string }) {
   const { t } = useI18n();
   const switcher = useSwitcher();
@@ -26,10 +26,6 @@ export function TabBar({ className }: { className?: string }) {
       <NavLink to="/" end className={TAB}>
         <House size={20} aria-hidden="true" />
         <span>{t("tab.home")}</span>
-      </NavLink>
-      <NavLink to="/apps" className={TAB}>
-        <LayoutGrid size={20} aria-hidden="true" />
-        <span>{t("tab.apps")}</span>
       </NavLink>
       <button
         type="button"

@@ -1,5 +1,5 @@
 /**
- * The Settings card for a person's own model (docs/platform.md, "Your own
+ * The Settings card for a person's own model (docs/chat.md, "Your own
  * model"): which kind of service, its address, the model and the key. The
  * key goes to the server once and is never shown again; leaving the field
  * empty keeps the one saved.

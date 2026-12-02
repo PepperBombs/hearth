@@ -4,7 +4,6 @@ import {
   createTranslator,
   dictionaries,
   joinNames,
-  pickLocalized,
   placeholdersOf,
   translate,
   type MessageKey,
@@ -94,14 +93,6 @@ describe("translate", () => {
     t("nav.dashboard", { code: "x" });
     expectTypeOf<"error.details">().not.toMatchTypeOf<PlainMessageKey>();
     expectTypeOf<"nav.dashboard">().toMatchTypeOf<PlainMessageKey>();
-  });
-});
-
-describe("pickLocalized", () => {
-  it("picks the language, falling back to the other when one is empty", () => {
-    expect(pickLocalized({ en: "Grocery", zh: "购物清单" }, "zh")).toBe("购物清单");
-    expect(pickLocalized({ en: "Grocery", zh: "" }, "zh")).toBe("Grocery");
-    expect(pickLocalized({ en: "", zh: "购物清单" }, "en")).toBe("购物清单");
   });
 });
 

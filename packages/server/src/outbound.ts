@@ -1,48 +1,43 @@
 /**
- * `hearth.fetch`: the one way out to the network an app made in Hearth
- * has. Its page asks the page around it, which asks the server
- * (`POST .../fetch`, src/made/routes.ts), and the server fetches under the
- * rules below, from its own address, with nothing of the person's.
+ * The way out to the network that Hearth's own code has: GET requests to
+ * the one host Hearth fetches from, under the rules below, from the server's
+ * own address and with nothing of anyone's. Nothing uses it yet: GitHub
+ * Trending's searches will, once it comes back as Hearth's own page
+ * (docs/quantified.md, "GitHub Trending, as Hearth's own").
  *
  * A request goes through three parts, each given to the next, so that the
  * rules are tested without a network:
  *
- * 1. The rules (`fetchFor`), at every request. GET only, to https on the
- *    default port, without a user name or password, to a host the app's
- *    manifest lists in `network`, exactly. `User-Agent: Hearth` and the few
- *    headers an app may add, nothing else: nothing of a person's goes out,
- *    and no cookie is kept. Redirects are followed up to 3 times while they
- *    stay on https and the same host. An answer takes at most 20 seconds
- *    and 2 MiB of body, counted after decompression. Anything else rejects
+ * 1. The rules (`fetchFor`), at every request: https on the default port,
+ *    to `HOST` alone, with no user name or password, `User-Agent: Hearth`
+ *    and the headers the caller adds, and no cookie kept; up to 3
+ *    redirects, on https to the same host; 20 seconds and 2 MiB of body,
+ *    counted after decompression, for each answer. Anything else rejects
  *    with a FetchError whose code says why.
  * 2. The pace (`createPace`): requests to one host start at least 6.5
- *    seconds apart, across every app and space of the server, so at most
- *    10 a minute, GitHub's unauthenticated search limit (owner's decision
- *    12). Stand-ins answer at once and are not paced.
+ *    seconds apart across the whole server, so at most 10 a minute,
+ *    GitHub's search limit without a token. Stand-ins answer at once and
+ *    are not paced.
  * 3. The transport: one request, one answer, no redirect followed. Node's
  *    own fetch on a server (`nodeTransport`), the stand-in file named by
  *    HEARTH_FETCH_STANDINS in end-to-end tests (`standInFile`), a test's own
  *    function in the server's tests.
  *
  * `outboundFor` picks the transport and the pace from the server's
- * settings; one of them serves the whole server. Each request of an app
- * gets its fetch from `fetchFor`, with the hosts of its app and a signal
- * that ends with the request.
- *
- * Design: docs/platform.md, and the owner's decisions 12 and 14.
+ * settings; a server makes one (serve.ts), so that its pace holds every
+ * request to the host.
  */
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
-import type { Config } from "../config";
+import { processClock, type Clock } from "./clock";
+import type { Config } from "./config";
 
-/** What an app may send with a request besides the address. */
+/** The one host Hearth fetches from: GitHub's API, for GitHub Trending's searches. */
+export const HOST = "api.github.com";
+
+/** What Hearth's own code sends with a request besides the address. */
 export type FetchInit = {
-  /**
-   * Extra headers: accept, accept-language, if-modified-since, if-none-match,
-   * and names starting with "x-" but for x-forwarded-* and x-real-ip, each
-   * once, with values of visible ASCII, spaces and tabs. Every request also
-   * says `User-Agent: Hearth`. Any other header is refused.
-   */
+  /** Headers to add, such as the version of GitHub's API asked for. Every request also says `User-Agent: Hearth`. */
   readonly headers?: Readonly<Record<string, string>>;
 };
 
@@ -66,16 +61,13 @@ export const FETCH_ERROR_CODES = ["refused", "timeout", "too_large", "network", 
 export type FetchErrorCode = (typeof FETCH_ERROR_CODES)[number];
 
 /**
- * What a fetch rejects with when it has no answer to give, and what the
- * route answers an app's page with (src/made/routes.ts):
- * - `refused`: the request breaks a rule and was not sent (not https, not a
- *   host the manifest lists, a header an app may not send), or a redirect
- *   leads off https or to another host;
+ * What a fetch rejects with when it has no answer to give:
+ * - `refused`: the request breaks a rule and was not sent (not https, not
+ *   `HOST`), or a redirect leads off https or to another host;
  * - `timeout`: the whole answer did not arrive in time;
  * - `too_large`: the body grew past the limit, and the download stopped;
  * - `network`: no connection could be made;
- * - `stopped`: the request is over, because the page went away or the
- *   server's time for it ran out.
+ * - `stopped`: the request is over, because whoever asked for it gave up.
  */
 export class FetchError extends Error {
   readonly code: FetchErrorCode;
@@ -110,29 +102,18 @@ export const MAX_REDIRECTS = 3;
  */
 export const PACE_MS = 6_500;
 
-/** The headers an app may send, besides names starting with "x-" (see mayBeSent). */
-const ALLOWED_HEADERS: ReadonlySet<string> = new Set([
-  "accept",
-  "accept-language",
-  "if-modified-since",
-  "if-none-match",
-]);
 /** The statuses fetch follows as redirects. Any other 3xx, such as 304, is an answer. */
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 /** Statuses whose answer has no body. */
 const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
-/** Headers of an answer that an app never sees: no cookie is kept, nor handed over to be sent back. */
+/** Headers of an answer that its reader never sees: no cookie is kept, nor handed over to be sent back. */
 const HIDDEN_ANSWER_HEADERS: ReadonlySet<string> = new Set(["set-cookie", "set-cookie2"]);
-/** An HTTP header name: a "token". */
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-/** A header value an app may send: visible ASCII, spaces and tabs, so no line break and nothing read two ways. */
-const HEADER_VALUE = /^[\t\x20-\x7e]*$/;
 
 /** A request that passed the rules, as a transport gets it. */
 export type TransportRequest = {
-  /** An https address on a host the app's manifest lists, with no user name, password, port or fragment. */
+  /** An https address on `HOST`, with no user name, password, port or fragment. */
   readonly url: string;
-  /** Every header to send, names in lower case: `user-agent`, and those the app added. */
+  /** Every header to send, names in lower case: `user-agent`, and those the caller added. */
   readonly headers: Readonly<Record<string, string>>;
   /** Aborted when the answer has taken too long, the request is over or the body grew too large: give up then. */
   readonly signal: AbortSignal;
@@ -145,23 +126,6 @@ export type TransportRequest = {
  * "network". The rules do not wait for one that ignores its signal.
  */
 export type Transport = (request: TransportRequest) => Promise<Response>;
-
-/** Time as the pace and the time limit read it: given, so that tests need not wait. */
-export type Clock = {
-  /** Milliseconds from a fixed moment, never going back. Only differences are used. */
-  now(): number;
-  /** Calls `then` once `ms` milliseconds have passed. The function it returns cancels that. */
-  after(ms: number, then: () => void): () => void;
-};
-
-/** The process's own clock: monotonic, so that setting the system's time neither stretches nor skips a wait. */
-export const processClock: Clock = {
-  now: () => performance.now(),
-  after(ms, then) {
-    const timer = setTimeout(then, ms);
-    return () => clearTimeout(timer);
-  },
-};
 
 /** Keeps requests to one host apart. */
 export type Pace = {
@@ -180,10 +144,8 @@ export type Outbound = {
   readonly clock: Clock;
 };
 
-/** What `fetchFor` needs from the request it serves. */
+/** What `fetchFor` needs from whoever asks. */
 export type FetchScope = {
-  /** The hosts the app's manifest lists in `network`: the only ones it may reach. */
-  readonly hosts: readonly string[];
   /** Aborts when the request is over. From then on, and for a request still on its way, the fetch rejects with "stopped". */
   readonly signal: AbortSignal;
 };
@@ -203,9 +165,8 @@ export type StandInAnswer = {
  * ---------------------------------------------------------------------- */
 
 /**
- * The fetch of one request of an app: the rules, then the pace, then the
- * transport. Every argument is checked as it comes, since it may come from
- * anywhere.
+ * A fetch for Hearth's own code: the rules, then the pace, then the
+ * transport.
  *
  * The promise it gives counts as handled from the start. When the request
  * is over, every fetch of it still waiting for its turn or its answer
@@ -218,12 +179,12 @@ export function fetchFor(
   outbound: Outbound,
   scope: FetchScope,
 ): (url: string, init?: FetchInit) => Promise<FetchResponse> {
-  const request = async (url: unknown, init?: unknown): Promise<FetchResponse> => {
+  const request = async (url: string, init?: FetchInit): Promise<FetchResponse> => {
     if (scope.signal.aborted) {
       throw new FetchError("stopped", "The request is over, so nothing was fetched.");
     }
-    const first = checkAddress(url, scope.hosts);
-    const headers = checkHeaders(init);
+    const first = checkAddress(url);
+    const headers = headersOf(init);
     let address = first;
     for (let redirects = 0; ; redirects += 1) {
       const answer = await exchange(outbound, address, headers, scope.signal);
@@ -234,32 +195,22 @@ export function fetchFor(
       address = redirectTarget(answer.location, address, first.hostname);
     }
   };
-  return (url: unknown, init?: unknown): Promise<FetchResponse> => {
+  return (url: string, init?: FetchInit): Promise<FetchResponse> => {
     const answer = request(url, init);
     answer.catch(() => {});
     return answer;
   };
 }
 
-/** Whether an app may send this header, named in lower case. */
-function mayBeSent(name: string): boolean {
-  if (ALLOWED_HEADERS.has(name)) return true;
-  return name.startsWith("x-") && !name.startsWith("x-forwarded") && name !== "x-real-ip";
-}
-
 const refused = (message: string) => new FetchError("refused", message);
-const stopped = (address: URL) =>
-  new FetchError("stopped", `The request is over, so hearth.fetch gave up on ${shown(address)}.`);
+const stopped = (address: URL) => new FetchError("stopped", `The request is over, so the fetch gave up on ${shown(address)}.`);
 
-function checkAddress(url: unknown, hosts: readonly string[]): URL {
-  if (typeof url !== "string") {
-    throw refused(`hearth.fetch takes its address as text, not ${kindOf(url)}.`);
-  }
+function checkAddress(url: string): URL {
   let address: URL;
   try {
     address = new URL(url);
   } catch {
-    throw refused(`hearth.fetch takes a whole address, such as https://${hosts[0] ?? "api.example.com"}/, and ${JSON.stringify(cut(url, 80))} is not one.`);
+    throw refused(`Only whole addresses are fetched, such as https://${HOST}/, and ${JSON.stringify(cut(url, 80))} is not one.`);
   }
   if (address.protocol !== "https:") {
     const scheme = address.protocol.slice(0, -1);
@@ -271,47 +222,18 @@ function checkAddress(url: unknown, hosts: readonly string[]): URL {
   if (address.port !== "") {
     throw refused(`An address may not name a port: ${shown(address)}`);
   }
-  if (!hosts.includes(address.hostname)) {
-    throw refused(
-      hosts.length === 0
-        ? `This app's manifest lists no hosts in network, so it fetches from none: ${shown(address)}`
-        : `${address.hostname} is not a host this app's manifest lists in network (${hosts.join(", ")}): ${shown(address)}`,
-    );
+  if (address.hostname !== HOST) {
+    throw refused(`${address.hostname} is not the host Hearth fetches from (${HOST}): ${shown(address)}`);
   }
   address.hash = "";
   return address;
 }
 
-function checkHeaders(init: unknown): Readonly<Record<string, string>> {
-  const headers = new Map<string, string>([["user-agent", USER_AGENT]]);
-  if (init !== undefined) {
-    if (!isPlainObject(init)) throw refused("hearth.fetch takes { headers } as its second argument, or nothing.");
-    for (const key of Object.keys(init)) {
-      if (key !== "headers") {
-        throw refused(`hearth.fetch takes headers alone, not ${JSON.stringify(cut(key, 40))}: an app only sends GET requests.`);
-      }
-    }
-    const given = init.headers;
-    if (given !== undefined) {
-      if (!isPlainObject(given)) {
-        throw refused('headers must be an object of names and values, such as { accept: "application/json" }.');
-      }
-      for (const [name, value] of Object.entries(given)) {
-        if (!HEADER_NAME.test(name)) throw refused(`${JSON.stringify(cut(name, 40))} is not a header name.`);
-        const lower = name.toLowerCase();
-        if (!mayBeSent(lower)) {
-          throw refused(
-            `An app may not send the header ${lower}. It may send accept, accept-language, if-modified-since, if-none-match, and names starting with x- other than x-forwarded-* and x-real-ip.`,
-          );
-        }
-        if (headers.has(lower)) throw refused(`The header ${lower} is given twice.`);
-        if (typeof value !== "string" || !HEADER_VALUE.test(value)) {
-          throw refused(`The value of the header ${lower} must be text of visible ASCII characters, spaces and tabs.`);
-        }
-        headers.set(lower, value);
-      }
-    }
-  }
+/** The headers of a request: those the caller adds, named in lower case, and `User-Agent: Hearth`, which no caller replaces. */
+function headersOf(init: FetchInit | undefined): Readonly<Record<string, string>> {
+  const headers = new Map<string, string>();
+  for (const [name, value] of Object.entries(init?.headers ?? {})) headers.set(name.toLowerCase(), value);
+  headers.set("user-agent", USER_AGENT);
   return Object.freeze(Object.fromEntries(headers));
 }
 
@@ -495,8 +417,7 @@ function discard(response: Response): void {
 
 /**
  * Lets requests to one host start at least `gapMs` apart, in the order they
- * asked, whichever app in whichever space asks. One serves the whole
- * server. A request that is over leaves the line and holds up no one
+ * asked, whoever asks. One serves the whole server. A request that is over leaves the line and holds up no one
  * behind it, so one that ends while it waits leaves nothing owed.
  */
 export function createPace(clock: Clock, gapMs: number = PACE_MS): Pace {
@@ -708,7 +629,7 @@ function answers(entry: StandIn, address: URL): boolean {
 /**
  * The way out of this server, from its settings: Node's fetch, paced, or
  * the stand-in file that HEARTH_FETCH_STANDINS names, unpaced. A server
- * makes one, so that its pace holds every app's requests to it.
+ * makes one, so that its pace holds every request to the host.
  */
 export function outboundFor(config: Pick<Config, "fetchStandIns">, clock: Clock = processClock): Outbound {
   if (config.fetchStandIns !== null) {
@@ -736,16 +657,4 @@ function because(error: unknown): string {
 
 function cut(text: string, length: number): string {
   return text.length <= length ? text : `${text.slice(0, length - 1)}…`;
-}
-
-function kindOf(value: unknown): string {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "a list";
-  return `a value of type ${typeof value}`;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== "object" || value === null) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }

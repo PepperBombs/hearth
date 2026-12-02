@@ -1,30 +1,20 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   API_ERROR_CODES,
-  addAppRequestSchema,
   addMemberRequestSchema,
   addMemberResponseSchema,
   apiErrorSchema,
-  appAccessRequestSchema,
   assistantLevelRequestSchema,
   chatEntrySchema,
   chatEventSchema,
   chatRequestSchema,
   chatSchema,
-  confirmationDecisionSchema,
-  confirmationResultSchema,
-  appPrefsPatchSchema,
-  appSettingsPatchSchema,
-  appSettingsSchema,
-  appSummarySchema,
   createSpaceRequestSchema,
-  deleteAppDataRequestSchema,
   leaveGroupRequestSchema,
   memberPatchSchema,
-  moveAppRequestSchema,
   sessionSchema,
-  spaceAppsSchema,
   spacePatchSchema,
+  spacePeopleSchema,
   spaceSchema,
   withdrawInvitationRequestSchema,
   type Json,
@@ -33,20 +23,6 @@ import {
 
 const accepts = (schema: { safeParse(value: unknown): { success: boolean } }, value: unknown) =>
   schema.safeParse(value).success;
-
-const app: Session["apps"][number] = {
-  id: "checklist",
-  spaceId: "space-1",
-  name: { en: "Checklist", zh: "清单" },
-  description: { en: "A sample list.", zh: "示例清单。" },
-  icon: "list-checks",
-  color: "green",
-  widgetSize: "tall",
-  access: "view",
-  enabled: true,
-  pinned: false,
-  hasPage: true,
-};
 
 const space: Session["spaces"][number] = {
   id: "space-1",
@@ -64,7 +40,7 @@ const space: Session["spaces"][number] = {
 const session: Session = {
   user: { id: "user-2", email: "lin@example.com", name: "Lin Example", locale: "zh", theme: "system" },
   spaces: [space],
-  apps: [app],
+  apps: [],
   canCreateGroups: false,
   canInvitePeople: false,
   version: "a1b2c3d",
@@ -88,24 +64,8 @@ describe("the session", () => {
     },
   );
 
-  it.each(["widgetSize", "access", "enabled", "pinned", "hasPage"] as const)(
-    "needs %s on every app",
-    (key) => {
-      expect(accepts(appSummarySchema, without(app, key))).toBe(false);
-    },
-  );
-
-  it("knows two levels of access to an app; an app without access is not listed", () => {
-    expect(accepts(appSummarySchema, { ...app, access: "edit" })).toBe(true);
-    expect(accepts(appSummarySchema, { ...app, access: "none" })).toBe(false);
-    expect(accepts(appSummarySchema, { ...app, access: "owner" })).toBe(false);
-  });
-
-  it("knows the four card sizes", () => {
-    for (const widgetSize of ["small", "wide", "tall", "large"]) {
-      expect(accepts(appSummarySchema, { ...app, widgetSize })).toBe(true);
-    }
-    expect(accepts(appSummarySchema, { ...app, widgetSize: "huge" })).toBe(false);
+  it("lists no apps, since Hearth has none, and still names the list for a page loaded before", () => {
+    expect(accepts(sessionSchema, { ...session, apps: [{ id: "checklist", spaceId: "space-1" }] })).toBe(false);
   });
 
   it.each(["canAddApps", "members", "role", "assistant"] as const)("needs %s on every space", (key) => {
@@ -124,6 +84,14 @@ describe("the session", () => {
     expect(accepts(spaceSchema, { ...space, pendingInvitations: 0 })).toBe(true);
     expect(accepts(spaceSchema, { ...space, pendingInvitations: -1 })).toBe(false);
     expect(accepts(spaceSchema, { ...space, pendingInvitations: 1.5 })).toBe(false);
+  });
+
+  it("says what a space holds of the deleted apps' data, kept for what brings it back", () => {
+    for (const held of [["money"], ["trending"], ["money", "trending"]]) {
+      expect(spaceSchema.parse({ ...space, held })).toEqual({ ...space, held });
+    }
+    expect(accepts(spaceSchema, { ...space, held: ["ideas"] })).toBe(false);
+    expect(accepts(spaceSchema, { ...space, held: "money" })).toBe(false);
   });
 
   it("drops what it does not name, such as a member's email address", () => {
@@ -163,16 +131,10 @@ describe("request bodies", () => {
       [createSpaceRequestSchema, { name: "Family" }],
       [spacePatchSchema, { name: "Family" }],
       [addMemberRequestSchema, { email: "lin@example.com" }],
-      [memberPatchSchema, { canAddApps: true }],
+      [memberPatchSchema, { role: "owner" }],
       [withdrawInvitationRequestSchema, { email: "kim@example.com" }],
       [leaveGroupRequestSchema, { confirm: "Family" }],
-      [addAppRequestSchema, { memberAccess: "view" }],
-      [deleteAppDataRequestSchema, { confirm: "checklist" }],
-      [moveAppRequestSchema, { toSpaceId: "space-2" }],
-      [appAccessRequestSchema, { memberAccess: "edit" }],
       [assistantLevelRequestSchema, { level: "view" }],
-      [appPrefsPatchSchema, { pinned: true }],
-      [appSettingsPatchSchema, { user: { hideDone: true } }],
     ];
     for (const [schema, body] of cases) {
       expect(accepts(schema, body), JSON.stringify(body)).toBe(true);
@@ -214,77 +176,20 @@ describe("request bodies", () => {
     expect(accepts(leaveGroupRequestSchema, { confirm: 1 })).toBe(false);
   });
 
-  it("change a member's role and right to add apps, each on its own", () => {
+  it("change a member's role, and take the right to add apps of a page loaded before, which is ignored", () => {
     expect(accepts(memberPatchSchema, { role: "owner" })).toBe(true);
     expect(accepts(memberPatchSchema, { canAddApps: false })).toBe(true);
     expect(accepts(memberPatchSchema, { role: "guest" })).toBe(false);
     expect(accepts(memberPatchSchema, { canAddApps: 1 })).toBe(false);
   });
 
-  it("offer none, view and edit for the other members when an app is added or moved", () => {
-    for (const memberAccess of ["none", "view", "edit"]) {
-      expect(accepts(addAppRequestSchema, { memberAccess })).toBe(true);
-      expect(accepts(moveAppRequestSchema, { toSpaceId: "space-2", memberAccess })).toBe(true);
-    }
-    // Left out is allowed: the server then gives the other members nothing.
-    expect(addAppRequestSchema.parse({})).toEqual({});
-    expect(accepts(addAppRequestSchema, { memberAccess: "owner" })).toBe(false);
-    expect(accepts(moveAppRequestSchema, { memberAccess: "view" })).toBe(false);
-    expect(accepts(moveAppRequestSchema, { toSpaceId: "" })).toBe(false);
-  });
-
-  it("set and clear access exceptions by user", () => {
-    expect(
-      appAccessRequestSchema.parse({ members: { "user-2": "edit", "user-3": "none", "user-4": null } }),
-    ).toEqual({ members: { "user-2": "edit", "user-3": "none", "user-4": null } });
-    expect(accepts(appAccessRequestSchema, { members: { "user-2": "owner" } })).toBe(false);
-    expect(accepts(appAccessRequestSchema, { memberAccess: null })).toBe(false);
-  });
-
-  it("leave an app out of what an assistant may use, and set what it may do in a space", () => {
-    expect(appAccessRequestSchema.parse({ assistant: false })).toEqual({ assistant: false });
-    expect(accepts(appAccessRequestSchema, { assistant: "no" })).toBe(false);
-    expect(accepts(appAccessRequestSchema, { assistant: null })).toBe(false);
+  it("set what an assistant may do in a space", () => {
     for (const level of ["none", "view", "edit"]) {
       expect(assistantLevelRequestSchema.parse({ level })).toEqual({ level });
     }
     for (const body of [{}, { level: "admin" }, { level: null }, { level: true }]) {
       expect(accepts(assistantLevelRequestSchema, body), JSON.stringify(body)).toBe(false);
     }
-  });
-
-  it("need the typed confirmation to delete an app's data", () => {
-    expect(accepts(deleteAppDataRequestSchema, { confirm: "Grocery list" })).toBe(true);
-    expect(accepts(deleteAppDataRequestSchema, {})).toBe(false);
-    expect(accepts(deleteAppDataRequestSchema, { confirm: true })).toBe(false);
-    expect(accepts(deleteAppDataRequestSchema, { confirm: "x".repeat(201) })).toBe(false);
-    expect(accepts(deleteAppDataRequestSchema, { name: "Grocery list" })).toBe(false);
-  });
-
-  it("answer a request to delete with confirm or decline, and nothing else", () => {
-    expect(confirmationDecisionSchema.parse({ decision: "confirm" })).toEqual({ decision: "confirm" });
-    expect(accepts(confirmationDecisionSchema, { decision: "decline" })).toBe(true);
-    for (const body of [{}, { decision: "delete" }, { decision: true }, { decision: "confirm", rowIds: ["row-1"] }]) {
-      expect(accepts(confirmationDecisionSchema, body), JSON.stringify(body)).toBe(false);
-    }
-    expect(confirmationResultSchema.parse({ status: "confirmed", deleted: 2 })).toEqual({ status: "confirmed", deleted: 2 });
-    expect(accepts(confirmationResultSchema, { status: "done", deleted: 2 })).toBe(false);
-    expect(accepts(confirmationResultSchema, { status: "confirmed", deleted: -1 })).toBe(false);
-  });
-
-  it("switch and pin with booleans only", () => {
-    expect(accepts(appPrefsPatchSchema, { enabled: false, pinned: true })).toBe(true);
-    expect(accepts(appPrefsPatchSchema, { enabled: 0 })).toBe(false);
-  });
-
-  it("carry settings as text, numbers, switches and lists of text", () => {
-    const values = { title: "Sample", limit: 5, hideDone: false, aisles: ["Fruit", "Dairy"] };
-    expect(appSettingsSchema.parse({ space: values, user: {} })).toEqual({ space: values, user: {} });
-    expect(accepts(appSettingsSchema, { space: values })).toBe(false);
-    expect(accepts(appSettingsPatchSchema, { space: { aisles: [] } })).toBe(true);
-    expect(accepts(appSettingsPatchSchema, { user: { filter: null } })).toBe(false);
-    expect(accepts(appSettingsPatchSchema, { user: { filter: { nested: true } } })).toBe(false);
-    expect(accepts(appSettingsPatchSchema, { user: { filter: [1, 2] } })).toBe(false);
   });
 });
 
@@ -300,40 +205,20 @@ describe("the chat", () => {
 
   it("keeps each kind of entry, and only what that kind holds", () => {
     const entries = [
-      { kind: "user", text: "Make a list" },
-      { kind: "action", action: "app_updated", appId: "app-1", appName: "List", version: 2, previous: 1 },
-      { kind: "model", text: "Done." },
+      { kind: "user", text: "Plan the week" },
+      { kind: "model", text: "Here is a plan." },
       { kind: "failure", failure: "model_failed", detail: "Cut off." },
     ];
-    const chat = { chat: { id: "chat-1", title: "Make a list", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }, entries };
+    const chat = { chat: { id: "chat-1", title: "Plan the week", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" }, entries };
     expect(chatSchema.parse(chat)).toEqual(chat);
     expect(accepts(chatEntrySchema, { kind: "assistant", text: "Hi" })).toBe(false);
-    expect(accepts(chatEntrySchema, { kind: "action", action: "app_deleted", appId: "app-1", appName: "List" })).toBe(false);
+    expect(accepts(chatEntrySchema, { kind: "failure", failure: "network", detail: "" })).toBe(false);
   });
 
-  it("keeps a request to delete rows with what it names, and gives where it stands", () => {
-    const request = {
-      kind: "action",
-      action: "delete_requested",
-      appId: "app-1",
-      appName: "Ledger",
-      confirmationId: "conf-1",
-      collection: "expenses",
-      count: 7,
-      preview: ["Lunch · 35", "Coffee · 18"],
-      status: "confirmed",
-      deleted: 6,
-    };
-    expect(chatEntrySchema.parse(request)).toEqual(request);
-    expect(chatEventSchema.parse({ ...request, kind: undefined, type: "action", status: "pending", deleted: undefined })).toMatchObject({
-      type: "action",
-      action: "delete_requested",
-      status: "pending",
-    });
-    expect(accepts(chatEntrySchema, { ...request, status: "maybe" })).toBe(false);
-    expect(accepts(chatEntrySchema, { ...request, count: 0 })).toBe(false);
-    expect(accepts(chatEntrySchema, { ...request, deleted: -1 })).toBe(false);
-    expect(accepts(chatEntrySchema, { kind: "failure", failure: "network", detail: "" })).toBe(false);
+  it("keeps no change made in an app, nor sends one: the chat only talks", () => {
+    const change = { action: "row_added", appId: "app-1", appName: "List" };
+    expect(accepts(chatEntrySchema, { kind: "action", ...change })).toBe(false);
+    expect(accepts(chatEventSchema, { type: "action", ...change })).toBe(false);
   });
 
   it("names a new conversation in the first event", () => {
@@ -342,35 +227,25 @@ describe("the chat", () => {
   });
 });
 
-describe("what the owners of a space see", () => {
-  const view = {
-    apps: [
-      { id: "checklist", hasCode: true, removedAt: null, rowCount: 12, memberAccess: "view", members: { "user-2": "edit" }, assistant: true },
-      { id: "retired", hasCode: false, removedAt: "2026-01-01T00:00:00.000Z", rowCount: 0, memberAccess: "none", members: {}, assistant: false },
-    ],
+describe("what the owners of a group see", () => {
+  const people = {
     members: [
       { id: "user-1", name: "Sam Example", role: "owner", email: "sam@example.com", canAddApps: false },
-      { id: "user-2", name: "Lin Example", role: "member", email: "lin@example.com", canAddApps: true },
+      { id: "user-2", name: "Lin Example", role: "member", email: "lin@example.com", canAddApps: false },
     ],
     invitations: [{ email: "kim@example.com", role: "member", canAddApps: false }],
+    held: 3,
   };
 
-  it("lists apps, members with their addresses, and people still to arrive", () => {
-    expect(spaceAppsSchema.parse(view)).toEqual(view);
+  it("lists members with their addresses, people still to arrive, and how much of Money's it holds", () => {
+    expect(spacePeopleSchema.parse(people)).toEqual(people);
+    expect(spacePeopleSchema.parse({ ...people, held: 0 })).toEqual({ ...people, held: 0 });
   });
 
-  it("names, draws and counts an app the server holds, removed ones too", () => {
-    const removed = { ...view.apps[0], removedAt: "2026-01-01T00:00:00.000Z", name: { en: "Ledger", zh: "Ledger" }, icon: "wallet", color: "green" };
-    expect(spaceAppsSchema.parse({ ...view, apps: [removed] }).apps[0]).toEqual(removed);
-    expect(accepts(spaceAppsSchema, { ...view, apps: [{ ...removed, name: "Ledger" }] })).toBe(false);
-  });
-
-  it("refuses a negative or fractional row count and an unknown level", () => {
-    const withApp = (patch: object) => ({ ...view, apps: [{ ...view.apps[0], ...patch }] });
-    expect(accepts(spaceAppsSchema, withApp({ rowCount: -1 }))).toBe(false);
-    expect(accepts(spaceAppsSchema, withApp({ rowCount: 1.5 }))).toBe(false);
-    expect(accepts(spaceAppsSchema, withApp({ memberAccess: "all" }))).toBe(false);
-    expect(accepts(spaceAppsSchema, withApp({ members: { "user-2": null } }))).toBe(false);
+  it("refuses a negative or fractional count of what it holds, and a list without it", () => {
+    expect(accepts(spacePeopleSchema, { ...people, held: -1 })).toBe(false);
+    expect(accepts(spacePeopleSchema, { ...people, held: 1.5 })).toBe(false);
+    expect(accepts(spacePeopleSchema, without(people, "held"))).toBe(false);
   });
 });
 

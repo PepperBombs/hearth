@@ -2,7 +2,7 @@
  * Time for tests of what waits: a clock that moves only when told. Not part
  * of the running server.
  */
-import type { Clock } from "./fetch";
+import type { Clock } from "./clock";
 
 /** Lets every promise that waits for nothing but other promises settle. */
 export async function settle(): Promise<void> {

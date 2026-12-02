@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import Database from "better-sqlite3";
-import { MIGRATIONS, type Migration } from "./migrations";
+import { APPS_DELETED, MIGRATIONS, type Migration } from "./migrations";
 
 export type Db = Database.Database;
 
@@ -13,6 +13,10 @@ export type Db = Database.Database;
  * readable by the account that runs the server and by nobody else, whatever
  * the process's umask. SQLite gives the write-ahead log and its index the
  * same permissions as the database file.
+ *
+ * What is deleted is overwritten with zeros rather than left in free pages
+ * (`secure_delete`), from before the first migration on: a deleted row leaves
+ * nothing to read in the file (docs/quantified.md, "What goes").
  */
 export function openDatabase(path: string): Db {
   const inMemory = path === ":memory:";
@@ -25,6 +29,7 @@ export function openDatabase(path: string): Db {
   db.pragma("synchronous = NORMAL");
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 5000");
+  db.pragma("secure_delete = ON");
   return db;
 }
 
@@ -81,4 +86,27 @@ export function migrate(db: Db, migrations: readonly Migration[] = MIGRATIONS): 
     ran.push(migration);
   }
   return ran;
+}
+
+/**
+ * What a server does once `migrate` has applied something, before it
+ * listens, so that what the migrations deleted stays nowhere in the file
+ * (docs/quantified.md, "What goes"):
+ *
+ * - When it has just applied migration 11, which deletes the apps' data, it
+ *   writes the file anew from what is live (`VACUUM`, outside any
+ *   transaction): `secure_delete` overwrites what is deleted while it is
+ *   on, but what moved inside the file before (a row's old place after a
+ *   page split, a page freed then) keeps its bytes. It needs free disk of up
+ *   to twice the database's size. Returns true when it did.
+ * - Then a checkpoint moves the overwritten pages out of the write-ahead log
+ *   into the file and empties the log, which would otherwise hold them until
+ *   the next checkpoint.
+ */
+export function afterMigrating(db: Db, applied: readonly Migration[]): boolean {
+  if (applied.length === 0) return false;
+  const rewritten = applied.some((migration) => migration.id === APPS_DELETED);
+  if (rewritten) db.exec("VACUUM");
+  db.pragma("wal_checkpoint(TRUNCATE)");
+  return rewritten;
 }

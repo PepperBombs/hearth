@@ -1,5 +1,5 @@
 /**
- * An app's fetch (`hearth.fetch`): its rules, its pace and its transports, without a network: the
+ * The way out (src/outbound.ts): its rules, its pace and its transports, without a network: the
  * rules in front of a transport written here, Node's transport in front of a
  * made-up fetch that answers with real Response objects, and the stand-in
  * file in a temporary folder. Time is a clock that moves only when told.
@@ -23,12 +23,12 @@ import {
   type Outbound,
   type Transport,
   type TransportRequest,
-} from "./fetch";
+} from "./outbound";
 import { fakeClock, settle } from "./test-clock";
 
-const HOSTS = ["api.github.com", "feeds.example.com"];
 const SEARCH = "https://api.github.com/search/repositories";
-const FEED = "https://feeds.example.com/headlines.json";
+/** Another address on the one host. */
+const RATE = "https://api.github.com/rate_limit";
 
 /* -------------------------------------------------------------------------
  * Helpers
@@ -55,8 +55,8 @@ async function failure(promise: Promise<unknown>): Promise<FetchError> {
   throw new Error("The fetch gave an answer.");
 }
 
-/** The fetch of one request of an app, in front of `transport`, with what it sent recorded. */
-function setUp(options: { transport?: Transport; hosts?: readonly string[]; paced?: boolean } = {}) {
+/** A fetch in front of `transport`, with what it sent recorded. */
+function setUp(options: { transport?: Transport; paced?: boolean } = {}) {
   const fake = fakeClock();
   const stop = new AbortController();
   const requests: TransportRequest[] = [];
@@ -69,7 +69,7 @@ function setUp(options: { transport?: Transport; hosts?: readonly string[]; pace
     pace: options.paced ? createPace(fake.clock) : null,
     clock: fake.clock,
   };
-  return { fetch: fetchFor(outbound, { hosts: options.hosts ?? HOSTS, signal: stop.signal }), fake, stop, requests };
+  return { fetch: fetchFor(outbound, { signal: stop.signal }), fake, stop, requests };
 }
 
 /**
@@ -104,23 +104,23 @@ const bytes = (text: string) => new TextEncoder().encode(text);
  * The rules
  * ---------------------------------------------------------------------- */
 
-describe("hearth.fetch refuses, before sending anything,", () => {
+describe("A fetch refuses, before sending anything,", () => {
   it.each([
     ["an http address", "http://api.github.com/search", "Only https addresses are fetched, not http ones: http://api.github.com/search"],
-    ["an ftp address", "ftp://feeds.example.com/x", "not ftp ones"],
+    ["an ftp address", "ftp://api.github.com/x", "not ftp ones"],
     ["a data address", "data:text/plain,hello", "not data ones."],
     ["a file address", "file:///etc/passwd", "not file ones."],
-    ["a host the manifest does not list", "https://example.com/", "example.com is not a host this app's manifest lists in network (api.github.com, feeds.example.com)"],
-    ["a host below a listed one", "https://evil.api.github.com/", "evil.api.github.com is not a host"],
-    ["a listed host's parent", "https://github.com/", "github.com is not a host"],
-    ["a listed host with a dot at its end", "https://api.github.com./", "api.github.com. is not a host"],
-    ["an IP address", "https://140.82.112.6/", "140.82.112.6 is not a host"],
-    ["an IPv6 address", "https://[::1]/", "[::1] is not a host"],
+    ["another host", "https://example.com/", "example.com is not the host Hearth fetches from (api.github.com)"],
+    ["a host below it", "https://evil.api.github.com/", "evil.api.github.com is not the host"],
+    ["its parent", "https://github.com/", "github.com is not the host"],
+    ["the host with a dot at its end", "https://api.github.com./", "api.github.com. is not the host"],
+    ["an IP address", "https://140.82.112.6/", "140.82.112.6 is not the host"],
+    ["an IPv6 address", "https://[::1]/", "[::1] is not the host"],
     ["a port", "https://api.github.com:8443/search", "An address may not name a port: https://api.github.com:8443/search"],
     ["a user name", "https://someone@api.github.com/", "An address may not hold a user name or password"],
     ["a password", "https://someone:secret@api.github.com/", "An address may not hold a user name or password: https://api.github.com/"],
     ["an address that is not whole", "/search/repositories", 'and "/search/repositories" is not one'],
-    ["text that is no address", "api.github.com/search", "hearth.fetch takes a whole address"],
+    ["text that is no address", "api.github.com/search", "Only whole addresses are fetched, such as https://api.github.com/"],
   ])("%s", async (_label, url, words) => {
     const { fetch, requests } = setUp();
     const error = await failure(fetch(url));
@@ -129,119 +129,28 @@ describe("hearth.fetch refuses, before sending anything,", () => {
     expect(error.message).not.toContain("secret");
     expect(requests).toEqual([]);
   });
-
-  it("an address that is not text", async () => {
-    const { fetch, requests } = setUp();
-    for (const url of [new URL(SEARCH), undefined, 42]) {
-      expect(await failure(fetch(url as unknown as string))).toMatchObject({
-        code: "refused",
-        message: expect.stringContaining("hearth.fetch takes its address as text"),
-      });
-    }
-    expect(requests).toEqual([]);
-  });
-
-  it("every address, for an app whose manifest lists no hosts", async () => {
-    const { fetch, requests } = setUp({ hosts: [] });
-    expect(await failure(fetch(SEARCH))).toMatchObject({
-      code: "refused",
-      message: expect.stringContaining("This app's manifest lists no hosts in network, so it fetches from none"),
-    });
-    expect(requests).toEqual([]);
-  });
-
-  it.each([
-    ["a method", { method: "POST" }, 'not "method": an app only sends GET requests'],
-    ["a body", { headers: {}, body: "{}" }, 'not "body"'],
-    ["a signal", { signal: new AbortController().signal }, 'not "signal"'],
-    ["null", null, "hearth.fetch takes { headers } as its second argument, or nothing."],
-    ["text", "accept: application/json", "hearth.fetch takes { headers }"],
-    ["a list", [], "hearth.fetch takes { headers }"],
-    ["headers as a Headers object", { headers: new Headers({ accept: "text/html" }) }, "headers must be an object of names and values"],
-    ["headers as a list of pairs", { headers: [["accept", "text/html"]] }, "headers must be an object of names and values"],
-    ["headers as text", { headers: "accept: text/html" }, "headers must be an object of names and values"],
-  ])("a second argument with %s", async (_label, init, words) => {
-    const { fetch, requests } = setUp();
-    expect(await failure(fetch(SEARCH, init as never))).toMatchObject({ code: "refused", message: expect.stringContaining(words) });
-    expect(requests).toEqual([]);
-  });
-
-  it.each([
-    "Authorization",
-    "Cookie",
-    "Host",
-    "Origin",
-    "Referer",
-    "User-Agent",
-    "Proxy-Authorization",
-    "Content-Type",
-    "Accept-Encoding",
-    "Connection",
-    "Forwarded",
-    "X-Forwarded-For",
-    "x-forwarded-host",
-    "X-Forwarded-Proto",
-    "x-real-ip",
-    "X-Real-IP",
-    "Cf-Access-Jwt-Assertion",
-    "Cf-Connecting-Ip",
-    "If-Match",
-    "Range",
-  ])("the header %s", async (name) => {
-    const { fetch, requests } = setUp();
-    expect(await failure(fetch(SEARCH, { headers: { [name]: "anything" } }))).toMatchObject({
-      code: "refused",
-      message: expect.stringContaining(`An app may not send the header ${name.toLowerCase()}.`),
-    });
-    expect(requests).toEqual([]);
-  });
-
-  it.each([
-    ["a name that is no header name", { "x bad": "1" }, '"x bad" is not a header name.'],
-    ["an empty name", { "": "1" }, '"" is not a header name.'],
-    ["a header given twice", { Accept: "text/html", accept: "application/json" }, "The header accept is given twice."],
-    ["a line break in a value", { "x-note": "one\r\nx-forwarded-for: 203.0.113.9" }, "The value of the header x-note must be text of visible ASCII"],
-    ["a zero byte in a value", { "x-note": "a\u0000b" }, "The value of the header x-note"],
-    ["a value that is not ASCII", { "accept-language": "中文" }, "The value of the header accept-language"],
-    ["a value that is not text", { "x-count": 5 }, "The value of the header x-count"],
-  ])("%s", async (_label, headers, words) => {
-    const { fetch, requests } = setUp();
-    expect(await failure(fetch(SEARCH, { headers: headers as never }))).toMatchObject({
-      code: "refused",
-      message: expect.stringContaining(words),
-    });
-    expect(requests).toEqual([]);
-  });
 });
 
-describe("hearth.fetch sends", () => {
-  it("User-Agent: Hearth and the headers an app may add, in lower case, and nothing else", async () => {
+describe("A fetch sends", () => {
+  it("User-Agent: Hearth and the headers the caller adds, named in lower case, and nothing else", async () => {
     const { fetch, requests, fake } = setUp();
     await fetch(`${SEARCH}?q=stars%3A%3E1#results`, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "Accept-Language": "en",
-        "If-None-Match": '"abc"',
-        "If-Modified-Since": "Wed, 11 Nov 2026 08:00:00 GMT",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
+      headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Something else" },
     });
     expect(requests).toHaveLength(1);
     expect(requests[0]?.url).toBe(`${SEARCH}?q=stars%3A%3E1`);
+    // A caller's User-Agent does not replace Hearth's.
     expect(requests[0]?.headers).toEqual({
-      "user-agent": USER_AGENT,
       accept: "application/vnd.github+json",
-      "accept-language": "en",
-      "if-none-match": '"abc"',
-      "if-modified-since": "Wed, 11 Nov 2026 08:00:00 GMT",
       "x-github-api-version": "2022-11-28",
+      "user-agent": USER_AGENT,
     });
     expect(USER_AGENT).toBe("Hearth");
     // The time limit of the request was let go once the answer was in.
     expect(fake.pending()).toBe(0);
   });
 
-  it("User-Agent alone when the app adds no header", async () => {
+  it("User-Agent alone when the caller adds no header", async () => {
     const { fetch, requests } = setUp();
     await fetch(SEARCH);
     await fetch(SEARCH, {});
@@ -279,7 +188,7 @@ describe("hearth.fetch sends", () => {
   });
 });
 
-describe("hearth.fetch's answer", () => {
+describe("A fetch's answer", () => {
   it("is whole: its address, status, headers in lower case without set-cookie, text and json()", async () => {
     const { fetch } = throughNode(
       () =>
@@ -302,7 +211,7 @@ describe("hearth.fetch's answer", () => {
     const { fetch } = throughNode(
       () => new Response("ok", { headers: { "Set-Cookie2": 'session=1; Version="1"', "Set-Cookie": "other=2", Etag: '"x"' } }),
     );
-    expect((await fetch(FEED)).headers).toEqual({ "content-type": "text/plain;charset=UTF-8", etag: '"x"' });
+    expect((await fetch(RATE)).headers).toEqual({ "content-type": "text/plain;charset=UTF-8", etag: '"x"' });
   });
 
   it.each([
@@ -330,23 +239,23 @@ describe("hearth.fetch's answer", () => {
           }),
         ),
     );
-    expect((await fetch(FEED)).text).toBe("热门仓库 ✓");
+    expect((await fetch(RATE)).text).toBe("热门仓库 ✓");
   });
 
   it("says, from json(), that it is not JSON and where it came from", async () => {
     const { fetch } = throughNode(() => new Response("<html>Sign in to the network</html>"));
-    const answer = await fetch(FEED);
+    const answer = await fetch(RATE);
     expect(() => answer.json()).toThrow(SyntaxError);
-    expect(() => answer.json()).toThrow(`The answer from ${FEED} is not JSON`);
+    expect(() => answer.json()).toThrow(`The answer from ${RATE} is not JSON`);
   });
 
   it("has an empty text when it has no body", async () => {
     const { fetch } = throughNode(() => new Response(null, { status: 204 }));
-    expect(await fetch(FEED)).toMatchObject({ status: 204, ok: true, text: "" });
+    expect(await fetch(RATE)).toMatchObject({ status: 204, ok: true, text: "" });
   });
 });
 
-describe("hearth.fetch follows redirects", () => {
+describe("A fetch follows redirects", () => {
   it.each([301, 302, 303, 307, 308])("of status %i on the same host, dropping the redirect's own body", async (status) => {
     let dropped = false;
     const { fetch, calls } = throughNode((url) =>
@@ -357,9 +266,9 @@ describe("hearth.fetch follows redirects", () => {
           })
         : new Response("moved here"),
     );
-    const answer = await fetch("https://feeds.example.com/old", { headers: { accept: "text/plain" } });
-    expect(answer).toMatchObject({ url: "https://feeds.example.com/new?page=2", status: 200, text: "moved here" });
-    expect(calls.map((call) => call.url)).toEqual(["https://feeds.example.com/old", "https://feeds.example.com/new?page=2"]);
+    const answer = await fetch("https://api.github.com/old", { headers: { accept: "text/plain" } });
+    expect(answer).toMatchObject({ url: "https://api.github.com/new?page=2", status: 200, text: "moved here" });
+    expect(calls.map((call) => call.url)).toEqual(["https://api.github.com/old", "https://api.github.com/new?page=2"]);
     expect(calls[1]?.init.headers).toEqual({ "user-agent": "Hearth", accept: "text/plain" });
     await settle();
     expect(dropped).toBe(true);
@@ -370,38 +279,38 @@ describe("hearth.fetch follows redirects", () => {
       throughNode((url) => {
         const step = Number(url.slice(url.lastIndexOf("/") + 2));
         return step < last
-          ? new Response(null, { status: 302, headers: { location: `https://feeds.example.com/r${step + 1}` } })
+          ? new Response(null, { status: 302, headers: { location: `https://api.github.com/r${step + 1}` } })
           : new Response(`end of r${step}`);
       });
     const three = chain(3);
-    expect(await three.fetch("https://feeds.example.com/r0")).toMatchObject({
-      url: "https://feeds.example.com/r3",
+    expect(await three.fetch("https://api.github.com/r0")).toMatchObject({
+      url: "https://api.github.com/r3",
       text: "end of r3",
     });
     expect(three.calls).toHaveLength(4);
 
     const four = chain(4);
-    expect(await failure(four.fetch("https://feeds.example.com/r0"))).toMatchObject({
+    expect(await failure(four.fetch("https://api.github.com/r0"))).toMatchObject({
       code: "refused",
-      message: "https://feeds.example.com/r0 redirects more than 3 times.",
+      message: "https://api.github.com/r0 redirects more than 3 times.",
     });
     expect(four.calls).toHaveLength(4);
   });
 
   it.each([
-    ["another host the manifest lists", "https://api.github.com/search"],
-    ["a host the manifest does not list", "https://example.com/feed"],
-    ["http on the same host", "http://feeds.example.com/new"],
-    ["another port on the same host", "https://feeds.example.com:8443/new"],
-    ["a user name on the same host", "https://someone@feeds.example.com/new"],
+    ["another host", "https://example.com/feed"],
+    ["a host below it", "https://uploads.api.github.com/new"],
+    ["http on the same host", "http://api.github.com/new"],
+    ["another port on the same host", "https://api.github.com:8443/new"],
+    ["a user name on the same host", "https://someone@api.github.com/new"],
     ["no address at all", "https://"],
   ])("but never to %s", async (_label, location) => {
     const { fetch, calls } = throughNode((url) =>
       url.endsWith("/old") ? new Response(null, { status: 301, headers: { location } }) : new Response("followed"),
     );
-    const error = await failure(fetch("https://feeds.example.com/old"));
+    const error = await failure(fetch("https://api.github.com/old"));
     expect(error.code).toBe("refused");
-    expect(error.message).toMatch(/^https:\/\/feeds\.example\.com\/old redirects to .*(which is not followed|not valid)/);
+    expect(error.message).toMatch(/^https:\/\/api\.github\.com\/old redirects to .*(which is not followed|not valid)/);
     expect(calls).toHaveLength(1);
   });
 
@@ -411,22 +320,22 @@ describe("hearth.fetch follows redirects", () => {
         ? new Response(status === 304 ? null : "choose one", { status, headers: { location: "/elsewhere" } })
         : new Response("followed"),
     );
-    expect(await fetch("https://feeds.example.com/choices")).toMatchObject({
-      url: "https://feeds.example.com/choices",
+    expect(await fetch("https://api.github.com/choices")).toMatchObject({
+      url: "https://api.github.com/choices",
       status,
       ok: false,
       headers: { location: "/elsewhere" },
       text: status === 304 ? "" : "choose one",
     });
-    expect(calls.map((call) => call.url)).toEqual(["https://feeds.example.com/choices"]);
+    expect(calls.map((call) => call.url)).toEqual(["https://api.github.com/choices"]);
   });
 
   it("and gives a redirect status without a location, or a 304, as the answer", async () => {
     const { fetch, calls } = throughNode((url) =>
       url.endsWith("/moved") ? new Response("no location", { status: 301 }) : new Response(null, { status: 304, headers: { etag: '"abc"' } }),
     );
-    expect(await fetch("https://feeds.example.com/moved")).toMatchObject({ status: 301, text: "no location" });
-    expect(await fetch(FEED, { headers: { "if-none-match": '"abc"' } })).toMatchObject({
+    expect(await fetch("https://api.github.com/moved")).toMatchObject({ status: 301, text: "no location" });
+    expect(await fetch(RATE, { headers: { "if-none-match": '"abc"' } })).toMatchObject({
       status: 304,
       ok: false,
       headers: { etag: '"abc"' },
@@ -435,7 +344,7 @@ describe("hearth.fetch follows redirects", () => {
   });
 });
 
-describe("hearth.fetch's limits", () => {
+describe("A fetch's limits", () => {
   it("give up after 20 seconds without an answer, aborting the request", async () => {
     const { fetch, fake, calls } = throughNode(() => "never");
     const call = watch(fetch(SEARCH));
@@ -482,7 +391,7 @@ describe("hearth.fetch's limits", () => {
       pace: null,
       clock: fake.clock,
     };
-    const call = watch(fetchFor(outbound, { hosts: HOSTS, signal: new AbortController().signal })(SEARCH));
+    const call = watch(fetchFor(outbound, { signal: new AbortController().signal })(SEARCH));
     await fake.advance(ANSWER_TIME_LIMIT_MS);
     expect(await failure(call.promise)).toMatchObject({ code: "timeout" });
     expect(cancelled).toBe(false);
@@ -515,14 +424,14 @@ describe("hearth.fetch's limits", () => {
       pace: null,
       clock: fake.clock,
     };
-    const call = watch(fetchFor(outbound, { hosts: HOSTS, signal: new AbortController().signal })(SEARCH));
+    const call = watch(fetchFor(outbound, { signal: new AbortController().signal })(SEARCH));
     await fake.advance(ANSWER_TIME_LIMIT_MS);
     expect((await call.promise).text).toBe("just in time");
   });
 
   it("take a body of exactly 2 MiB", async () => {
     const { fetch } = throughNode(() => new Response(new Uint8Array(MAX_BODY_BYTES).fill(0x61)));
-    const answer = await fetch(FEED);
+    const answer = await fetch(RATE);
     expect(answer.text).toHaveLength(MAX_BODY_BYTES);
   });
 
@@ -547,9 +456,9 @@ describe("hearth.fetch's limits", () => {
           ),
         ),
     );
-    expect(await failure(fetch(FEED))).toMatchObject({
+    expect(await failure(fetch(RATE))).toMatchObject({
       code: "too_large",
-      message: `The answer is larger than 2 MiB, so its download was stopped: ${FEED}`,
+      message: `The answer is larger than 2 MiB, so its download was stopped: ${RATE}`,
     });
     expect(stopped).toBe(true);
     expect(calls[0]?.init.signal?.aborted).toBe(true);
@@ -623,7 +532,7 @@ describe("hearth.fetch's limits", () => {
   });
 });
 
-describe("hearth.fetch once its request is over", () => {
+describe("A fetch once its request is over", () => {
   it("rejects at once with stopped, and sends nothing", async () => {
     const { fetch, stop, requests } = setUp();
     stop.abort();
@@ -643,7 +552,7 @@ describe("hearth.fetch once its request is over", () => {
     stop.abort();
     expect(await failure(call.promise)).toMatchObject({
       code: "stopped",
-      message: `The request is over, so hearth.fetch gave up on ${SEARCH}.`,
+      message: `The request is over, so the fetch gave up on ${SEARCH}.`,
     });
     expect(calls[0]?.init.signal?.aborted).toBe(true);
     expect(fake.pending()).toBe(0);
@@ -660,7 +569,7 @@ describe("hearth.fetch once its request is over", () => {
           }),
         ),
     );
-    const call = watch(fetch(FEED));
+    const call = watch(fetch(RATE));
     await fake.advance(1000);
     stop.abort();
     expect(await failure(call.promise)).toMatchObject({ code: "stopped" });
@@ -691,7 +600,7 @@ describe("hearth.fetch once its request is over", () => {
  * ---------------------------------------------------------------------- */
 
 describe("the pace", () => {
-  /** Two requests, of any apps, behind one pace; what reached the transport, and when. */
+  /** Two requests, of whoever asks, behind one pace; what reached the transport, and when. */
   function twoRequests(answer: (request: TransportRequest) => Promise<Response> = async () => new Response("ok")) {
     const fake = fakeClock();
     const starts: [string, number][] = [];
@@ -709,12 +618,12 @@ describe("the pace", () => {
       fake,
       starts,
       first,
-      fetchFirst: fetchFor(outbound, { hosts: HOSTS, signal: first.signal }),
-      fetchSecond: fetchFor(outbound, { hosts: HOSTS, signal: second.signal }),
+      fetchFirst: fetchFor(outbound, { signal: first.signal }),
+      fetchSecond: fetchFor(outbound, { signal: second.signal }),
     };
   }
 
-  it("starts requests to one host 6.5 seconds apart, in the order asked, whichever app asks", async () => {
+  it("starts requests to one host 6.5 seconds apart, in the order asked, whoever asks", async () => {
     const { fake, starts, fetchFirst, fetchSecond } = twoRequests();
     const calls = [fetchFirst(`${SEARCH}?n=1`), fetchSecond(`${SEARCH}?n=2`), fetchFirst(`${SEARCH}?n=3`)].map(watch);
     await fake.advance(PACE_MS - 1);
@@ -730,15 +639,16 @@ describe("the pace", () => {
   });
 
   it("holds up no request to another host", async () => {
-    const { fake, starts, fetchFirst, fetchSecond } = twoRequests();
-    const calls = [fetchFirst(`${SEARCH}?n=1`), fetchSecond(FEED), fetchFirst(`${SEARCH}?n=2`)].map(watch);
+    // Hearth fetches from one host; the pace keeps a line for each all the same.
+    const fake = fakeClock();
+    const pace = createPace(fake.clock);
+    const signal = new AbortController().signal;
+    const started: string[] = [];
+    const turn = (host: string) => pace.turn(host, signal).then(() => void started.push(`${host} at ${fake.clock.now()}`));
+    const turns = [turn("api.github.com"), turn("api.example.com"), turn("api.github.com")];
     await fake.advance(PACE_MS);
-    expect(starts).toEqual([
-      [`${SEARCH}?n=1`, 0],
-      [FEED, 0],
-      [`${SEARCH}?n=2`, PACE_MS],
-    ]);
-    await Promise.all(calls.map((call) => call.promise));
+    expect(started).toEqual(["api.github.com at 0", "api.example.com at 0", `api.github.com at ${PACE_MS}`]);
+    await Promise.all(turns);
   });
 
   it("paces the next request of a redirect too", async () => {
@@ -747,11 +657,11 @@ describe("the pace", () => {
         ? new Response(null, { status: 301, headers: { location: "/new" } })
         : new Response("here"),
     );
-    const call = watch(fetchFirst("https://feeds.example.com/old"));
+    const call = watch(fetchFirst("https://api.github.com/old"));
     await fake.advance(PACE_MS);
     expect(starts).toEqual([
-      ["https://feeds.example.com/old", 0],
-      ["https://feeds.example.com/new", PACE_MS],
+      ["https://api.github.com/old", 0],
+      ["https://api.github.com/new", PACE_MS],
     ]);
     expect((await call.promise).text).toBe("here");
   });
@@ -779,7 +689,7 @@ describe("the pace", () => {
     first.abort();
     expect(await failure(two.promise)).toMatchObject({
       code: "stopped",
-      message: `The request is over, so hearth.fetch gave up on ${SEARCH}.`,
+      message: `The request is over, so the fetch gave up on ${SEARCH}.`,
     });
     await fake.advance(PACE_MS - 1000);
     expect(starts).toEqual([
@@ -811,11 +721,11 @@ describe("the stand-in file", () => {
     write(path, content);
     return path;
   }
-  /** The fetch of a request on a server whose HEARTH_FETCH_STANDINS names `path`. */
+  /** A fetch on a server whose HEARTH_FETCH_STANDINS names `path`. */
   function fetchFrom(path: string) {
     const fake = fakeClock();
     const outbound = outboundFor({ fetchStandIns: path }, fake.clock);
-    return { fetch: fetchFor(outbound, { hosts: HOSTS, signal: new AbortController().signal }), outbound, fake };
+    return { fetch: fetchFor(outbound, { signal: new AbortController().signal }), outbound, fake };
   }
 
   it("answers from the first entry whose address is the request's, and each of whose query texts is part of that parameter", async () => {
@@ -823,7 +733,7 @@ describe("the stand-in file", () => {
       standIns([
         { url: SEARCH, query: { q: "language:rust" }, status: 403, body: { message: "API rate limit exceeded" } },
         { url: SEARCH, query: { q: "created:>=", per_page: "25" }, body: { items: [{ id: 1 }] } },
-        { url: FEED, headers: { "content-type": "text/plain", "x-from": "stand-in" }, body: "plain text, sent as is" },
+        { url: RATE, headers: { "content-type": "text/plain", "x-from": "stand-in" }, body: "plain text, sent as is" },
       ]),
     );
     const rust = await fetch(`${SEARCH}?q=created%3A%3E%3D2026-11-11+language%3Arust&sort=stars&per_page=25`);
@@ -834,7 +744,7 @@ describe("the stand-in file", () => {
     expect(every).toMatchObject({ status: 200, ok: true });
     expect(every.json()).toEqual({ items: [{ id: 1 }] });
 
-    const feed = await fetch(`${FEED}?since=yesterday`);
+    const feed = await fetch(`${RATE}?since=yesterday`);
     expect(feed).toMatchObject({ status: 200, text: "plain text, sent as is" });
     expect(feed.headers).toMatchObject({ "content-type": "text/plain", "x-from": "stand-in" });
 
@@ -849,47 +759,47 @@ describe("the stand-in file", () => {
   it("fails with an entry's error at once, as the network would", async () => {
     const { fetch, fake } = fetchFrom(
       standIns([
-        { url: "https://feeds.example.com/down", error: "network" },
-        { url: "https://feeds.example.com/slow", error: "timeout" },
+        { url: "https://api.github.com/down", error: "network" },
+        { url: "https://api.github.com/slow", error: "timeout" },
       ]),
     );
-    expect(await failure(fetch("https://feeds.example.com/down"))).toMatchObject({
+    expect(await failure(fetch("https://api.github.com/down"))).toMatchObject({
       code: "network",
-      message: "Could not reach feeds.example.com (a stand-in's error).",
+      message: "Could not reach api.github.com (a stand-in's error).",
     });
-    expect(await failure(fetch("https://feeds.example.com/slow"))).toMatchObject({
+    expect(await failure(fetch("https://api.github.com/slow"))).toMatchObject({
       code: "timeout",
-      message: "No whole answer within 20 seconds (a stand-in's error): https://feeds.example.com/slow",
+      message: "No whole answer within 20 seconds (a stand-in's error): https://api.github.com/slow",
     });
     expect(fake.pending()).toBe(0);
   });
 
   it("is read again at every request, so that a test changes the answers by writing it", async () => {
-    const path = standIns([{ url: FEED, body: { headlines: ["first"] } }]);
+    const path = standIns([{ url: RATE, body: { headlines: ["first"] } }]);
     const { fetch } = fetchFrom(path);
-    expect((await fetch(FEED)).json()).toEqual({ headlines: ["first"] });
-    write(path, [{ url: FEED, body: { headlines: ["second"] } }]);
-    expect((await fetch(FEED)).json()).toEqual({ headlines: ["second"] });
-    write(path, [{ url: FEED, error: "network" }]);
-    expect(await failure(fetch(FEED))).toMatchObject({ code: "network" });
+    expect((await fetch(RATE)).json()).toEqual({ headlines: ["first"] });
+    write(path, [{ url: RATE, body: { headlines: ["second"] } }]);
+    expect((await fetch(RATE)).json()).toEqual({ headlines: ["second"] });
+    write(path, [{ url: RATE, error: "network" }]);
+    expect(await failure(fetch(RATE))).toMatchObject({ code: "network" });
   });
 
   it.each([
     ["missing", null, "cannot be read"],
     ["not JSON", "{ nope", "is not valid JSON."],
-    ["not a list", { url: FEED }, "is not a list of stand-ins: "],
-    ["an address with a query", [{ url: `${FEED}?x=1` }], "0.url: must be an https address without a query or fragment"],
-    ["an http address", [{ url: "http://feeds.example.com/x" }], "0.url: must be an https address"],
-    ["a status no answer has", [{ url: FEED, status: 99 }], "0.status"],
-    ["a key it does not know", [{ url: FEED, stauts: 500 }], 'Unrecognized key: "stauts"'],
-    ["an error beside an answer", [{ url: FEED, error: "network", status: 500 }], "0.error: An entry either fails with error or answers"],
-    ["an error it does not know", [{ url: FEED, error: "refused" }], "0.error"],
-    ["a body where the status has none", [{ url: FEED, status: 204, body: "x" }], "0.body: An answer with status 204 has no body."],
-    ["a header HTTP does not allow", [{ url: FEED, headers: { "bad name": "x" } }], "0.headers: Holds a name or a value"],
+    ["not a list", { url: RATE }, "is not a list of stand-ins: "],
+    ["an address with a query", [{ url: `${RATE}?x=1` }], "0.url: must be an https address without a query or fragment"],
+    ["an http address", [{ url: "http://api.github.com/x" }], "0.url: must be an https address"],
+    ["a status no answer has", [{ url: RATE, status: 99 }], "0.status"],
+    ["a key it does not know", [{ url: RATE, stauts: 500 }], 'Unrecognized key: "stauts"'],
+    ["an error beside an answer", [{ url: RATE, error: "network", status: 500 }], "0.error: An entry either fails with error or answers"],
+    ["an error it does not know", [{ url: RATE, error: "refused" }], "0.error"],
+    ["a body where the status has none", [{ url: RATE, status: 204, body: "x" }], "0.body: An answer with status 204 has no body."],
+    ["a header HTTP does not allow", [{ url: RATE, headers: { "bad name": "x" } }], "0.headers: Holds a name or a value"],
   ])("fails every request as network while the file is %s, saying so", async (_label, content, words) => {
     const path = content === null ? join(folder, "missing.json") : standIns(content);
     const { fetch } = fetchFrom(path);
-    const error = await failure(fetch(FEED));
+    const error = await failure(fetch(RATE));
     expect(error.code).toBe("network");
     expect(error.message).toContain(`The stand-in file ${path}`);
     expect(error.message).toContain(words);
@@ -899,26 +809,25 @@ describe("the stand-in file", () => {
     const { fetch } = fetchFrom(
       standIns([
         { url: "https://example.com/", body: "should never be seen" },
-        { url: FEED, body: "headlines" },
+        { url: RATE, body: "headlines" },
       ]),
     );
     expect(await failure(fetch("https://example.com/"))).toMatchObject({ code: "refused" });
-    expect(await failure(fetch(FEED, { headers: { cookie: "session=1" } }))).toMatchObject({ code: "refused" });
   });
 
   it("may answer with a redirect, which the rules follow on the same host", async () => {
     const { fetch } = fetchFrom(
       standIns([
-        { url: "https://feeds.example.com/old", status: 301, headers: { location: "/new" } },
-        { url: "https://feeds.example.com/new", body: "moved here" },
-        { url: "https://feeds.example.com/away", status: 302, headers: { location: SEARCH } },
+        { url: "https://api.github.com/old", status: 301, headers: { location: "/new" } },
+        { url: "https://api.github.com/new", body: "moved here" },
+        { url: "https://api.github.com/away", status: 302, headers: { location: "https://example.com/" } },
       ]),
     );
-    expect(await fetch("https://feeds.example.com/old")).toMatchObject({
-      url: "https://feeds.example.com/new",
+    expect(await fetch("https://api.github.com/old")).toMatchObject({
+      url: "https://api.github.com/new",
       text: "moved here",
     });
-    expect(await failure(fetch("https://feeds.example.com/away"))).toMatchObject({ code: "refused" });
+    expect(await failure(fetch("https://api.github.com/away"))).toMatchObject({ code: "refused" });
   });
 
   it("answers at once: stand-ins are not paced", async () => {
@@ -939,7 +848,7 @@ describe("outboundFor", () => {
     const fake = fakeClock();
     const outbound = outboundFor({ fetchStandIns: null }, fake.clock);
     expect(outbound.pace).not.toBeNull();
-    const fetch = fetchFor(outbound, { hosts: HOSTS, signal: new AbortController().signal });
+    const fetch = fetchFor(outbound, { signal: new AbortController().signal });
     const one = watch(fetch(SEARCH));
     const two = watch(fetch(SEARCH));
     await fake.advance(PACE_MS - 1);

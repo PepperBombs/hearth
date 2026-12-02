@@ -7,7 +7,7 @@
  *   {placeholders}. The placeholders a key needs are part of its type.
  * - Content typed by people is never passed through here.
  */
-import type { Locale, Localized } from "@hearth/shared";
+import type { Locale } from "@hearth/shared";
 import { en } from "./en";
 import { zh } from "./zh";
 
@@ -52,11 +52,6 @@ export function translate<K extends MessageKey>(locale: Locale, key: K, ...args:
 /** A `t` function bound to one language. */
 export function createTranslator(locale: Locale): Translate {
   return (key, ...args) => translate(locale, key, ...args);
-}
-
-/** Picks the right language from text an app supplies in both, such as its name. */
-export function pickLocalized(text: Localized, locale: Locale): string {
-  return text[locale] || text.en || text.zh;
 }
 
 /**

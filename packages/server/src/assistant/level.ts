@@ -1,11 +1,8 @@
 /**
- * What an assistant may do in a space: the owners' switch
- * (docs/mini-app-contract.md, section F, "The switches").
- *
- * The level is a column of `spaces`; whether one app is left out is a
- * column of `space_apps`, set through the access route (installs.ts). What
- * an assistant may then do with an app for one person is worked out in
- * `VISIBLE` (installs.ts) alone.
+ * What an assistant, each person's own model in the chat, may do in a
+ * space: the owners' switch (docs/chat.md, "The assistant's switches").
+ * The level is a column of `spaces`, which the session gives each space;
+ * the chat reads it (src/model/chat.ts).
  */
 import type { MemberAccess } from "@hearth/shared";
 import type { Db } from "../db/database";

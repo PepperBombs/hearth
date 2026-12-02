@@ -12,9 +12,9 @@ when something is wrong (a commit whose script is broken, a fetch that
 fails, `SELF_UPDATE=off`) has run only in its tests. Releases then also
 held mini-apps built in from a second repository, `hearth-stones`, and ran
 their scheduled jobs, GitHub Trending's reaching GitHub; both went in
-November 2026, when every app became one made in Hearth
-(`docs/platform.md`). Expect details to differ on yours, and correct them
-here.
+November 2026, and every app Hearth still had went in December 2026
+(`docs/quantified.md`). Expect details to differ on yours, and correct
+them here.
 
 Everything personal (your domain, email address, secrets) stays on the server
 and never goes into a repository.
@@ -48,21 +48,17 @@ sudo -u hearth git clone https://github.com/YOUR-ORG/hearth.git /opt/hearth/repo
 `hearth-data` is private and is only needed once notes exist; it will go
 beside this one, and will need a deploy key with write access.
 
-A release is this repository alone. Every app is made in Hearth and kept
-in the database, the ones Hearth ships among them (`docs/platform.md`), so
-nothing else is checked out or built in.
+A release is this repository alone: nothing else is checked out or built
+in.
 
 A server set up before November 2026 built every release with the
 mini-apps of `hearth-stones` and of any other repository that `APPS_REPO`
 in `deploy.conf` named. The deploy now ignores that line, says so once
 when it builds a release, and fetches none of those clones: delete the
 line, then the clones it named. In `hearth.env`, `HEARTH_APPS_DIR` and
-`HEARTH_JOBS` lines are read no more either, and can go. If installs of
-the grocery list, Ideas or GitHub Trending of those releases are still
-left, the server moves each to the built-in app of the same name when it
-starts, with its data, settings and access, and its log says so. The apps
-of any other repository disappear from the site, and their data stays in
-the database.
+`HEARTH_JOBS` lines are read no more either, and can go. The apps those
+releases held, and every app since, were deleted with their data in
+December 2026 ("When the apps were deleted", below).
 
 ## 4. Write the settings
 
@@ -76,19 +72,15 @@ Edit `/etc/hearth/hearth.env`: your email address as owner, and the two
 Cloudflare values from step 6. Leave `HEARTH_AUTH=cloudflare-access` as it
 is: `dev` signs nobody in and is for a developer's own machine only.
 
-A built-in app may fetch from hosts outside, through the server, while
-someone has it open (GitHub Trending searches `api.github.com`); see "What
-the server connects to" below.
-
 Set `HEARTH_SECRET` in `hearth.env` (`openssl rand -base64 32`): it seals
-the key each person gives for their own model (docs/platform.md), and
+the key each person gives for their own model (docs/chat.md), and
 without it the chat cannot keep one. Keep it safe and keep it the same: a
 new secret makes every saved key unreadable. Never set
 `HEARTH_MODEL_STANDIN` on a server; Hearth refuses it outside dev mode.
 
-Never set `HEARTH_FETCH_STANDINS` on a server: it answers every app's
-fetch from a file of made-up answers, for end-to-end tests, and the server
-refuses it unless sign-in is switched off.
+Never set `HEARTH_FETCH_STANDINS` on a server: it answers every request
+the server makes to an outside host from a file of made-up answers, for
+end-to-end tests, and the server refuses it unless sign-in is switched off.
 
 `/etc/hearth/deploy.conf` works as it is for the layout in this guide. If you
 move the database (`HEARTH_DB` in `hearth.env`), give `DATABASE` in
@@ -374,6 +366,33 @@ replicas before upload. Older releases could (with `age` keys); that has not
 been confirmed for the current one. Until it is, do not rely on this section,
 and keep your own copy of the database file.
 
+## When the apps were deleted (December 2026)
+
+The release that deleted Hearth's apps (step 2 of `docs/quantified.md`)
+deletes their data the first time it starts: migration 11 deletes every
+app's entries, settings and installs, and what the chat kept of the
+changes models made to them, but for Money's and GitHub Trending's, which
+are kept until their own pages take them over. The server then writes the
+database file anew, so that the file holds nothing of what was deleted,
+and says so in its log. What still holds the deleted data:
+
+- the newest `/var/lib/hearth/hearth-deploy-before-<release>.db`, the copy
+  made just before that release, until the next release that switches
+  replaces it;
+- a `hearth-deploy-failed-<release>.db`, which stays until another release
+  fails: once the release that deleted the apps runs, delete any older
+  than it;
+- your own copies and backups of the database made before that release:
+  delete them, or keep them knowing what they hold;
+- the conversations people kept, where they and their models wrote about
+  those apps and quoted their entries: they stay until each person deletes
+  them, and every later message in one of them sends it, up to its newest
+  40,000 characters, to that person's model.
+
+Going back to a release before that one means copying the before-copy over
+the database, as under "When a deployment fails": nothing else brings the
+deleted data back.
+
 ## What the server connects to
 
 Nothing connects to the server from outside: the tunnel carries every
@@ -381,24 +400,14 @@ request to it. It makes these connections itself:
 
 - **Cloudflare Access**, for the public keys that sign each request's
   identity (`https://your-team.cloudflareaccess.com/cdn-cgi/access/certs`).
-- **The hosts the built-in apps name**, when an app's page asks the server
-  to fetch from one (`hearth.fetch`). A built-in app lists in its manifest
-  the hosts it fetches from, and the Apps page names them when someone adds
-  it ("Fetches data from api.github.com on its own."); an app a person's
-  model makes names none. GitHub Trending uses `api.github.com`: when
-  someone who may edit it opens it and its lists are more than an hour old,
-  or presses "Refresh now", three searches, and three more for each
-  language the space follows. Every request is a GET over https that says
-  it is from Hearth (`User-Agent: Hearth`) and carries nothing of anyone's:
-  no cookie, no sign-in. Requests to one host start at least 6.5 seconds
-  apart across the whole server, which keeps every space's apps together
-  within GitHub's limit of 10 searches a minute for an address without a
-  token. Nothing is fetched without a page open in someone's browser, so a
-  release on trial fetches nothing.
-- **Each person's own model**, when they use the chat (docs/platform.md):
-  the address they gave in Settings, which must be https on a public name,
-  with their own key. What it is sent is the conversation, a description of
-  the apps made in that space, and the rows the model asks to read there.
+- **Each person's own model**, when they use the chat (docs/chat.md): the
+  address they gave in Settings, which must be https on a public name, with
+  their own key. What it is sent is the conversation, with the person's
+  name, the space's and the date.
+
+No other host: Hearth fetches nothing else until GitHub Trending's own page
+comes back, which searches `api.github.com` (step 8 of
+`docs/quantified.md`).
 
 `cloudflared` connects to Cloudflare to carry the tunnel. The deploy script
 fetches the framework from its remote (GitHub) and, for each release it

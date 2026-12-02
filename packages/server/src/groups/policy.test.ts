@@ -1,4 +1,4 @@
-/** Who may create groups and invite people (owner's decision 4 in docs/mini-app-contract.md). */
+/** Who may create groups and invite people (the owner's decision 4, docs/architecture.md). */
 import { describe, expect, it } from "vitest";
 import { groupRights } from "./policy";
 

@@ -1,19 +1,18 @@
 /**
  * The people of a group, in its card in Settings: everyone in it, by name
- * and role, and for its owners also each person's address, who may add
- * apps, the invitations still waiting, adding someone, and a dialog per
- * person to change their role or right to add apps or to remove them
- * (docs/mini-app-contract.md, section A6 "Groups and members", and the
- * owner's decision 3).
+ * and role, and for its owners also each person's address, the invitations
+ * still waiting, adding someone, and a dialog per person to change their
+ * role or to remove them (docs/architecture.md, "Groups, people and
+ * access", and the owner's decision 3).
  *
  * Someone on the server is added at once; anyone else is invited, if the
  * server lets this person invite (`canInvitePeople` in the session), and
  * joins when they first open Hearth.
  */
-import type { MemberPatch, Space, SpaceApps, SpaceInvitation, SpaceMember, SpaceMemberDetail, SpaceRole } from "@hearth/shared";
-import { Button, Dialog, DialogBody, Field, IconButton, Input, Row, Rows, Segmented, Switch, Tag } from "@hearth/sdk/web";
+import type { MemberPatch, Space, SpaceInvitation, SpaceMember, SpaceMemberDetail, SpacePeople, SpaceRole } from "@hearth/shared";
+import { Button, Dialog, DialogBody, Field, IconButton, Input, Row, Rows, Segmented, Tag } from "@hearth/sdk/web";
 import { Mail, UserCog, UserPlus, X } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Avatar } from "../components/avatar";
 import { CardFooter } from "../components/card";
 import { failureCode } from "../session/api";
@@ -25,7 +24,7 @@ import { useGroupChange } from "./queries";
 /** What happened to the last address an owner added, to say so under the list. */
 export type Added = { email: string; outcome: "added" | "invited" };
 
-export function People({ space, list }: { space: Space; list: SpaceApps | undefined }) {
+export function People({ space, people }: { space: Space; people: SpacePeople | undefined }) {
   const { t } = useI18n();
   const session = useSession();
   const owner = space.role === "owner";
@@ -33,7 +32,7 @@ export function People({ space, list }: { space: Space; list: SpaceApps | undefi
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState<Added | null>(null);
   const withdraw = useGroupChange(space.id, (email: string) => withdrawInvitation(space.id, email));
-  const detailOf = (id: string) => list?.members.find((member) => member.id === id);
+  const detailOf = (id: string) => people?.members.find((member) => member.id === id);
   // The person whose dialog is open, while they are in the group and this person owns it.
   const managed = owner ? space.members.find((member) => member.id === managing) : undefined;
   // When either stops, whoever made the change, the dialog is gone for good: it must not open
@@ -57,7 +56,7 @@ export function People({ space, list }: { space: Space; list: SpaceApps | undefi
           />
         ))}
         {owner
-          ? (list?.invitations ?? []).map((invitation) => (
+          ? (people?.invitations ?? []).map((invitation) => (
               <InvitationRow
                 key={invitation.email}
                 invitation={invitation}
@@ -111,7 +110,6 @@ function PersonRow(props: { member: SpaceMember; detail: SpaceMemberDetail | und
       </span>
       <span className="flex flex-none flex-wrap items-center justify-end gap-1">
         {member.role === "owner" ? <Tag>{t("groups.owner")}</Tag> : null}
-        {member.role === "member" && detail?.canAddApps ? <Tag>{t("groups.canAddApps")}</Tag> : null}
       </span>
       {onManage ? (
         <IconButton label={t("groups.manage", { name: member.name })} aria-haspopup="dialog" onClick={onManage}>
@@ -134,7 +132,6 @@ function InvitationRow(props: { invitation: SpaceInvitation; pending: boolean; o
       <span className="flex flex-none flex-wrap items-center justify-end gap-1">
         <Tag>{t("groups.invited")}</Tag>
         {invitation.role === "owner" ? <Tag>{t("groups.owner")}</Tag> : null}
-        {invitation.role === "member" && invitation.canAddApps ? <Tag>{t("groups.canAddApps")}</Tag> : null}
       </span>
       <IconButton label={t("groups.withdraw", { email: invitation.email })} disabled={pending} onClick={onWithdraw}>
         <X size={16} aria-hidden="true" />
@@ -159,11 +156,7 @@ function AddPersonForm({ space, onClose, onAdded, title }: { space: Space; onClo
   const session = useSession();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<SpaceRole>("member");
-  const [canAddApps, setCanAddApps] = useState(false);
-  const add = useGroupChange(space.id, () =>
-    addMember(space.id, { email: email.trim(), role, canAddApps: role === "member" ? canAddApps : undefined }),
-  );
-  const switchLabel = useId();
+  const add = useGroupChange(space.id, () => addMember(space.id, { email: email.trim(), role }));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -222,12 +215,6 @@ function AddPersonForm({ space, onClose, onAdded, title }: { space: Space; onClo
             ]}
           />
         </Field>
-        {role === "member" ? (
-          <div className="flex items-center gap-3">
-            <Switch aria-labelledby={switchLabel} checked={canAddApps} onCheckedChange={setCanAddApps} />
-            <span id={switchLabel}>{t("groups.canAddApps")}</span>
-          </div>
-        ) : null}
         <p className="text-xs text-fg-3">{session.canInvitePeople ? t("groups.addInviteHint") : t("groups.addExistingOnly")}</p>
         {problem ? (
           <p role="status" className="text-xs text-down">
@@ -246,20 +233,18 @@ function AddPersonForm({ space, onClose, onAdded, title }: { space: Space; onClo
 }
 
 /**
- * An owner's controls for one person in the group: their role and whether
- * they may add apps, each saved at once, and removing them. For the owner
- * themselves there is no "remove": leaving is at the foot of the card.
+ * An owner's controls for one person in the group: their role, saved at
+ * once, and removing them. For the owner themselves there is no "remove":
+ * leaving is at the foot of the card.
  */
 function ManageDialog(props: { space: Space; member: SpaceMember; detail: SpaceMemberDetail | undefined; isYou: boolean; onClose: () => void }) {
   const { space, member, detail, isYou, onClose } = props;
   const { t } = useI18n();
-  const switchLabel = useId();
   const [confirming, setConfirming] = useState(false);
   const change = useGroupChange(space.id, (patch: MemberPatch) => changeMember(space.id, member.id, patch));
   const remove = useGroupChange(space.id, () => removeMember(space.id, member.id));
   const title = t("groups.manageTitle", { name: member.name, group: space.name });
   const busy = change.isPending || remove.isPending;
-  const owner = member.role === "owner";
 
   const close = () => {
     change.reset();
@@ -314,18 +299,6 @@ function ManageDialog(props: { space: Space; member: SpaceMember; detail: SpaceM
               ]}
             />
           </Field>
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-3">
-              <Switch
-                aria-labelledby={switchLabel}
-                checked={owner || detail?.canAddApps === true}
-                disabled={owner || busy || !detail}
-                onCheckedChange={(canAddApps) => change.mutate({ canAddApps })}
-              />
-              <span id={switchLabel}>{t("groups.canAddApps")}</span>
-            </div>
-            {owner ? <span className="text-xs text-fg-3">{t("groups.canAddAppsHint")}</span> : null}
-          </div>
           {changeProblem ? (
             <p role="status" className="text-xs text-down">
               {changeProblem}

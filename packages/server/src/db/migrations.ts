@@ -428,4 +428,66 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE made_apps ADD COLUMN origin_revision INTEGER;
     `,
   },
+  {
+    // The platform of apps deleted, with its data, unexported (docs/quantified.md, "What goes"):
+    // all but Money's and GitHub Trending's, held until Hearth's own pages take them in. The only
+    // SQL that names held_apps beside this is in src/groups/members.ts.
+    id: 11,
+    name: "apps-deleted",
+    sql: `
+      -- Migration 11: the platform of apps deleted (docs/quantified.md). Money's and GitHub
+      -- Trending's installs are held, untouched, until migrations 15 and 17 move them; a group's
+      -- Trending is never moved, and goes when migration 18 drops the held tables.
+      CREATE TABLE held_apps (
+        space_id   TEXT NOT NULL REFERENCES spaces (id) ON DELETE CASCADE,
+        app_id     TEXT NOT NULL,
+        what       TEXT NOT NULL CHECK (what IN ('money', 'trending')),
+        created_by TEXT NOT NULL REFERENCES users (id),
+        PRIMARY KEY (space_id, app_id)
+      ) STRICT;
+
+      -- Held by what the app is: the built-in's template; an old install keyed 'trending'; or a
+      -- copy from the app center (origin_hash stays when its listing goes) of Money's or
+      -- Trending's shape, a copy of a copy among them.
+      INSERT INTO held_apps (space_id, app_id, what, created_by)
+      SELECT a.space_id, a.app_id,
+             CASE WHEN m.app_id IS NULL THEN 'trending'
+                  WHEN m.template IN ('money', 'trending') THEN m.template
+                  WHEN json_type(m.manifest, '$.collections.hidden.fields.githubId') IS NOT NULL THEN 'trending'
+                  ELSE 'money' END,
+             a.created_by
+        FROM space_apps a
+        LEFT JOIN made_apps m ON m.space_id = a.space_id AND m.app_id = a.app_id
+       WHERE (m.app_id IS NULL AND a.app_id = 'trending')
+          OR m.template IN ('money', 'trending')
+          OR (m.origin_hash IS NOT NULL
+              AND ((json_type(m.manifest, '$.collections.accounts.fields.currency') IS NOT NULL
+                    AND json_type(m.manifest, '$.collections.transactions.fields.kind') IS NOT NULL)
+                OR json_type(m.manifest, '$.collections.hidden.fields.githubId') IS NOT NULL));
+
+      -- The chat: every action entry is about apps, and so is every request to delete rows.
+      DELETE FROM chat_entries WHERE kind = 'action';
+      DROP TABLE chat_confirmations;
+
+      -- Every other app's data, children first: app_rows and app_settings are RESTRICT.
+      DELETE FROM app_rows WHERE NOT EXISTS
+        (SELECT 1 FROM held_apps h WHERE h.space_id = app_rows.space_id AND h.app_id = app_rows.app_id);
+      DELETE FROM app_settings WHERE NOT EXISTS
+        (SELECT 1 FROM held_apps h WHERE h.space_id = app_settings.space_id AND h.app_id = app_settings.app_id);
+      DELETE FROM app_access WHERE NOT EXISTS
+        (SELECT 1 FROM held_apps h WHERE h.space_id = app_access.space_id AND h.app_id = app_access.app_id);
+      DROP TABLE made_app_versions;
+      DROP TABLE made_apps;
+      DROP TABLE published_apps;
+      DROP TABLE app_jobs;
+      DROP TABLE app_prefs;
+      DELETE FROM space_apps WHERE NOT EXISTS
+        (SELECT 1 FROM held_apps h WHERE h.space_id = space_apps.space_id AND h.app_id = space_apps.app_id);
+      ALTER TABLE space_members DROP COLUMN can_add_apps;
+      ALTER TABLE space_invitations DROP COLUMN can_add_apps;
+    `,
+  },
 ];
+
+/** Migration 11, which deletes the apps' data: the server writes the file anew once it has applied it (database.ts). */
+export const APPS_DELETED = 11;

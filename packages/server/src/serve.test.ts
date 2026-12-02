@@ -1,11 +1,9 @@
 /**
- * The server as a process runs it (src/serve.ts): the built-in apps brought
- * up to date and the installs of the apps of releases before them moved at
- * start-up, what HEARTH_FETCH_STANDINS decides for the apps' fetches, a
- * server that cannot listen, a stop that closes the database, and a whole
- * process, as main.ts starts one.
+ * The server as a process runs it (src/serve.ts): what HEARTH_FETCH_STANDINS
+ * decides for the server's way out, a server that cannot listen, a stop
+ * that closes the database, and a whole process, as main.ts starts one.
  *
- * The apps' requests are answered by a file of stand-ins, and the global
+ * The server's requests are answered by a file of stand-ins, and the global
  * fetch answers this machine alone: a request that would leave it is
  * refused and counted, so nothing reaches a network whatever the wiring
  * does.
@@ -19,13 +17,11 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Session } from "@hearth/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FetchError } from "./apps/fetch";
-import { fakeClock } from "./apps/test-clock";
-import { install, NOW } from "./apps/test-world";
 import type { Config } from "./config";
 import { migrate, openDatabase, type Db } from "./db/database";
-import { createUserWithPersonalSpace } from "./db/people";
+import { FetchError, fetchFor, type FetchResponse } from "./outbound";
 import { startServer, STOP_LIMIT_MS, unhandledRejectionLine, type RunningServer } from "./serve";
+import { fakeClock } from "./test-clock";
 import { OWNER_EMAIL, testConfig } from "./testing";
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -73,8 +69,8 @@ afterEach(async () => {
 
 /**
  * A server on this machine, at a port of its own unless one is given,
- * signed in as the owner, its apps answered from the stand-in file unless
- * the overrides say otherwise: started, and not listening yet.
+ * signed in as the owner, its requests answered from the stand-in file
+ * unless the overrides say otherwise: started, and not listening yet.
  */
 function launch(overrides: Partial<Config> = {}): RunningServer {
   const config = testConfig({
@@ -118,18 +114,15 @@ async function personalSpace(): Promise<string> {
   return own.id;
 }
 
-/** GitHub Trending, a built-in app that names a host, added to the owner's own space; its address. */
-async function trending(): Promise<string> {
-  const spaceId = await personalSpace();
-  const added = await call<{ appId: string }>("POST", `/api/spaces/${spaceId}/catalog/trending`, {});
-  expect(added.status).toBe(201);
-  return `/api/spaces/${spaceId}/apps/${added.body.appId}`;
+/** A search through the server's own way out, as GitHub Trending's will be made. */
+function search(server: RunningServer): Promise<FetchResponse> {
+  return fetchFor(server.outbound, { signal: new AbortController().signal })(`${SEARCH}?q=stars`, {
+    headers: { accept: "application/json" },
+  });
 }
 
-type Fetched = { ok: boolean; status: number; text: string } | { error: { code: string; message: string } };
-
 describe("starting", () => {
-  it("listens on this machine, and says that sign-in is off and that apps reach no network", async () => {
+  it("listens on this machine, and says that sign-in is off and that it reaches no network", async () => {
     const server = launch();
     await listened(server);
     expect(lines).toContain(`info: Hearth test is listening on ${base}`);
@@ -137,34 +130,9 @@ describe("starting", () => {
       `warn: Sign-in is switched off (HEARTH_AUTH=dev): every request is treated as ${OWNER_EMAIL}. Never use this on a server.`,
     );
     expect(lines).toContain(
-      `warn: Apps reach no network (HEARTH_FETCH_STANDINS): every fetch of an app is answered from the stand-ins in ${standIns}. This is for end-to-end tests only.`,
+      `warn: Hearth reaches no network (HEARTH_FETCH_STANDINS): every request it makes is answered from the stand-ins in ${standIns}. This is for end-to-end tests only.`,
     );
     expect((await call<{ ok: boolean }>("GET", "/api/health")).body).toEqual({ ok: true, version: "test" });
-  });
-
-  it("moves the installs a release before the built-in apps left to them, once, and says so", async () => {
-    const owner = createUserWithPersonalSpace(db, { email: OWNER_EMAIL, locale: "en" });
-    const { id: spaceId } = db.prepare("SELECT id FROM spaces WHERE created_by = ?").get(owner.id) as { id: string };
-    install(db, spaceId, "grocery", owner.id);
-    db.prepare(
-      `INSERT INTO app_rows (id, space_id, app_id, collection, data, created_by, updated_by, created_at, updated_at)
-       VALUES ('r-milk', ?, 'grocery', 'items', '{"name":"Milk","aisle":"","done":false}', ?, ?, ?, ?)`,
-    ).run(spaceId, owner.id, owner.id, NOW, NOW);
-    // An install whose row the built-in app would not take stays as it was, and that is said too.
-    install(db, spaceId, "ideas", owner.id);
-    db.prepare(
-      `INSERT INTO app_rows (id, space_id, app_id, collection, data, created_by, updated_by, created_at, updated_at)
-       VALUES ('r-odd', ?, 'ideas', 'ideas', '{"words":"not an idea"}', ?, ?, ?, ?)`,
-    ).run(spaceId, owner.id, owner.id, NOW, NOW);
-
-    await start();
-    const moved = lines.filter((line) => line.startsWith("info: Moved the app"));
-    expect(moved).toEqual([expect.stringMatching(new RegExp(`^info: Moved the app "grocery" of space ${spaceId} to the built-in app \\(m-[a-z0-9]{10}\\)\\.$`))]);
-    expect(lines).toContainEqual(expect.stringMatching(new RegExp(`^error: Could not move the app "ideas" of space ${spaceId}: `)));
-    const session = (await call<Session>("GET", "/api/session")).body;
-    expect(session.apps).toEqual([expect.objectContaining({ spaceId, made: true, template: "grocery" })]);
-    const rows = await call<{ rows: { name: string }[] }>("GET", `/api/spaces/${spaceId}/apps/${session.apps[0]!.id}/rows/items`);
-    expect(rows.body.rows.map((row) => row.name)).toEqual(["Milk"]);
   });
 
   it("cannot listen where something else does: the start fails, and a stop closes the database all the same", async () => {
@@ -183,22 +151,19 @@ describe("starting", () => {
   });
 });
 
-describe("the apps' way out", () => {
-  it("answers an app's fetch from the stand-in file", async () => {
-    await start();
-    const app = await trending();
-    const fetched = await call<Fetched>("POST", `${app}/fetch`, { url: `${SEARCH}?q=stars`, headers: { accept: "application/json" } });
-    expect(fetched).toMatchObject({ status: 200, body: { ok: true, status: 200 } });
-    expect(JSON.parse((fetched.body as { text: string }).text)).toEqual({ items: [{ full_name: "sample/one" }, { full_name: "sample/two" }] });
+describe("the server's way out", () => {
+  it("answers from the stand-in file", async () => {
+    const server = await start();
+    const answer = await search(server);
+    expect(answer).toMatchObject({ status: 200, ok: true });
+    expect(answer.json()).toEqual({ items: [{ full_name: "sample/one" }, { full_name: "sample/two" }] });
     expect(lines.filter((line) => line.startsWith("error:"))).toEqual([]);
   });
 
   it("without stand-ins, goes to the network, which here refuses: nothing is answered from a file", async () => {
-    await start({ fetchStandIns: null });
-    expect(lines.filter((line) => line.includes("reach no network"))).toEqual([]);
-    const app = await trending();
-    const fetched = await call<Fetched>("POST", `${app}/fetch`, { url: `${SEARCH}?q=stars` });
-    expect(fetched).toMatchObject({ status: 502, body: { error: { code: "network" } } });
+    const server = await start({ fetchStandIns: null });
+    expect(lines.filter((line) => line.includes("reaches no network"))).toEqual([]);
+    await expect(search(server)).rejects.toMatchObject({ code: "network" });
     // The one request went to the global fetch, which these tests refuse for every host but this machine.
     expect(outside).toEqual([`${SEARCH}?q=stars`]);
     outside = [];
@@ -218,12 +183,11 @@ describe("the apps' way out", () => {
       String(input).startsWith(SEARCH) ? realFetch(hostAt, init) : refusing(input, init),
     );
     try {
-      await start({ fetchStandIns: null });
-      const app = await trending();
-      const fetched = await call<Fetched>("POST", `${app}/fetch`, { url: `${SEARCH}?q=stars` });
-      // The route read the answer's status and its body.
-      expect(fetched).toMatchObject({ status: 200, body: { ok: true, status: 200 } });
-      expect(JSON.parse((fetched.body as { text: string }).text)).toEqual({ items: [{ full_name: "sample/real" }] });
+      const server = await start({ fetchStandIns: null });
+      const answer = await search(server);
+      // The way out read the answer's status and its body.
+      expect(answer).toMatchObject({ status: 200, ok: true });
+      expect(answer.json()).toEqual({ items: [{ full_name: "sample/real" }] });
       expect(lines.filter((line) => line.startsWith("error:"))).toEqual([]);
     } finally {
       await new Promise<void>((resolve) => host.close(() => resolve()));
@@ -338,6 +302,9 @@ describe("a server process", () => {
       try {
         await vi.waitFor(() => expect(output()).toContain(`is listening on ${base}`), { timeout: 30_000, interval: 50 });
         expect(output()).toMatch(/Applied database migration 1 /);
+        // Migration 11 was among them: the file was written anew before the server listened.
+        expect(output().indexOf("Wrote the database file anew")).toBeGreaterThan(output().indexOf("Applied database migration 11 "));
+        expect(output().indexOf("Wrote the database file anew")).toBeLessThan(output().indexOf("is listening on"));
         expect((await call<{ ok: boolean }>("GET", "/api/health")).body).toMatchObject({ ok: true });
         expect((await personalSpace()).length).toBeGreaterThan(0);
 

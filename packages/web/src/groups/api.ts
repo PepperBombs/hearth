@@ -1,22 +1,22 @@
 /**
- * The calls the shell makes about groups, the people in them and who can
- * use which app (docs/mini-app-contract.md, section A8). Shapes are in
- * @hearth/shared; answers that carry a body are checked against them.
- * Routes without a body in their answer are followed by loading the
- * session (and the owners' list) again.
+ * The calls the shell makes about groups and the people in them
+ * (docs/architecture.md, "Groups, people and access"), and about what the
+ * assistant may do in a space. Shapes are in @hearth/shared; answers that
+ * carry a body are checked against them. Routes without a body in their
+ * answer are followed by loading the session (and the group's people)
+ * again.
  */
 import {
   addMemberResponseSchema,
-  spaceAppsSchema,
+  spacePeopleSchema,
   spaceSchema,
   type AddMemberRequest,
   type AddMemberResponse,
-  type AppAccessRequest,
   type LeaveGroupRequest,
   type MemberAccess,
   type MemberPatch,
   type Space,
-  type SpaceApps,
+  type SpacePeople,
 } from "@hearth/shared";
 import { ApiRequestError, request } from "../session/api";
 
@@ -52,7 +52,7 @@ export async function addMember(spaceId: string, body: AddMemberRequest): Promis
   return parsed.data;
 }
 
-/** PATCH .../members/:userId: a member's role, or whether they may add apps. */
+/** PATCH .../members/:userId: a member's role. */
 export async function changeMember(spaceId: string, memberId: string, patch: MemberPatch): Promise<void> {
   await request(spaceAddress(spaceId, `members/${encodeURIComponent(memberId)}`), {
     method: "PATCH",
@@ -77,24 +77,15 @@ export async function withdrawInvitation(spaceId: string, email: string): Promis
   await request(spaceAddress(spaceId, "invitations"), { method: "DELETE", headers: JSON_HEADERS, body: JSON.stringify({ email }) });
 }
 
-/** GET .../apps: the owners' list of the space's apps, who can use each, and everyone in it. */
-export async function fetchSpaceApps(spaceId: string, signal?: AbortSignal): Promise<SpaceApps> {
-  const response = await request(spaceAddress(spaceId, "apps"), { signal });
-  const parsed = spaceAppsSchema.safeParse(await readJson(response));
-  if (!parsed.success) throw new ApiRequestError("invalid_response", response.status, "The list of the space's apps did not match the expected shape.");
+/** GET .../people: everyone in a group with their address, the invitations, and how much of Money's it holds. Owners only. */
+export async function fetchPeople(spaceId: string, signal?: AbortSignal): Promise<SpacePeople> {
+  const response = await request(spaceAddress(spaceId, "people"), { signal });
+  const parsed = spacePeopleSchema.safeParse(await readJson(response));
+  if (!parsed.success) throw new ApiRequestError("invalid_response", response.status, "The group's people did not match the expected shape.");
   return parsed.data;
 }
 
-/** PUT .../apps/:appId/access: what every member gets, and exceptions for single members. */
-export async function setAppAccess(spaceId: string, appId: string, body: AppAccessRequest): Promise<void> {
-  await request(spaceAddress(spaceId, `apps/${encodeURIComponent(appId)}/access`), {
-    method: "PUT",
-    headers: JSON_HEADERS,
-    body: JSON.stringify(body),
-  });
-}
-
-/** PUT .../assistant: what an assistant may do in the space (docs/mini-app-contract.md, section F). Owners only. */
+/** PUT .../assistant: what an assistant may do in the space (docs/chat.md, "The assistant's switches"). Owners only. */
 export async function setAssistantLevel(spaceId: string, level: MemberAccess): Promise<void> {
   await request(spaceAddress(spaceId, "assistant"), {
     method: "PUT",

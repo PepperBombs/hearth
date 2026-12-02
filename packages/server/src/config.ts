@@ -39,9 +39,10 @@ export type Config = {
   groupPolicy: GroupPolicy;
   version: string;
   /**
-   * Absolute path of a JSON file of stand-in answers for every fetch of an
-   * app (`hearth.fetch`), so that nothing reaches the network, or null. For
-   * end-to-end tests, and only with HEARTH_AUTH=dev (src/apps/fetch.ts).
+   * Absolute path of a JSON file of stand-in answers for every request the
+   * server makes to another host, so that nothing reaches the network, or
+   * null. For end-to-end tests, and only with HEARTH_AUTH=dev
+   * (src/outbound.ts).
    */
   fetchStandIns: string | null;
   /**
@@ -99,8 +100,8 @@ type SettingName = (typeof SETTING_NAMES)[number];
  * Names a config file may still hold although the server no longer reads
  * them, so that a file written for an earlier release does not stop this
  * one: HEARTH_APPS_DIR, which named the folders of mini-apps a build took
- * in, and HEARTH_JOBS, which switched their jobs on or off. Every app is
- * made in Hearth now, and none runs a job.
+ * in, and HEARTH_JOBS, which switched their jobs on or off. Hearth has had
+ * no mini-apps since November 2026, and no apps at all since December.
  */
 const IGNORED_NAMES: readonly string[] = ["HEARTH_APPS_DIR", "HEARTH_JOBS"];
 
@@ -285,12 +286,12 @@ export function loadConfig(
     if (devUser) auth = { mode: "dev", devUser };
   }
 
-  // Stand-ins answer for every host an app may reach. Only a server that
+  // Stand-ins answer for every host the server may reach. Only a server that
   // signs everyone in without checking, and so listens on loopback alone,
   // may have them: a real server can never be given made-up answers.
   if (settings.HEARTH_FETCH_STANDINS && settings.HEARTH_AUTH !== "dev") {
     problems.push(
-      "HEARTH_FETCH_STANDINS answers every fetch of an app from a file, which is for end-to-end tests, so it needs HEARTH_AUTH=dev. A real server fetches from the hosts themselves: leave it unset.",
+      "HEARTH_FETCH_STANDINS answers every request the server makes to another host from a file, which is for end-to-end tests, so it needs HEARTH_AUTH=dev. A real server asks the hosts themselves: leave it unset.",
     );
   }
 

@@ -1,49 +1,26 @@
 /**
- * The desktop sidebar: the pages it leads to, the Apps page among them,
- * and what it says under a space that has nothing to open.
+ * The desktop sidebar and the phone's tab bar: the pages they lead to, and
+ * which of them is marked as the one open. Hearth has no apps to list
+ * since December 2026 (docs/quantified.md).
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
-import type { AppSummary, Session } from "@hearth/shared";
+import type { Session } from "@hearth/shared";
 import { PreferencesProvider } from "../../session/preferences";
 import { SessionContext } from "../../session/session";
 import { Shell } from "./shell";
 import { ROUTER_OPTIONS } from "../../lib/router";
 
-function app(id: string, spaceId: string, extra: Partial<AppSummary> = {}): AppSummary {
-  return {
-    id,
-    spaceId,
-    name: { en: id[0]!.toUpperCase() + id.slice(1), zh: id },
-    description: { en: "A sample app", zh: "示例应用" },
-    icon: "box",
-    color: "green",
-    widgetSize: "small",
-    access: "edit",
-    enabled: true,
-    pinned: false,
-    hasPage: true,
-    ...extra,
-  };
-}
-
 const me = { id: "u1", name: "Sam Example", role: "owner" as const };
 const session: Session = {
   user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "light" },
   spaces: [
-    { id: "p", kind: "personal", name: "", role: "owner", canAddApps: true, assistant: "none", members: [me] },
-    { id: "f", kind: "group", name: "Family", role: "owner", canAddApps: true, assistant: "none", members: [me] },
-    { id: "b", kind: "group", name: "Book club", role: "owner", canAddApps: true, assistant: "none", members: [me] },
-    { id: "w", kind: "group", name: "Work", role: "owner", canAddApps: true, assistant: "none", members: [me] },
+    { id: "p", kind: "personal", name: "", role: "owner", canAddApps: false, assistant: "none", members: [me] },
+    { id: "f", kind: "group", name: "Family", role: "owner", canAddApps: false, assistant: "none", members: [me] },
   ],
-  apps: [
-    app("feed", "p"),
-    app("grocery", "f"),
-    // The book club's one app is switched off: for this person it has none.
-    app("notes", "b", { enabled: false }),
-  ],
+  apps: [],
   canCreateGroups: false,
   canInvitePeople: false,
   version: "dev",
@@ -72,58 +49,53 @@ function renderShell(value: Session = session) {
 }
 
 const sidebar = () => screen.getByRole("navigation", { name: "Main" });
+const tabs = () => screen.getByRole("navigation", { name: "Tabs" });
 const current = (link: HTMLElement) => link.getAttribute("aria-current") === "page";
 
 describe("the sidebar", () => {
-  it("leads to the Apps page, where apps are added, and marks it while it is open", () => {
+  it("leads to the dashboard, the chat and Settings, and marks the one open", () => {
     renderShell();
-    const apps = within(sidebar()).getByRole("link", { name: "Apps" });
-    expect(apps.getAttribute("href")).toBe("/apps");
-    expect(current(apps)).toBe(false);
+    expect(within(sidebar()).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Dashboard", "/"],
+      ["Chat", "/chat"],
+      ["Settings", "/settings"],
+    ]);
+    expect(current(within(sidebar()).getByRole("link", { name: "Dashboard" }))).toBe(true);
 
-    fireEvent.click(apps);
-    expect(screen.getByTestId("where").textContent).toBe("/apps");
-    expect(current(within(sidebar()).getByRole("link", { name: "Apps" }))).toBe(true);
-
-    // An app's own page is marked by the app's own link, not by "Apps".
-    fireEvent.click(within(sidebar()).getByRole("link", { name: "Grocery" }));
-    expect(screen.getByTestId("where").textContent).toBe("/apps/f/grocery");
-    expect(current(within(sidebar()).getByRole("link", { name: "Grocery" }))).toBe(true);
-    expect(current(within(sidebar()).getByRole("link", { name: "Apps" }))).toBe(false);
+    fireEvent.click(within(sidebar()).getByRole("link", { name: "Chat" }));
+    expect(screen.getByTestId("where").textContent).toBe("/chat");
+    expect(current(within(sidebar()).getByRole("link", { name: "Chat" }))).toBe(true);
+    expect(current(within(sidebar()).getByRole("link", { name: "Dashboard" }))).toBe(false);
   });
 
-  it("keeps the phone's Apps tab lit on an app's page", () => {
+  it("lists no apps, and leads to no Apps page", () => {
     renderShell();
-    const tabs = () => screen.getByRole("navigation", { name: "Tabs" });
-    expect(within(tabs()).getAllByRole("link").map((link) => link.textContent)).toEqual(["Home", "Apps", "Me"]);
-    expect(current(within(tabs()).getByRole("link", { name: "Apps" }))).toBe(false);
-
-    fireEvent.click(within(sidebar()).getByRole("link", { name: "Grocery" }));
-    expect(current(within(tabs()).getByRole("link", { name: "Apps" }))).toBe(true);
-    fireEvent.click(within(tabs()).getByRole("link", { name: "Home" }));
-    expect(current(within(tabs()).getByRole("link", { name: "Apps" }))).toBe(false);
-  });
-
-  it("says a space has no apps only when it has none switched on", () => {
-    renderShell();
-    const section = (name: string) => within(sidebar()).getByRole("region", { name });
-
-    expect(within(section("Personal")).getByRole("link", { name: "Feed" })).toBeTruthy();
-    expect(within(section("Personal")).queryByText("No apps yet")).toBeNull();
-
-    expect(within(section("Family")).getByRole("link", { name: "Grocery" })).toBeTruthy();
-    expect(within(section("Family")).queryByText("No apps yet")).toBeNull();
-
-    // Switched off is hidden for this person, as everywhere but the Apps page.
-    expect(within(section("Book club")).getByText("No apps yet")).toBeTruthy();
-    expect(within(section("Work")).getByText("No apps yet")).toBeTruthy();
+    expect(within(sidebar()).queryByRole("link", { name: "Apps" })).toBeNull();
+    expect(within(sidebar()).queryByRole("region")).toBeNull();
+    expect(within(sidebar()).queryByText("No apps yet")).toBeNull();
   });
 
   it("speaks Chinese", () => {
     window.localStorage.setItem("hearth.locale", "zh");
     renderShell({ ...session, user: { ...session.user, locale: "zh" } });
     const nav = screen.getByRole("navigation", { name: "主导航" });
-    expect(within(nav).getByRole("link", { name: "应用" }).getAttribute("href")).toBe("/apps");
-    expect(within(within(nav).getByRole("region", { name: "Work" })).getByText("还没有应用")).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: "对话" }).getAttribute("href")).toBe("/chat");
+    expect(within(nav).queryByRole("link", { name: "应用" })).toBeNull();
+    window.localStorage.removeItem("hearth.locale");
+  });
+});
+
+describe("the phone's tab bar", () => {
+  it("is Home, Search and Me, Home lit on the dashboard alone", () => {
+    renderShell();
+    expect(within(tabs()).getAllByRole("link").map((link) => link.textContent)).toEqual(["Home", "Me"]);
+    expect(within(tabs()).getByRole("button", { name: "Search" })).toBeTruthy();
+    expect([...tabs().children].map((tab) => tab.textContent)).toEqual(["Home", "Search", "Me"]);
+    expect(current(within(tabs()).getByRole("link", { name: "Home" }))).toBe(true);
+
+    fireEvent.click(within(tabs()).getByRole("link", { name: "Me" }));
+    expect(screen.getByTestId("where").textContent).toBe("/settings");
+    expect(current(within(tabs()).getByRole("link", { name: "Home" }))).toBe(false);
+    expect(current(within(tabs()).getByRole("link", { name: "Me" }))).toBe(true);
   });
 });

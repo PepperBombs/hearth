@@ -54,11 +54,13 @@ export const SHARED_DB_DIR = join(tmpdir(), `hearth-e2e-${base}`);
 export const SHARED_DB = join(SHARED_DB_DIR, "hearth.db");
 
 /**
- * The stand-in answers for every fetch an app makes through the server
- * (`hearth.fetch`, HEARTH_FETCH_STANDINS), in every copy: one file, beside
- * the owner's and the member's database, so that it goes when the owner's
- * copy starts. Until a test writes it with `writeStandIns`, every such
- * fetch fails as the network would, so no app reaches the hosts it names.
+ * The stand-in answers for every request the server makes to an outside
+ * host (packages/server/src/outbound.ts, HEARTH_FETCH_STANDINS), in every
+ * copy: one file, beside the owner's and the member's database, so that it
+ * goes when the owner's copy starts. Until a test writes it with
+ * `writeStandIns`, every such request fails as the network would, so no
+ * copy reaches a real host. Nothing makes one until GitHub Trending's
+ * searches come back (docs/quantified.md, step 8).
  */
 export const STAND_INS = join(SHARED_DB_DIR, "stand-ins.json");
 
@@ -73,8 +75,8 @@ export const WITH_REAL_SERVER = process.env.HEARTH_E2E_SERVER !== "0";
  * web app, with sign-in switched off: every request it answers is from
  * `devUser`. The server's owner is always OWNER_EMAIL.
  *
- * No app it holds reaches the network: the file of stand-in answers,
- * STAND_INS, answers every fetch (HEARTH_FETCH_STANDINS, which only a
+ * It reaches no outside host: the file of stand-in answers, STAND_INS,
+ * answers every request it makes (HEARTH_FETCH_STANDINS, which only a
  * server in dev mode accepts), and its chat asks the stand-in model at
  * MODEL_URL, whatever model a person chose (HEARTH_MODEL_STANDIN, likewise).
  */

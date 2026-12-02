@@ -4,29 +4,28 @@ What the server and the web app share besides their API contract: the rules
 every app's manifest keeps to, and Hearth's UI kit. It imports no other
 Hearth package.
 
-Every app in Hearth is made in Hearth ([docs/platform.md](../../docs/platform.md)):
-a manifest and one HTML page, kept in the database and run in the browser's
-sandbox. Mini-apps are no longer written against this package or built into
-a release: version 0.2.0 removed what they were written with (`defineApp`,
-the server side, the hooks of a widget and a page, the tests of an app) and
-the `hearth-apps` command.
+Hearth has no apps since December 2026: the owner deleted them
+([docs/quantified.md](../../docs/quantified.md), step 2), so nothing but this
+package's own tests checks a manifest against the rules below any more.
+What follows describes them as they were. In step 3 the UI kit moves into
+`packages/web` and this package goes. Mini-apps were written against it
+until version 0.2.0 removed what they were written with (`defineApp`, the
+server side, the hooks of a widget and a page, the tests of an app) and the
+`hearth-apps` command.
 
 ## What is here
 
 | Import | Holds | Used by |
 |---|---|---|
-| `@hearth/sdk` | The manifest types (`Manifest`, `Setting`, `Localized`), the lists of allowed names with their types (`APP_ICONS`, `APP_COLORS`, `SPACE_KINDS`, `WIDGET_SIZES`, `SETTING_SCOPES`) and `APP_ID_PATTERN`. Imports nothing. | The server and the web app. |
-| `@hearth/sdk/manifest-schema` | `manifestSchema`, the run-time check of a manifest, and `settingValueProblems`, which says whether a value fits a setting. | The server (`checkMadeManifest`, the settings routes) and the web app's settings form. |
+| `@hearth/sdk` | The manifest types (`Manifest`, `Setting`, `Localized`), the lists of allowed names with their types (`APP_ICONS`, `APP_COLORS`, `SPACE_KINDS`, `WIDGET_SIZES`, `SETTING_SCOPES`) and `APP_ID_PATTERN`. Imports nothing. | The web app's tests (`APP_COLORS` in its contrast test). |
+| `@hearth/sdk/manifest-schema` | `manifestSchema`, the run-time check of a manifest, and `settingValueProblems`, which says whether a value fits a setting. | Nothing since December 2026. |
 | `@hearth/sdk/web` | The UI kit: `Button`, `IconButton`, `Input`, `Field`, `Switch`, `Checkbox`, `Chip`, `Tag`, `Segmented`, `Rows`, `Row`, `EmptyState`, `Dialog`, `DialogBody`, `Icon`, and the class helpers `buttonClass` and `chipClass`. | The web app's shell. |
 
 ## A manifest
 
-An app made in Hearth has a manifest of its own shape
-(`packages/server/src/made/manifest.ts`). The server works out this one from
-it (`asSdkManifest`) and checks it with `manifestSchema`
-(`checkMadeManifest`), so that the app's settings and hosts follow exactly
-the rules below, and Hearth's settings dialog and settings routes serve it
-like any app.
+An app made in Hearth had a manifest of its own shape, from which the
+server worked out this one and checked it with `manifestSchema`, so that
+the app's settings and hosts followed exactly the rules below.
 
 ```ts
 import type { Manifest } from "@hearth/sdk";
@@ -60,8 +59,8 @@ const manifest: Manifest = {
   wildcard or IP address, and no name of the local network (`localhost`,
   `printer.local`, anything ending in `.localhost`, `.local`, `.internal` or
   `.home.arpa`). Whoever adds the app is told, in the dialog that adds it.
-  Leave it out for an app that fetches nothing; only a built-in app names
-  hosts (docs/platform.md).
+  Leave it out for an app that fetches nothing; only a built-in app named
+  hosts.
 - `spaces` (the kinds of space an app is for) and `messages` (interface
   strings with {placeholders}) are still checked, but an app made in Hearth
   leaves both out: it lives in the space it was made in, and its page holds

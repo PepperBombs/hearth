@@ -6,15 +6,12 @@ import { Dialog } from "@hearth/sdk/web";
 import type { PlainMessageKey } from "../../i18n";
 import { HTML_LANG } from "../../i18n/locale";
 import { useI18n, usePreferences } from "../../session/preferences";
-import { useSession } from "../../session/session";
-import { AppIcon } from "../app-icon";
 import { useSwitcher } from "../shell/switcher-state";
 import { buildSwitcherItems, type SwitcherGroup, type SwitcherItem } from "./items";
 import { matchScore } from "./match";
 
 const GROUPS: ReadonlyArray<{ id: SwitcherGroup; heading: PlainMessageKey }> = [
   { id: "pages", heading: "switcher.groupPages" },
-  { id: "apps", heading: "switcher.groupApps" },
   { id: "actions", heading: "switcher.groupActions" },
 ];
 
@@ -22,14 +19,13 @@ const GROUPS: ReadonlyArray<{ id: SwitcherGroup; heading: PlainMessageKey }> = [
 const filter = (_value: string, search: string, keywords?: string[]) => matchScore(keywords ?? [], search);
 
 function itemIcon(item: SwitcherItem): ReactNode {
-  if (item.app) return <AppIcon icon={item.app.icon} color={item.app.color} />;
   if (item.target.kind === "toggle-locale") return <Globe size={16} aria-hidden="true" className="text-fg-3" />;
   if (item.group === "actions") return <SunMoon size={16} aria-hidden="true" className="text-fg-3" />;
   return <ArrowRight size={16} aria-hidden="true" className="text-fg-3" />;
 }
 
 /**
- * The quick switcher: one box that finds pages, apps and actions in either
+ * The quick switcher: one box that finds pages and actions in either
  * language. Opened with Ctrl+K or Cmd+K, the sidebar's search button, or the
  * Search tab. On phones it fills the screen.
  */
@@ -52,7 +48,6 @@ export function QuickSwitcher() {
 }
 
 function SwitcherPanel({ close }: { close: () => void }) {
-  const session = useSession();
   const { locale, t, resolvedTheme, toggleTheme, setTheme, toggleLocale } = usePreferences();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
@@ -61,8 +56,8 @@ function SwitcherPanel({ close }: { close: () => void }) {
   useEffect(() => inputRef.current?.focus(), []);
 
   const items = useMemo(
-    () => buildSwitcherItems({ session, locale, resolvedTheme, t }),
-    [session, locale, resolvedTheme, t],
+    () => buildSwitcherItems({ locale, resolvedTheme, t }),
+    [locale, resolvedTheme, t],
   );
 
   const run = (item: SwitcherItem) => {
