@@ -457,6 +457,57 @@ describe("migration 15 on groups' Moneys", () => {
     expect(sessionSchema.parse(await (await call("sam@example.com", "/api/session")).json()).spaces.every((space) => space.held === undefined)).toBe(true);
     expect(errors).toEqual([]);
   });
+
+  it("follows each member's exception: whoever one kept out of Money sees nothing, and whoever could only open it does not log", async () => {
+    const db = serverAt14();
+    // Every member could open the kids' fund but Kim, kept out; Lin could change it.
+    heldMoney(db, "family", "m-fam-a", "u-sam", { access: "view", exceptions: { "u-kim": "none", "u-lin": "edit" } }).account(
+      { name: "Kids' fund", type: "savings", currency: "USD", opening: 50, openedOn: "2026-11-01", archived: false },
+      at(1, 8),
+    );
+    // Every member could change the house account but Lin, who could only open it.
+    heldMoney(db, "family", "m-fam-b", "u-sam", { access: "edit", exceptions: { "u-lin": "view" } }).account(
+      { name: "House", type: "checking", currency: "CNY", opening: 100, openedOn: "2026-11-01", archived: false },
+      at(1, 8),
+    );
+    // Every member could open the holiday account; Lin alone could change it.
+    heldMoney(db, "family", "m-fam-c", "u-sam", { access: "view", exceptions: { "u-lin": "edit" } }).account(
+      { name: "Holiday", type: "savings", currency: "USD", opening: 20, openedOn: "2026-11-01", archived: false },
+      at(1, 8),
+    );
+    migrate(db);
+    expect(metricsIn(db, "family").map(({ id, name, seenBy, loggers }) => ({ id, name, seenBy, loggers }))).toEqual([
+      { id: "k-u000000001", name: "Kids' fund", seenBy: "listed", loggers: "members" },
+      { id: "k-u000000002", name: "House", seenBy: "members", loggers: "owners" },
+      { id: "k-u000000003", name: "Holiday", seenBy: "members", loggers: "owners" },
+    ]);
+    expect(all(db, "SELECT metric_id AS metricId, user_id AS userId, may_log AS mayLog FROM metric_people ORDER BY metric_id, user_id")).toEqual([
+      { metricId: "k-u000000001", userId: "u-lin", mayLog: 1 },
+      { metricId: "k-u000000002", userId: "u-kim", mayLog: 1 },
+      { metricId: "k-u000000003", userId: "u-lin", mayLog: 1 },
+    ]);
+
+    const { app, errors } = testApp({ db, config: testConfig(), now: () => new Date("2026-12-02T04:00:00.000Z") });
+    const call = (who: string, path: string, init: RequestInit = {}) =>
+      app.request(`http://hearth.example.com${path}`, { ...init, headers: as(who, init.body ? { "content-type": "application/json" } : {}) });
+    const seen = async (who: string) =>
+      ((await (await call(who, "/api/spaces/family/metrics")).json()) as { metrics: { id: string }[] }).metrics.map((metric) => metric.id);
+    const update = async (who: string, metricId: string) =>
+      (
+        await call(who, "/api/spaces/family/balances", {
+          method: "POST",
+          body: JSON.stringify({ day: "2026-12-01", balances: [{ metricId, value: 100, key: `${who}-${metricId}` }] }),
+        })
+      ).status;
+    expect(await seen("lin@example.com")).toEqual(["k-u000000001", "k-u000000002", "k-u000000003"]);
+    expect(await seen("kim@example.com")).toEqual(["k-u000000002", "k-u000000003"]);
+    expect((await call("kim@example.com", "/api/spaces/family/metrics/k-u000000001/entries")).status).toBe(404);
+    expect([await update("lin@example.com", "k-u000000001"), await update("lin@example.com", "k-u000000002"), await update("lin@example.com", "k-u000000003")]).toEqual([
+      201, 403, 201,
+    ]);
+    expect([await update("kim@example.com", "k-u000000002"), await update("kim@example.com", "k-u000000003")]).toEqual([201, 403]);
+    expect(errors).toEqual([]);
+  });
 });
 
 /* -------------------------------------------------------------------------
@@ -483,6 +534,31 @@ describe("migration 15, whatever Money's store took", () => {
     ]);
     expect(all(db, "SELECT day, value FROM entries WHERE space_id = 's-kim' AND metric_id = 'k-u000000002'")).toEqual([{ day: "2026-11-01", value: 0 }]);
     expect(all(db, "SELECT tag, note FROM entries WHERE space_id = 's-kim' AND source_key LIKE 'm-kim-tra-%'")).toEqual([{ tag: "food", note: null }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("leaves out amounts of 10^12 cents or more however large, below zero too, and counts them", () => {
+    const db = serverAt14();
+    const money = heldMoney(db, "s-kim", "m-kim", "u-kim");
+    const wallet = money.account({ name: "Wallet", type: "cash", currency: "USD", opening: 10, openedOn: "2026-11-01" }, at(1, 8));
+    // An opening owed beyond any balance is not carried: the account starts at 0.
+    const loan = money.account({ name: "Loan", type: "loan", currency: "USD", opening: -1e17, openedOn: "2026-11-01" }, at(1, 9));
+    // Amounts whose cents fall below the smallest whole number SQLite keeps, or beyond any number at all.
+    money.tx({ date: "2026-11-02", kind: "expense", amount: 1e17, account: wallet }, at(2, 8));
+    money.tx({ date: "2026-11-02", kind: "adjust", amount: -1e17, account: wallet }, at(2, 9));
+    money.tx({ date: "2026-11-02", kind: "transfer", amount: 1e17, account: wallet, toAccount: loan, toAmount: 5 }, at(2, 10));
+    money.tx({ date: "2026-11-02", kind: "expense", amount: 1e307, account: wallet }, at(2, 11));
+    money.tx({ date: "2026-11-02", kind: "adjust", amount: -1e307, account: wallet }, at(2, 12));
+    money.balance({ account: wallet, date: "2026-11-03", balance: -1e17 }, at(3, 8));
+    money.tx({ date: "2026-11-04", kind: "income", amount: 2.5, account: wallet }, at(4, 8));
+    migrate(db, upTo(MONEY_MOVED));
+    expect(pointsOf(db, "s-kim", "k-u000000001")).toEqual([
+      { day: "2026-11-01", value: 1000, source: "money", createdBy: "u-kim" },
+      { day: "2026-11-04", value: 1250, source: "money_ledger", createdBy: "u-kim" },
+    ]);
+    expect(pointsOf(db, "s-kim", "k-u000000002")).toEqual([{ day: "2026-11-01", value: 0, source: "money", createdBy: "u-kim" }]);
+    // The loan's opening, five entries and a balance.
+    expect(countsOf(db, "s-kim", "m-kim")).toMatchObject({ accounts: 2, entries: 1, unread: 7 });
     expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
   });
 

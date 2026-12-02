@@ -126,8 +126,9 @@ function SpaceWealth({ space }: { space: Space }) {
 
   return (
     <>
-      {data.notices.map((notice) => (
-        <MoveNotice key={notice.movedAt} space={space} notice={notice} />
+      {/* One for each Money moved, which migration 15 moved at one moment: their time alone is no key. */}
+      {data.notices.map((notice, index) => (
+        <MoveNotice key={`${notice.movedAt}:${index}`} space={space} notice={notice} />
       ))}
       <WorthCard
         space={space}

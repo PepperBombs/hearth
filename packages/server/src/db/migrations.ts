@@ -702,6 +702,8 @@ export const MIGRATIONS: readonly Migration[] = [
                WHERE r.collection = 'accounts' AND r.n <= 5000) a;
 
       -- Balances written down: of an account Money knew, on a date, with a number (else Money skipped it).
+      -- Cents are compared by range, never by abs(): an amount of 10^17 or more makes them SQLite's
+      -- smallest whole number, whose abs() stops the migration with "integer overflow".
       CREATE TEMP TABLE mm_written AS
       SELECT b.*,
              CASE WHEN raw_day IS NULL THEN substr(created_at, 1, 10)
@@ -720,7 +722,7 @@ export const MIGRATIONS: readonly Migration[] = [
                WHERE r.collection = 'balances') b;
       ALTER TABLE mm_written ADD COLUMN ok INTEGER NOT NULL DEFAULT 0;
       UPDATE mm_written SET ok = 1
-       WHERE n <= 5000 AND raw_day IS NOT NULL AND y IS NOT NULL AND abs(cents) < 1000000000000
+       WHERE n <= 5000 AND raw_day IS NOT NULL AND y IS NOT NULL AND cents > -1000000000000 AND cents < 1000000000000
          AND EXISTS (SELECT 1 FROM mm_accounts a WHERE a.space_id = mm_written.space_id AND a.app_id = mm_written.app_id AND a.row_id = mm_written.account);
 
       -- Entries: expense, income, transfer or adjust, each moving the accounts Money knew of by
@@ -757,7 +759,8 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE mm_txs ADD COLUMN ok INTEGER NOT NULL DEFAULT 0;
       UPDATE mm_txs SET ok = 1
        WHERE n <= 5000 AND kind IN ('expense', 'income', 'transfer', 'adjust') AND y IS NOT NULL
-         AND abs(cents) < 1000000000000 AND (kind <> 'transfer' OR abs(cents_to) < 1000000000000)
+         AND cents > -1000000000000 AND cents < 1000000000000
+         AND (kind <> 'transfer' OR (cents_to > -1000000000000 AND cents_to < 1000000000000))
          AND (from_known OR to_known);
 
       -- What moved each account on each day up to the day after the move: every entry read, upcoming
@@ -778,7 +781,7 @@ export const MIGRATIONS: readonly Migration[] = [
                 FROM mm_written b, mm_when w WHERE b.ok AND b.day <= w.horizon)
        WHERE last = 1
       UNION ALL
-      SELECT a.space_id, a.app_id, a.row_id, a.day, CASE WHEN abs(a.cents) < 1000000000000 THEN a.cents ELSE 0 END, a.created_at, a.created_by
+      SELECT a.space_id, a.app_id, a.row_id, a.day, CASE WHEN a.cents > -1000000000000 AND a.cents < 1000000000000 THEN a.cents ELSE 0 END, a.created_at, a.created_by
         FROM mm_accounts a, mm_when w
        WHERE a.day <= w.horizon
          AND NOT EXISTS (SELECT 1 FROM mm_written b WHERE b.ok AND b.space_id = a.space_id AND b.app_id = a.app_id
@@ -1028,7 +1031,7 @@ export const MIGRATIONS: readonly Migration[] = [
                        + (SELECT count(*) FROM mm_txs t WHERE t.space_id = m.space_id AND t.app_id = m.app_id AND t.n <= 5000
                             AND (NOT t.ok OR (t.kind IN ('expense', 'income') AND NOT t.from_known)))
                        + (SELECT count(*) FROM mm_budgets b WHERE b.space_id = m.space_id AND b.app_id = m.app_id AND NOT b.ok AND b.n <= 5000)
-                       + (SELECT count(*) FROM mm_accounts a WHERE a.space_id = m.space_id AND a.app_id = m.app_id AND abs(a.cents) >= 1000000000000),
+                       + (SELECT count(*) FROM mm_accounts a WHERE a.space_id = m.space_id AND a.app_id = m.app_id AND NOT (a.cents > -1000000000000 AND a.cents < 1000000000000)),
                'shortened', (SELECT count(*) FROM mm_accounts a WHERE a.space_id = m.space_id AND a.app_id = m.app_id AND length(a.full_name) > 60)
                           + (SELECT coalesce(sum(f.cut), 0) FROM mm_flows f WHERE f.space_id = m.space_id AND f.app_id = m.app_id)
                           + (SELECT count(*) FROM mm_budgets b WHERE b.space_id = m.space_id AND b.app_id = m.app_id AND b.ok AND length(b.full_category) > 40),

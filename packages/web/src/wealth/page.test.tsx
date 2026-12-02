@@ -370,6 +370,28 @@ describe("Wealth", () => {
     expect(server.changes).toEqual([`PUT /api/spaces/${PERSONAL}/rate {"cnyPerUsd":7.2}`]);
   });
 
+  it("shows one notice for each Money moved into a group, though migration 15 moved them at one moment", async () => {
+    const server = new FakeServer();
+    const counts = { accounts: 1, entries: 2, upcoming: 0, notes: 0, later: 0, after: "2026-12-02", unread: 0, shortened: 0, dates: 0, rateDropped: false };
+    // Family's two Moneys, moved in the same migration: one only its owners and Lin could open, one every member could.
+    server.notices[FAMILY] = [
+      { movedAt: "2026-12-01T03:00:00.000Z", ...counts, seenBy: "listed", listed: [LIN.id] },
+      { movedAt: "2026-12-01T03:00:00.000Z", ...counts, accounts: 3, seenBy: "members", listed: [] },
+    ];
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      start(server, `/wealth/${FAMILY}`);
+      await waitFor(() => expect(screen.getAllByTestId("move-notice").length).toBe(2));
+      expect(screen.getAllByTestId("move-notice").map((notice) => within(notice).getAllByRole("listitem")[0]?.textContent)).toEqual([
+        "Moved from Money on Dec 1, 2026: 1 accounts, 2 entries.",
+        "Moved from Money on Dec 1, 2026: 3 accounts, 2 entries.",
+      ]);
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("shows a group's owners what moving Money did until one closes it, and lets them choose who sees and logs an account", async () => {
     const server = new FakeServer();
     server.notices[FAMILY] = [
