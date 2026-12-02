@@ -18,19 +18,11 @@
  * Every function checks who is asking and makes its change in one immediate
  * transaction, and turns a request down by throwing a Refusal.
  *
- * What of the deleted apps' data a space holds, kept until Hearth's own
- * pages take it in (docs/quantified.md, "Held until moved"), is read and
- * deleted here alone, beside `deleteGroup`: no other file but the
- * migrations names its tables (db/held-boundary.test.ts). Money's was
- * moved into Wealth by migration 15; its rows stay until migration 18 drops
- * them, and go with their group before then.
- *
  * What a person logged in a group's Wealth stays with the group when they
  * leave, unless they leave with `deleteMyEntries` (src/numbers/store.ts).
  */
 import type {
   AddMemberRequest,
-  Held,
   MemberPatch,
   Space,
   SpaceInvitation,
@@ -277,23 +269,18 @@ function aloneIn(db: Db, spaceId: string): boolean {
 }
 
 /**
- * Deletes a group and everything in it, for good: what it holds of the
- * deleted apps' data, rows and settings first, since the database refuses to
- * drop an install while it has either, then the installs, whose cascades
- * take who could use them; its metrics with their entries, budgets and the
- * people named on them, which no cascade from the space reaches, on purpose
- * (src/numbers/store.ts); the pending invitations, with the right onto the
- * server of an address whose last invitation that was (as
- * `withdrawInvitation`); then the space, whose cascades take its members,
- * and with them their conversations, what it held, and what moves of
- * Money's data into it did. The caller holds an immediate transaction and
- * has checked that the person asking may do this. Never for a personal
- * space.
+ * Deletes a group and everything in it, for good: its metrics with their
+ * entries, budgets and the people named on them, which no cascade from the
+ * space reaches, on purpose (src/numbers/store.ts); the pending
+ * invitations, with the right onto the server of an address whose last
+ * invitation that was (as `withdrawInvitation`); then the space, whose
+ * cascades take its members, and with them their conversations, and what
+ * moves of Money's data into it did. A group never has GitHub Trending,
+ * which is in personal spaces alone. The caller holds an immediate
+ * transaction and has checked that the person asking may do this. Never
+ * for a personal space.
  */
 function deleteGroup(db: Db, spaceId: string): void {
-  db.prepare("DELETE FROM app_rows WHERE space_id = ?").run(spaceId);
-  db.prepare("DELETE FROM app_settings WHERE space_id = ?").run(spaceId);
-  db.prepare("DELETE FROM space_apps WHERE space_id = ?").run(spaceId);
   deleteGroupMetrics(db, spaceId);
 
   const invited = db.prepare("SELECT email FROM space_invitations WHERE space_id = ?").all(spaceId) as { email: string }[];
@@ -373,28 +360,4 @@ function listInvitations(db: Db, spaceId: string): SpaceInvitation[] {
         ORDER BY created_at, email`,
     )
     .all(spaceId) as SpaceInvitation[];
-}
-
-/**
- * A person's spaces as the session lists them, each marked with what it
- * holds of the deleted apps' data that has not come back (`Space.held`):
- * "trending" in a personal space that holds GitHub Trending's. A group's
- * GitHub Trending, which does not come back, is never named, and neither is
- * Money's, which migration 15 moved into Wealth.
- */
-export function withHeld(db: Db, userId: string, spaces: readonly Space[]): Space[] {
-  const rows = db
-    .prepare(
-      `SELECT DISTINCT h.space_id AS spaceId, h.what
-         FROM space_members m
-         JOIN spaces s ON s.id = m.space_id
-         JOIN held_apps h ON h.space_id = m.space_id
-        WHERE m.user_id = ? AND h.what = 'trending' AND s.kind = 'personal'
-        ORDER BY h.space_id, h.what`,
-    )
-    .all(userId) as { spaceId: string; what: Held }[];
-  return spaces.map((space) => {
-    const held = rows.filter((row) => row.spaceId === space.id).map((row) => row.what);
-    return held.length === 0 ? space : { ...space, held };
-  });
 }

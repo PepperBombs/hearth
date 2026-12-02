@@ -1,6 +1,6 @@
 # Notes: the server
 
-`packages/server` and the contract in `packages/shared`. The chat, each person's model and the assistant's switches are in `docs/notes/chat.md`; numbers (`src/numbers`) in `docs/notes/numbers.md`; the settings, routes and database in `packages/server/README.md`; who may do what in a group in `docs/architecture.md`.
+`packages/server` and the contract in `packages/shared`. The chat, each person's model and the assistant's switches are in `docs/notes/chat.md`; numbers (`src/numbers`) in `docs/notes/numbers.md`; GitHub Trending (`src/github`) in `docs/notes/github.md`; the settings, routes and database in `packages/server/README.md`; who may do what in a group in `docs/architecture.md`.
 
 - Request schemas in `packages/shared` refuse unknown properties
   (`z.strictObject`); answers such as the session do not, so that a browser
@@ -35,29 +35,22 @@
   someone to the server alone must revisit that.
 - The only member leaving a group deletes it (`deleteGroup` in
   `src/groups/members.ts`), once `confirm` is its name, trimmed and case for
-  case, else 409 `confirm_required`. In the same transaction it deletes the
-  held rows, settings and installs of the group (below), its metrics with
-  their entries (through `src/numbers/store.ts`, since no cascade from the
-  space reaches them), the pending invitations as `withdrawInvitation`
-  does, then the `spaces` row, whose cascades take the members and their
-  conversations. A new table with
+  case, else 409 `confirm_required`. In the same transaction it deletes
+  its metrics with their entries (through `src/numbers/store.ts`, since no
+  cascade from the space reaches them), the pending invitations as
+  `withdrawInvitation` does, then the `spaces` row, whose cascades take the
+  members and their conversations. A new table with
   `space_id` must be emptied there: the test in `routes.test.ts` finds every
-  such table from the schema, and fills the held ones. A name sent by
+  such table from the schema and wants a row of the group in each, but in
+  the ones a group never has (`PERSONAL_ONLY`: GitHub Trending's four). A name sent by
   someone leaving a group others are in is 409 `conflict`, never a plain
   leave: an invitee who arrived as an owner would otherwise be handed the
   group the person meant to delete.
-- Held until moved (`docs/quantified.md`): migration 11 deleted every app's
-  data but Money's and GitHub Trending's, whose installs it lists in
-  `held_apps` (`what`: `money` or `trending`), their rows, settings and
-  exceptions untouched in `app_rows`, `app_settings`, `app_access` and
-  `space_apps` until migrations 15 and 17 move them and 18 drops the five
-  tables. Only `db/migrations.ts` and `groups/members.ts` may name them
-  (`deleteGroup` and `withHeld`, which marks the session's spaces):
-  `db/held-boundary.test.ts` reads the source, comments included. Migration
-  15 moved Money's into Wealth in step 6, leaving its rows held until 18
-  drops them: the session marks only a personal space, `held: ["trending"]`,
-  since a group's GitHub Trending does not come back, and the people route
-  counts a group's metrics (`metrics`), which deleting it deletes.
+- What the deleted apps left was held from migration 11 until Hearth's own
+  pages took it in: migration 15 moved Money's into Wealth, 17 each
+  personal space's GitHub Trending, and 18 dropped the platform's last
+  tables (`held_apps`, `space_apps`, `app_rows`, `app_settings`,
+  `app_access`) with a group's GitHub Trending; no code reads them since.
 - A migration deletes children before their parents and drops a table only
   once nothing refers to it: `ON DELETE RESTRICT` acts at once, whatever
   `defer_foreign_keys` says, and `foreign_keys = OFF` is ignored inside the
@@ -81,10 +74,11 @@
   when told (`fakeClock`, `src/test-clock.ts`), and starts `main.ts` as a
   whole process through `tsx`.
 - The way out to other hosts is `src/outbound.ts`, one per process
-  (`RunningServer.outbound`), unused until GitHub Trending's searches come
-  back (step 8 of `docs/quantified.md`), so `serve.test.ts` calls it
-  directly. Its header says its rules. A request whose answer nothing waits
-  for leaves no rejection unhandled (`fetchFor`).
+  (`RunningServer.outbound`), which `startServer` gives GitHub Trending's
+  runs (`src/github/runs.ts`, `createApp`'s `github`); an application made
+  without one (`createApp` in tests) gets `NO_WAY_OUT`, which fails every
+  request at once. Its header says its rules. A request whose answer
+  nothing waits for leaves no rejection unhandled (`fetchFor`).
 - `serve()` of `@hono/node-server` replaces the globals `Request` and `Response` with lighter classes of its own, and an answer of Node's fetch is no instance of those. `outbound.ts` once asked the global what a `Response` is, so on a server that listened every request through Node's transport failed with "the transport gave no answer", whatever the host answered; no test saw it, since made-up transports answer with `new Response` of the global of that moment and every end-to-end server answers from the stand-in file. `outbound.ts` knows an answer by `PlatformResponse`, the class kept when the module loads, never by the global: keep it so, and keep `outbound.ts` loaded before anything listens. Do not switch the replacement off instead (`overrideGlobalObjects: false`): Hono's `bodyLimit` makes a `new Request` of the listener's own request, which only the listener's class can read, and every request with a body it has to count then ends in 500. `src/serve.test.ts` holds the fix where it matters, reading a real answer of Node's fetch from a listener on this machine while `startServer` listens, and `outbound.test.ts` with the global replaced. A test of Node's transport that stands for a real server needs an answer of the real `fetch`, not `new Response`.
 - The tests of `outbound.ts` give a made-up transport, or a made-up `fetch` that returns real `Response` objects, and a `Clock` that moves only when told (`fakeClock`, `src/test-clock.ts`): keep the rules tested that way, never against a real host, and nothing in them waiting for real time.
 - `HEARTH_FETCH_STANDINS` names a file of stand-ins (its format is in
@@ -94,7 +88,7 @@
   rules still come first, so a stand-in opens no other host.
 - Server tests that need a group mostly insert it with SQL (`family()` in
   `src/test-world.ts`); `src/groups/routes.test.ts` makes groups through
-  the routes, and writes held rows with SQL where a test needs them.
+  the routes, and writes Wealth's rows with SQL where a test needs them.
 - A person's days follow their own time zone, `users.time_zone`
   (migration 12), UTC's while it is null (`timeZoneOf` in
   `@hearth/shared`). SQLite knows no zones and the server's own zone is

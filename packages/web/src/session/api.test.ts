@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@hearth/shared";
 import { ApiRequestError, failureCode, fetchSession, patchPreferences } from "./api";
 
-/** Sam's own space holds GitHub Trending's data (docs/quantified.md, "Held until moved"); Money's was moved in step 6. */
+/** Sam's own space and Family. */
 const session: Session = {
   user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "system", timeZone: "UTC", units: "metric", jin: false, currency: null },
   spaces: [
@@ -13,7 +13,6 @@ const session: Session = {
       role: "owner",
       assistant: "none",
       members: [{ id: "u1", name: "Sam Example", role: "owner" }],
-      held: ["trending"],
     },
     {
       id: "s2",
@@ -67,9 +66,9 @@ describe("fetchSession", () => {
     expect(failureCode(await fetchSession().catch((caught: unknown) => caught))).toBe("invalid_response");
   });
 
-  it("rejects a session that marks a space as holding what Hearth does not keep, or lacks the person's zone or units", async () => {
-    respondWith(200, { ...session, spaces: [{ ...session.spaces[0], held: ["grocery"] }] });
-    expect(failureCode(await fetchSession().catch((caught: unknown) => caught))).toBe("invalid_response");
+  it("reads past what an older server said was held of the deleted apps' data, and rejects a session that lacks the person's zone or units", async () => {
+    respondWith(200, { ...session, spaces: [{ ...session.spaces[0], held: ["trending"] }, session.spaces[1]] });
+    expect(await fetchSession()).toEqual(session);
     const older: Record<string, unknown> = { ...session.user };
     delete older.timeZone;
     delete older.units;

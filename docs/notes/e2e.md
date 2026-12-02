@@ -8,8 +8,9 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   does as the server does: a group's only member leaving deletes it once
   `confirm` is its name (else 409 `confirm_required`), anyone else leaving
   with a name gets 409 `conflict`, and a personal space's people are 409.
-  A test marks a personal space as holding GitHub Trending's data with
-  `held`, and the dashboard's note follows. Each space's Wealth is
+  The person's own GitHub Trending is `github` (none set: turned off,
+  never run; `sampleGithub()` gives it on, following Rust, with three
+  repositories a list). Each space's Wealth is
   `wealth` (none set: no account and an empty month; `sampleWealth()` gives
   two accounts and a month of Spending in yuan against a food budget), its
   accounts, Spending and Income answer `GET .../metrics`, `entries` holds a
@@ -22,8 +23,8 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   document never grows. A part meant to scroll sideways by itself is named
   in its `scrollers`: what is inside it is left to it, and it must fit
   itself. The shell has none today.
-- The tests against the real server are `real-server.spec.ts` and
-  `chat-history.spec.ts` (`REAL_SERVER_TESTS`). They share the owner's
+- The tests against the real server are `real-server.spec.ts`,
+  `chat-history.spec.ts` and `github.spec.ts` (`REAL_SERVER_TESTS`). They share the owner's
   preferences, model and spaces, so the "server" project runs them in one
   worker, one file after another. The first page they load sets the
   owner's time zone from the browser, UTC, with a `PATCH /api/me` of its
@@ -42,7 +43,11 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   people on one server. The file of stand-in answers for requests to other
   hosts (`STAND_INS`) lies beside it and goes with it: a test writes it
   whole with `writeStandIns`, and until then every such request fails as
-  the network would. No copy reaches a real host.
+  the network would. No copy reaches a real host. `github.spec.ts` answers
+  GitHub's search by the text of each query, and needs the servers
+  started afresh: a look starts a run at most once an hour, and the owner's
+  and Lin's GitHub Trending last as long as the shared database. It turns
+  both off again when it ends.
 - The chat of every copy asks `e2e/model-stand-in.ts`, never a real model.
   It answers `POST /chat/completions` alone, with "Noted: " and the
   person's last message as the server sent it, and 400 to a request that
@@ -52,6 +57,6 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   made-up key): nothing reaches that host.
 - Playwright's `serviceWorkers: "block"` (the default in `playwright.config.ts`) keeps the service worker away from every test but the one that checks it, which allows it (`test.use({ serviceWorkers: "allow" })`).
 - `pnpm e2e` builds the web app and the server itself, and runs every test
-  in `e2e`. Outside CI, Playwright uses a server that already answers on one
+  in `e2e`; `pnpm e2e e2e/github.spec.ts` runs one spec alone. Outside CI, Playwright uses a server that already answers on one
   of its ports (4173 to 4177) instead, and builds nothing for it: stop one
   left from an earlier run.

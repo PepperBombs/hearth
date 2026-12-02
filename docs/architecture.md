@@ -82,6 +82,13 @@ income over the month against Spending's budgets, never across spaces.
   their today; values travel in their kind's stored unit, and the web app
   converts them for the reader.
 
+GitHub Trending (`packages/server/src/github`, `/github` in the web app,
+from step 8) is a person's own lists of the new repositories on GitHub
+with the most stars, in their personal space alone: the server searches
+GitHub through its one way out to other hosts (`src/outbound.ts`) when
+they look, at most once an hour, and keeps the lists of the last search
+that went well whole. A group has none.
+
 ## Checks
 
 `pnpm check` runs type checking, lint, unit tests and the deploy script's

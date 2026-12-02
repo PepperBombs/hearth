@@ -3,8 +3,9 @@
  * model", step 5 for its first part): each person sees every metric of a
  * space they are in, whole, and nothing of any other space; a marker in
  * Lin's numbers reaches no answer Sam gets. Then the test that reads the
- * source ("Where the SQL lives"): no file but `src/numbers/*.ts` and the
- * migrations has a statement about the tables of numbers; every statement
+ * source ("Where the SQL lives"): no file but `src/numbers/*.ts`,
+ * `src/github/store.ts` (step 8) and the migrations has a statement about
+ * the tables of numbers and GitHub Trending's; every statement
  * there names its space, or reads through `${SEEN}`, or is an INSERT that
  * binds `@spaceId` to `space_id`; and every `${SEEN}` but `leaderboard.ts`'s
  * (step 14) is read with `detail = 'all'`, so that the second part of SEEN,
@@ -214,7 +215,7 @@ function sourceFiles(folder = SOURCE): string[] {
   });
 }
 
-/** The tables of numbers: every table migration 13, `numbers`, or a later one creates. */
+/** The tables of numbers, and from migration 16 GitHub Trending's: every table migration 13, `numbers`, or a later one creates. */
 const NUMBERS_TABLES = MIGRATIONS.filter((migration) => migration.id >= 13).flatMap((migration) =>
   [...migration.sql.matchAll(/CREATE TABLE (\w+)/g)].map((match) => match[1] ?? ""),
 );
@@ -229,8 +230,12 @@ const ABOUT_NUMBERS = new RegExp(
   "i",
 );
 
-/** Where SQL about numbers may be: the files of src/numbers, but tests, and the migrations, which create the tables. */
-const isSqlFile = (file: string) => /^numbers\/[^/]+\.ts$/.test(file) && !file.endsWith(".test.ts");
+/**
+ * Where SQL about numbers may be: the files of src/numbers, but tests, and
+ * GitHub Trending's store, src/github/store.ts (step 8); and the
+ * migrations, which create the tables.
+ */
+const isSqlFile = (file: string) => (/^numbers\/[^/]+\.ts$/.test(file) || file === "github/store.ts") && !file.endsWith(".test.ts");
 
 /** The code of a file without its comments. */
 function codeOf(file: string): string {
@@ -301,9 +306,10 @@ describe("the SQL about numbers", () => {
   const sqlFiles = checked.filter(isSqlFile);
 
   it("is looked for in the whole of the server's source, about every table of numbers", () => {
-    expect(NUMBERS_TABLES).toEqual(expect.arrayContaining(["metrics", "entries"]));
-    expect(files).toEqual(expect.arrayContaining(["app.ts", "groups/members.ts", "model/chats.ts", "numbers/store.ts", "numbers/seen.ts", "numbers/series.ts"]));
-    expect(sqlFiles).toEqual(expect.arrayContaining(["numbers/store.ts", "numbers/seen.ts", "numbers/series.ts", "numbers/routes.ts"]));
+    expect(NUMBERS_TABLES).toEqual(expect.arrayContaining(["metrics", "entries", "github_spaces", "github_repos", "github_hidden", "github_prefs"]));
+    expect(files).toEqual(expect.arrayContaining(["app.ts", "groups/members.ts", "model/chats.ts", "numbers/store.ts", "numbers/seen.ts", "numbers/series.ts", "github/routes.ts", "github/runs.ts"]));
+    expect(sqlFiles).toEqual(expect.arrayContaining(["numbers/store.ts", "numbers/seen.ts", "numbers/series.ts", "numbers/routes.ts", "github/store.ts"]));
+    expect(sqlFiles.filter((file) => file.startsWith("github/"))).toEqual(["github/store.ts"]);
     expect(checked.length).toBeGreaterThan(25);
   });
 
@@ -355,7 +361,7 @@ describe("the SQL about numbers", () => {
     expect(readsSeenWhole("WITH seen AS (${SEEN}) SELECT metric_id FROM seen -- no detail = 'all' here")).toBe(false);
   });
 
-  it("is in src/numbers and the migrations alone", () => {
+  it("is in src/numbers, GitHub Trending's store and the migrations alone", () => {
     expect(checked.filter((file) => !isSqlFile(file) && file !== "db/migrations.ts" && ABOUT_NUMBERS.test(codeOf(file)))).toEqual([]);
     // Comments too: no other file even says where in the tables a number is.
     expect(checked.filter((file) => !isSqlFile(file) && file !== "db/migrations.ts" && ABOUT_NUMBERS.test(readFileSync(path.join(SOURCE, file), "utf8")))).toEqual([]);

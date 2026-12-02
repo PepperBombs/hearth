@@ -59,8 +59,8 @@ export const SHARED_DB = join(SHARED_DB_DIR, "hearth.db");
  * copy: one file, beside the owner's and the member's database, so that it
  * goes when the owner's copy starts. Until a test writes it with
  * `writeStandIns`, every such request fails as the network would, so no
- * copy reaches a real host. Nothing makes one until GitHub Trending's
- * searches come back (docs/quantified.md, step 8).
+ * copy reaches a real host: GitHub Trending's searches (github.spec.ts)
+ * are answered from it.
  */
 export const STAND_INS = join(SHARED_DB_DIR, "stand-ins.json");
 

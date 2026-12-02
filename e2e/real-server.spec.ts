@@ -8,7 +8,8 @@
  * spending in yuan against its budget in both languages, the only person
  * in a group leaving it, which deletes it with everything in it, and the
  * service worker. Hearth has no apps since December 2026
- * (docs/quantified.md): GitHub Trending's test comes back with its page.
+ * (docs/quantified.md); GitHub Trending, Hearth's own since step 8, is
+ * tried in github.spec.ts.
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { GUEST_URL, MEMBER_EMAIL, MEMBER_URL, OWNER_EMAIL, SERVER_VERSION } from "./servers.ts";

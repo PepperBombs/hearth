@@ -5,9 +5,9 @@
  * PATCH /api/me from memory, checks both against the shared contract, and
  * remembers what was saved, so a reload sees it: a person's own time zone,
  * units, jin and currency among it. Hearth has no apps since December 2026
- * (docs/quantified.md): the session names none, and a personal space may be
- * marked as holding GitHub Trending's data (`held`), as a test sets it. It
- * keeps groups: creating one, renaming it, adding, changing and removing
+ * (docs/quantified.md): the session names none. The person's own GitHub
+ * Trending is answered as a test sets it (`github`), turned off and never
+ * run where none did. It keeps groups: creating one, renaming it, adding, changing and removing
  * people, invitations, and a group's people as its owners read them
  * (`groups`, `people`), a person leaving with or without what they logged
  * in its Wealth (`myEntries`), and its only member leaving it, which
@@ -29,6 +29,7 @@ import {
   chatSchema,
   createSpaceRequestSchema,
   entryListSchema,
+  githubSchema,
   leaveGroupRequestSchema,
   memberPatchSchema,
   metricListSchema,
@@ -44,6 +45,7 @@ import {
   type ChatEvent,
   type ChatRequest,
   type Entry,
+  type Github,
   type ModelSettings,
   type PreferencesPatch,
   type Session,
@@ -142,6 +144,8 @@ export class FakeApi {
   wealth: Record<string, Wealth> = {};
   /** What GET /api/spaces/:spaceId/metrics/:metricId/entries answers, by metric ID, the newest first: none where a test set none. */
   entries: Record<string, Entry[]> = {};
+  /** What GET /api/spaces/:spaceId/github answers for a personal space, by space ID: turned off and never run where a test set none. Checked against the contract. */
+  github: Record<string, Github> = {};
   people: KnownPerson[] = [];
   /** Every change asked of the routes for groups, as "METHOD path body". */
   readonly groupChanges: string[] = [];
@@ -225,6 +229,14 @@ export class FakeApi {
     if (forEntries && method === "GET") {
       if (!this.current.spaces.some((space) => space.id === forEntries[1])) return fail({ status: 404, code: "not_found", message: "Sample failure" });
       return route.fulfill({ json: entryListSchema.parse({ entries: this.entries[forEntries[2] ?? ""] ?? [] }) });
+    }
+
+    // GitHub Trending, in a person's own space alone: 404 for a group, as the server answers.
+    const forGithub = /^\/api\/spaces\/([^/]+)\/github$/.exec(path);
+    if (forGithub && method === "GET") {
+      const space = this.current.spaces.find((candidate) => candidate.id === forGithub[1]);
+      if (space?.kind !== "personal") return fail({ status: 404, code: "not_found", message: "Sample failure" });
+      return route.fulfill({ json: githubSchema.parse(this.github[space.id] ?? GITHUB_OFF) });
     }
 
     const forGroups = this.answerForGroups(path, method, body);
@@ -569,6 +581,48 @@ export function sampleWealth(today = new Date().toISOString().slice(0, 10)): Wea
         },
       ],
     },
+  });
+}
+
+/** GitHub Trending before the person turns it on. */
+const GITHUB_OFF: Github = {
+  on: false,
+  off: false,
+  languages: [],
+  range: "week",
+  hideDescriptions: false,
+  lists: [],
+  hidden: [],
+  run: { running: false, done: 0, total: 0, startedAt: null, updatedAt: null, failedAt: null, due: false },
+};
+
+/**
+ * The person's GitHub Trending, turned on and following Rust, fetched 12
+ * minutes before `now`: three repositories a list, one of them with a long
+ * name and description, as a narrow screen must hold them.
+ */
+export function sampleGithub(now = new Date()): Github {
+  const at = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+  const repo = (id: number, fullName: string, description: string | null, stars: number) => ({
+    githubId: id,
+    fullName,
+    description,
+    language: "Rust",
+    stars,
+    forks: 120,
+    createdAt: at(30 * 60),
+  });
+  const repos = [
+    repo(9001, "sample-org/quill", "A sample editor", 4321),
+    repo(9002, "a-sample-organisation-with-a-long-name/an-equally-long-repository-name", "A description long enough to reach past the edge of a phone's screen if nothing cut it short", 1234),
+    repo(9003, "sample-org/lantern", null, 987),
+  ];
+  return githubSchema.parse({
+    ...GITHUB_OFF,
+    on: true,
+    languages: ["rust"],
+    lists: (["day", "week", "month"] as const).flatMap((range) => (["", "rust"] as const).map((language) => ({ range, language, repos }))),
+    run: { running: false, done: 6, total: 6, startedAt: at(13), updatedAt: at(12), failedAt: null, due: false },
   });
 }
 

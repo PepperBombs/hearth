@@ -20,11 +20,27 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
 - Home is a stub until Today takes its place (`pages/dashboard.tsx`,
   `docs/quantified.md`, "What goes"): the date, the chat, Wealth's card
   (`wealth/card.tsx`, the person's own net worth with three months' line,
-  in place of Money's note since step 6), and a note while the person's own
-  space holds GitHub Trending's data (the session's `held`,
-  `dashboard.comingBack`). A group's GitHub Trending is never marked. The
-  note is a card with `data-held-note`, which the end-to-end tests find it
-  by.
+  in place of Money's note since step 6), and GitHub Trending's card
+  (`github/card.tsx`, since step 8): what it is until the person turns it
+  on, then the first five of their range and when they were fetched, or
+  the failure. It is shown whether on or not, since it is the way to
+  `/github` until the new shell lists it (step 15).
+- GitHub Trending is `src/github/` (`/github`, the person's own): `page.tsx`
+  (the lists by range and language, Hide and "Hid …. Undo" where the
+  repository stood, "Hidden (n)", the banner, Refresh now, the settings,
+  and before it is on the languages to choose and Turn on), `card.tsx`,
+  `format.ts` (times and counts on the reader's clock, read every 15
+  seconds) and `queries.ts`. A look, the page or the card, asks the server
+  for a run when what it read says one is due (`useRunWhenDue`), once each
+  time that becomes so: what is read again after asking says the same until
+  something changed, so a refusal does not ask again and again. GitHub
+  Trending is read again every 5 seconds while a run goes on, every minute
+  otherwise. A range picked is shown until the person's
+  own moves on from what it was then (saved, or changed elsewhere): a
+  mutation's own `onSuccess` runs before the query read again after it is
+  drawn, so clearing it there showed the old range for a moment. Language
+  names are the same in both languages and stay in code
+  (`github/languages.ts`).
 - Wealth is `src/wealth/` (`/wealth`, the person's own, and
   `/wealth/:spaceId`, a group's): `page.tsx`, `update-balances.tsx`,
   `account-dialog.tsx`, `card.tsx`, and from step 7 `month.tsx` (the

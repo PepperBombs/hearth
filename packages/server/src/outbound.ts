@@ -1,9 +1,9 @@
 /**
  * The way out to the network that Hearth's own code has: GET requests to
  * the one host Hearth fetches from, under the rules below, from the server's
- * own address and with nothing of anyone's. Nothing uses it yet: GitHub
- * Trending's searches will, once it comes back as Hearth's own page
- * (docs/quantified.md, "GitHub Trending, as Hearth's own").
+ * own address and with nothing of anyone's: GitHub Trending's searches
+ * (src/github/runs.ts, docs/quantified.md, "GitHub Trending, as Hearth's
+ * own").
  *
  * A request goes through three parts, each given to the next, so that the
  * rules are tested without a network:
@@ -625,6 +625,19 @@ function answers(entry: StandIn, address: URL): boolean {
     address.searchParams.getAll(name).some((value) => value.includes(text)),
   );
 }
+
+/**
+ * No way out: every request fails as the network would, at once. What an
+ * application gets when it is given none, as a test that is not about
+ * GitHub Trending's searches is, so that nothing it does reaches a host.
+ */
+export const NO_WAY_OUT: Outbound = {
+  transport: async () => {
+    throw new FetchError("network", "This server was given no way out to other hosts.");
+  },
+  pace: null,
+  clock: processClock,
+};
 
 /**
  * The way out of this server, from its settings: Node's fetch, paced, or

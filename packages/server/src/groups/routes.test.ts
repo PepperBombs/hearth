@@ -103,37 +103,6 @@ const familyMembers = () =>
 const spaceInvitations = () =>
   world.db.prepare("SELECT space_id AS spaceId, email, role, invited_by AS invitedBy FROM space_invitations ORDER BY space_id, email").all();
 
-/** What held_apps names: Money's, moved by migration 15 but kept until 18, or GitHub Trending's. */
-type HeldApp = "money" | "trending";
-
-/**
- * What a space holds of the apps deleted in December 2026, kept until
- * Hearth's own pages take it in (docs/quantified.md, "Held until moved"),
- * written as migration 11 leaves it: the install and its line in held_apps,
- * an exception for the person, a row, the space's settings and theirs.
- */
-function hold(spaceId: string, appId: string, what: HeldApp, userId: string, key: string, options: { removed?: boolean } = {}) {
-  const db = world.db;
-  db.prepare(
-    "INSERT OR IGNORE INTO space_apps (space_id, app_id, member_access, created_by, created_at, removed_at) VALUES (?, ?, 'view', ?, ?, ?)",
-  ).run(spaceId, appId, userId, NOW, options.removed ? NOW : null);
-  db.prepare("INSERT OR IGNORE INTO held_apps (space_id, app_id, what, created_by) VALUES (?, ?, ?, ?)").run(spaceId, appId, what, userId);
-  db.prepare(
-    "INSERT INTO app_access (space_id, app_id, user_id, level, created_by, updated_at) VALUES (?, ?, ?, 'edit', ?, ?)",
-  ).run(spaceId, appId, userId, userId, NOW);
-  db.prepare(
-    `INSERT INTO app_rows (id, space_id, app_id, collection, data, created_by, updated_by, created_at, updated_at)
-     VALUES (?, ?, ?, 'accounts', '{"name":"Sample account"}', ?, ?, ?, ?)`,
-  ).run(`row-${key}`, spaceId, appId, userId, userId, NOW, NOW);
-  // The space's settings once per app, whoever holds more of it.
-  const setting = db.prepare(
-    `INSERT OR IGNORE INTO app_settings (space_id, app_id, user_id, data, created_by, updated_by, updated_at)
-     VALUES (?, ?, ?, '{}', ?, ?, ?)`,
-  );
-  setting.run(spaceId, appId, null, userId, userId, NOW);
-  setting.run(spaceId, appId, userId, userId, userId, NOW);
-}
-
 const groupCount = () => (world.db.prepare("SELECT count(*) AS n FROM spaces WHERE kind = 'group'").get() as { n: number }).n;
 const all = (sql: string) => world.db.prepare(sql).all();
 
@@ -417,17 +386,17 @@ describe("leaving a group nobody else is in", () => {
         )
         .all() as { name: string }[]
     ).map(({ name }) => name);
+  /** The tables only a personal space holds rows in, which a group never has: GitHub Trending's four (migration 16's trigger). */
+  const PERSONAL_ONLY = ["github_hidden", "github_prefs", "github_repos", "github_spaces"];
   const rowsIn = (table: string, spaceId: string) =>
     (world.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE space_id = ?`).get(spaceId) as { n: number }).n;
 
   /**
-   * What a space holds of the deleted apps' data, as `hold` writes it, a
-   * conversation of the person's there, and a metric of Wealth's, the only
-   * kind a group keeps, with an entry the person logged, the person named on
-   * it, a budget, and what a move of Money's data did there.
+   * A conversation of the person's in a space, and a metric of Wealth's,
+   * the only kind a group keeps, with an entry the person logged, the person
+   * named on it, a budget, and what a move of Money's data did there.
    */
-  function fill(spaceId: string, appId: string, what: HeldApp, userId: string, key: string, options: { removed?: boolean } = {}) {
-    hold(spaceId, appId, what, userId, key, options);
+  function fill(spaceId: string, appId: string, userId: string, key: string) {
     world.db
       .prepare("INSERT INTO chats (id, space_id, user_id, title, created_at, updated_at) VALUES (?, ?, ?, 'Sample', ?, ?)")
       .run(`chat-${key}`, spaceId, userId, NOW, NOW);
@@ -464,17 +433,22 @@ describe("leaving a group nobody else is in", () => {
   }
 
   beforeEach(async () => {
-    // Sam alone in a book club that holds Money's data and an old GitHub Trending's, removed, and
+    // Sam alone in a book club that holds Wealth's numbers and what two moves of Money's data did, and
     // two invitations: Pat's only one, and Ria's, who is invited to the family too.
     book = ((await (await createGroup(SAM, { name: "Book club" })).json()) as { id: string }).id;
-    fill(book, "m-bookmoney1", "money", world.sam.id, "b1");
-    fill(book, "trending", "trending", world.sam.id, "b2", { removed: true });
+    fill(book, "m-bookmoney1", world.sam.id, "b1");
+    fill(book, "m-bookmoney2", world.sam.id, "b2");
     await expectOutcome(await addMember(SAM, book, { email: PAT }), "invited");
     await expectOutcome(await addMember(SAM, book, { email: RIA }), "invited");
     await expectOutcome(await addMember(SAM, world.family, { email: RIA }), "invited");
     // The family, which must not be touched, with a Money of its own, and Lin's in it.
-    fill(world.family, "m-famimoney1", "money", world.sam.id, "f1");
-    fill(world.family, "m-famimoney1", "money", world.lin.id, "f2");
+    fill(world.family, "m-famimoney1", world.sam.id, "f1");
+    fill(world.family, "m-famimoney1", world.lin.id, "f2");
+    // Sam's own GitHub Trending, which a group never has, and which deleting one leaves as it is.
+    world.db.prepare("INSERT INTO github_spaces (space_id, created_by, created_at) VALUES (?, ?, ?)").run(world.samsSpace, world.sam.id, NOW);
+    world.db
+      .prepare("INSERT INTO github_hidden (space_id, github_id, full_name, created_by, created_at) VALUES (?, 9001, 'sample-org/quill', ?, ?)")
+      .run(world.samsSpace, world.sam.id, NOW);
   });
 
   it("tells the session how many invitations wait, to the group's owners alone", async () => {
@@ -488,7 +462,12 @@ describe("leaving a group nobody else is in", () => {
   });
 
   it("asks for the group's name, and changes nothing without it", async () => {
-    for (const table of scopedTables()) expect(rowsIn(table, book), table).toBeGreaterThan(0);
+    // A row in the group in every table with a space_id but the ones a group never has.
+    expect(scopedTables()).toEqual(expect.arrayContaining(PERSONAL_ONLY));
+    for (const table of scopedTables()) {
+      if (PERSONAL_ONLY.includes(table)) expect(rowsIn(table, book), table).toBe(0);
+      else expect(rowsIn(table, book), table).toBeGreaterThan(0);
+    }
     const before = dump();
     for (const body of [undefined, {}, { confirm: "" }, { confirm: "   " }, { confirm: "book club" }, { confirm: "Family" }, { confirm: "Book club!" }]) {
       await expectError(await removeMember(SAM, book, world.sam.id, body), 409, "confirm_required");
@@ -678,14 +657,11 @@ describe("the people of a group, for its owners", () => {
       metrics: 0,
     });
 
-    // Its Wealth's metrics count, an archived one and one its owners alone see among them. What the deleted apps
-    // left there is not counted: Money's was moved into Wealth, and GitHub Trending's does not come back to a group.
+    // Its Wealth's metrics count, an archived one and one its owners alone see among them.
     const define = async (body: object) => ((await (await call(SAM, "POST", `/api/spaces/${world.family}/metrics`, body)).json()) as { id: string }).id;
     await define({ kind: "balance", name: "Joint account", currency: "USD" });
     const closed = await define({ kind: "balance", name: "Old savings", currency: "CNY", seenBy: "owners" });
     expect((await call(SAM, "PATCH", `/api/spaces/${world.family}/metrics/${closed}`, { archived: true })).status).toBe(200);
-    hold(world.family, "m-famimoney1", "money", world.sam.id, "f1");
-    hold(world.family, "trending", "trending", world.sam.id, "f4");
     expect(spacePeopleSchema.parse(await (await peopleOf(SAM, world.family)).json()).metrics).toBe(2);
   });
 
@@ -701,32 +677,14 @@ describe("the people of a group, for its owners", () => {
   });
 });
 
-describe("what a space holds of the deleted apps' data, in the session", () => {
-  it("names GitHub Trending's to the person whose own space holds it, and Money's to nobody, since Wealth took it in", async () => {
-    hold(world.family, "m-famimoney1", "money", world.sam.id, "f1", { removed: true });
-    hold(world.family, "trending", "trending", world.sam.id, "f2");
-    hold(world.linsSpace, "m-linsmoney1", "money", world.lin.id, "l1");
-    hold(world.linsSpace, "m-linstrend1", "trending", world.lin.id, "l2");
-    hold(world.kimsSpace, "trending", "trending", world.kim.id, "k1");
-    const held = async (who: string) => (await sessionOf(who)).spaces.map((space) => [space.kind, space.held]);
-    // A group's GitHub Trending, which does not come back, is never named; Money's rows, kept until migration 18, neither.
-    expect(await held(SAM)).toEqual([
-      ["personal", undefined],
-      ["group", undefined],
-    ]);
-    expect(await held(LIN)).toEqual([
-      ["personal", ["trending"]],
-      ["group", undefined],
-    ]);
-    expect(await held(KIM)).toEqual([
-      ["personal", ["trending"]],
-      ["group", undefined],
-    ]);
-    expect(await held(NOA)).toEqual([["personal", undefined]]);
-  });
-
-  it("leaves a space out once it holds nothing", async () => {
-    expect((await sessionOf(SAM)).spaces.every((space) => !("held" in space))).toBe(true);
+describe("what the deleted apps left, in the session", () => {
+  it("is named nowhere: Money and GitHub Trending came back, the latter in the person's own space", async () => {
+    // Lin has GitHub Trending turned on in her own space, as its page turns it on.
+    expect((await call(LIN, "PUT", `/api/spaces/${world.linsSpace}/github`, { on: true, languages: ["rust"] })).status).toBe(200);
+    for (const who of [SAM, LIN, KIM, NOA]) {
+      const session = (await (await call(who, "GET", "/api/session")).json()) as { spaces: Record<string, unknown>[] };
+      expect(session.spaces.filter((space) => "held" in space), who).toEqual([]);
+    }
   });
 });
 

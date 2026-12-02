@@ -494,7 +494,9 @@ describe("migration 15 on groups' Moneys", () => {
     ]);
     expect(wealthSchema.parse(await (await call("lin@example.com", "/api/spaces/family/wealth")).json()).notices).toEqual([]);
     // Money's held rows are counted nowhere now, and named in no session.
-    expect(sessionSchema.parse(await (await call("sam@example.com", "/api/session")).json()).spaces.every((space) => space.held === undefined)).toBe(true);
+    const session = (await (await call("sam@example.com", "/api/session")).json()) as { spaces: Record<string, unknown>[] };
+    expect(sessionSchema.parse(session).spaces).toHaveLength(3);
+    expect(session.spaces.filter((space) => "held" in space)).toEqual([]);
     expect(errors).toEqual([]);
   });
 

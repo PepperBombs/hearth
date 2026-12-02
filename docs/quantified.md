@@ -934,6 +934,33 @@ and its Trending left unmoved. `e2e/github.spec.ts` joins
 `HEARTH_FETCH_STANDINS` is the real server's, and answers by query text
 from `writeStandIns`, for a person following TypeScript and Rust.
 
+**As built (step 8).** Migration 16 is `github`, as printed; 17 is
+`trending-moved`; 18, `apps-dropped`, as printed. Where the text above was
+silent:
+
+- Migration 17 takes the languages of the installs not removed, and of the
+  kept one alone when all were removed; Hide rows are merged by GitHub ID,
+  the newest hiding of each kept, an owner/name checked as the page's
+  `FULL_NAME` checked it (a NUL refused), then the newest 1000; range and
+  descriptions each from the first install, in the kept one's order, that
+  has it, and no `github_prefs` row where none has either. Its `moves` row
+  is one per install: `kept`, `off`, `languages`, `unknownLanguages`,
+  `hidden`, `skipped`, `over` and `notMoved` (lists and refreshes), counts
+  alone.
+- A run cut off (its beat a minute old) counts as never started: a look,
+  and Refresh now, may start another at once, and the page says it failed
+  at its last beat. A run another process took over writes nothing more.
+- The page offers the languages before Turn on, with the long sentence, so
+  that the first run searches for them; once on, the sentence stays under
+  the settings, beside the languages, Hide descriptions and Turn off. A
+  range picked is saved as the person's own, as Trending saved it.
+- The stub's card shows whether GitHub Trending is on or not (what it is,
+  before), since it is the way to `/github` until the sidebar lists it in
+  step 15; step 10's Today keeps that until then. Showing it is a look: it
+  asks for a run that is due, as the page does.
+- Without a way out given (`createApp` in tests), the runs get
+  `NO_WAY_OUT`, which fails every request at once.
+
 ## What goes
 
 The platform goes in three pull requests (steps 1 to 3), so that no later
@@ -1856,11 +1883,11 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `PUT /api/spaces/:spaceId/rate` | an owner | `{ cnyPerUsd }`, or `null` for none. |
 | `DELETE /api/spaces/:spaceId/wealth/notices` | an owner | Closes the move's notice, for every owner (`moves.counts.closed`). |
 | `PUT`, `DELETE /api/spaces/:spaceId/metrics/:metricId/budgets/:category` | who may change the metric | `{ amount, currency }`: a Spending's most to spend on `category` (1 to 40 characters) each month, whole cents or fen, in place of the budget it had; `DELETE` takes it away. 400 for any other kind (at `kind`) or another category (at `category`); both 204. |
-| `GET /api/spaces/:spaceId/github` | the person, in their own space | Read only: the lists, the Hide list, the run's state, their range and descriptions. Every GitHub route is 404 for a group. |
-| `POST /api/spaces/:spaceId/github/run` | as above | Starts a run if none runs and the last started an hour ago or more; `{ now: true }` is Refresh now: 409 within 10 minutes of the last start. |
-| `PUT /api/spaces/:spaceId/github` | as above | `{ on, languages }`, an upsert (`ON CONFLICT (space_id) DO UPDATE`): `INSERT OR REPLACE` would delete the row, and the Hide list and range with it. |
-| `PUT`, `DELETE /api/spaces/:spaceId/github/hidden/:githubId` | as above | Hides a repository (`{ fullName }`), or shows it again. |
-| `PATCH /api/spaces/:spaceId/github/me` | as above | `{ range, hideDescriptions }`. |
+| `GET /api/spaces/:spaceId/github` | the person, in their own space | Read only: `{ on, off, languages, range, hideDescriptions, lists, hidden, run }`, the lists of the last good run without what the person hid, the Hide list, the run's state (`running`, `done` of `total`, `startedAt`, `updatedAt`, `failedAt`, `due`), their range and descriptions. Every GitHub route is 404 for a group. |
+| `POST /api/spaces/:spaceId/github/run` | as above | Starts a run if none runs and the last started an hour ago or more (or was cut off): 202 `{ started: true }`, else 200 `{ started: false }`; `{ now: true }` is Refresh now: 409 at `now` within 10 minutes of the last start or while one runs. 409 at `on` while turned off. |
+| `PUT /api/spaces/:spaceId/github` | as above | `{ on, languages }`, written as an UPDATE, then an INSERT where it changed nothing, in one immediate transaction (step 8: the test that reads the source finds an INSERT's space in `VALUES (...)` at its end, which `ON CONFLICT` would follow); `INSERT OR REPLACE` would delete the row, and the Hide list and range with it. Answers as the `GET`. |
+| `PUT`, `DELETE /api/spaces/:spaceId/github/hidden/:githubId` | as above | Hides a repository (`{ fullName }`, an owner/name GitHub could have given), or shows it again; both 204. 409 at `hidden` when 1000 are hidden, at `on` before it was first turned on. |
+| `PATCH /api/spaces/:spaceId/github/me` | as above | `{ range?, hideDescriptions? }`, at least one; 204. 409 at `on` before it was first turned on. |
 | `GET`, `POST`, `DELETE /api/me/rest-days` | anyone | Their rest days: `{ from, to, metricId? }`. |
 | `GET /api/me/leaderboards` | anyone | Their places by group, with "Count today as I log it", and who in each is held back. |
 | `GET /api/spaces/:groupId/leaderboard` | a member | `period`: `this_week` (at first), `last_week` or `this_month`, by the viewer's today. Through `SEEN`, a card for each kind someone put on it: each line a person's name, total in stored units, the days over, whether today counts, and the rank, and the viewer's own lines; who is held back from the viewer's places; and the group's members now, for the dialog. Never anyone else's metric, entry or list of days; 404 for a personal space. |
@@ -1912,7 +1939,9 @@ sections, and the stub's of steps 2 to 9 under "What goes".
     "睡眠：每晚 6.9 小时，比上周少 0.4 小时", and "On target 5 of 7 days" /
     "7 天中有 5 天达标".
   - At its foot, GitHub Trending's card, once the person turns it on: the
-    first five of their range, "Updated…" or the failure.
+    first five of their range, "Updated…" or the failure; before that, what
+    it is, as on the stub (step 8), until the sidebar lists GitHub Trending
+    (step 15).
 - **Trends** (`/trends`), "Trends" / "趋势": every metric with a line of
   its last 30 days, "Add a metric" / "添加指标", archived ones under
   "Archived" / "已归档". A metric (`/trends/:spaceId/:metricId`): "Week" /

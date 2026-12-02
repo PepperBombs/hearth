@@ -150,7 +150,7 @@ app.
 | Route | Sign-in | Answer |
 |---|---|---|
 | `GET /api/health` | no | `{ ok: true, version }` |
-| `GET /api/session` | yes | The user, with their `timeZone` (an IANA name, or `null` until set), `units` (`metric` or `us`), `jin` and `currency` (`USD`, `CNY` or `null`); their spaces, each with their role, its members (ID, name and role, no email address), `assistant`, what an assistant may do there (`none`, `view` or `edit`), for a group's owners how many invitations it has pending (`pendingInvitations`), and `held` where a personal space holds GitHub Trending's data (`trending`; Money's was moved into Wealth by migration 15); `canCreateGroups` and `canInvitePeople`, from `groupRights` (`docs/architecture.md`); and the version. |
+| `GET /api/session` | yes | The user, with their `timeZone` (an IANA name, or `null` until set), `units` (`metric` or `us`), `jin` and `currency` (`USD`, `CNY` or `null`); their spaces, each with their role, its members (ID, name and role, no email address), `assistant`, what an assistant may do there (`none`, `view` or `edit`), and for a group's owners how many invitations it has pending (`pendingInvitations`); `canCreateGroups` and `canInvitePeople`, from `groupRights` (`docs/architecture.md`); and the version. |
 | `PATCH /api/me` | yes | Takes any of `name`, `locale`, `theme`, `timeZone`, `units`, `jin` and `currency`; answers with the updated user. A time zone is the name of one, kept as sent, and `400` unless the server's own `Intl` knows it; a zone or a currency is changed, never unset. |
 | `POST /api/spaces` | yes | Creates a group with the caller as its owner. Takes `{ name }`; answers `201` with the space as the session lists it. |
 | `PATCH /api/spaces/:spaceId` | yes | Renames a group: `{ name? }`. Owners only. Answers `204`. |
@@ -182,6 +182,11 @@ app.
 | `PUT /api/spaces/:spaceId/rate` | yes | `{ cnyPerUsd }`: yuan to a dollar, 0.01 to 1000, or `null` for none. Owners only. Answers `204`. |
 | `DELETE /api/spaces/:spaceId/wealth/notices` | yes | Closes what moving Money's data said, for every owner. Owners only. Answers `204`. |
 | `GET /api/spaces/:spaceId/metrics/:metricId/days` | yes | `?from=&to=&by=` (`day`, the default, `week` or `month`): `{ by, from, to, periods }`, each period with a value `{ start, value, mean, days, met, daysMet }`, by `src/numbers/series.ts`. Weeks from Monday and months are read whole; at most 3,700 periods (`400` at `from`). |
+| `GET /api/spaces/:spaceId/github` | yes | GitHub Trending in the caller's own space (`src/github`): `{ on, off, languages, range, hideDescriptions, lists, hidden, run }`, the lists of the last good run of every language and of each one followed, without what the caller hid, and where the runs stand (`running`, `done` of `total` searches, `startedAt`, `updatedAt` when the lists were last replaced whole, `failedAt` when the last run failed or was cut off, and `due`: a look should ask for a run). Every GitHub route is `404` for a group, as for a space the caller is not in. |
+| `POST /api/spaces/:spaceId/github/run` | yes | A look asks for a run: `202` `{ started: true }` when none goes on and the last started an hour ago or more (or was cut off), else `200` `{ started: false }`; `{ now: true }` is Refresh now, `409` at `now` within 10 minutes of the last start or while one goes on. `409` at `on` while turned off. The run goes on after the answer, through the way out below. |
+| `PUT /api/spaces/:spaceId/github` | yes | `{ on, languages }`: turns it on or off with the languages followed, Trending's ten keys, each once; turned off, its Hide list, languages and ranges are kept. Answers as the `GET`. |
+| `PUT /api/spaces/:spaceId/github/hidden/:githubId` | yes | `{ fullName }`, an owner/name GitHub could have given: hides the repository from every list. `409` at `hidden` when the Hide list holds 1000, at `on` before it was first turned on. `DELETE` on the same address shows it again. Both answer `204`. |
+| `PATCH /api/spaces/:spaceId/github/me` | yes | `{ range?, hideDescriptions? }`, the caller's own. `409` at `on` before it was first turned on. Answers `204`. |
 
 A route about a group answers `404` to someone not in the space, `403` to a
 plain member where it is for owners, and `409` for a personal space, which
@@ -204,7 +209,9 @@ stand.
 
 `src/outbound.ts` is how the server reaches a host outside: GET requests to
 `https://api.github.com` alone, with nothing of anyone's, paced and limited
-as its header says. Nothing uses it until step 8 of `docs/quantified.md`.
+as its header says. GitHub Trending's runs (`src/github/runs.ts`) are its
+only use: started when someone looks, never on a schedule and never at
+start-up.
 
 With `HEARTH_FETCH_STANDINS` nothing leaves the server: the file it names
 is a JSON list of answers, read again at every request, so that a test
@@ -292,12 +299,13 @@ conversations with their model in a space, whose SQL is in
 of each person's own space and, of Wealth's kinds alone, a group's: one
 entry per log, added up when read, with `metric_people`, `budgets` and
 `moves` and a space's rate, `spaces.cny_per_usd` (migration 14), whose SQL
-is in `src/numbers` alone (`docs/quantified.md`, "Data model").
-`held_apps`, `app_rows`, `app_settings`, `app_access` and `space_apps`
-hold what the deleted apps left, Money's and GitHub Trending's: migration
-15 moved Money's into Wealth, 17 moves GitHub Trending's, and 18 drops them
-(`docs/quantified.md`, "Held until moved"); only `src/db/migrations.ts` and
-`src/groups/members.ts` name them.
+is in `src/numbers` alone (`docs/quantified.md`, "Data model");
+`github_spaces`, `github_repos`, `github_hidden` and `github_prefs`
+(migration 16), GitHub Trending in a person's own space, whose SQL is in
+`src/github/store.ts` alone. What the deleted apps left was moved by
+migrations 15 (Money's, into Wealth) and 17 (each personal space's GitHub
+Trending), and migration 18 dropped the platform's last tables with a
+group's GitHub Trending.
 
 The database overwrites what is deleted (`secure_delete`, on before the
 first migration). A start that has just applied migration 11 also writes
@@ -311,10 +319,10 @@ Rules the database keeps by itself:
   a first member who is not an owner, and refuse to remove or demote the last
   owner. They fail with `SQLITE_CONSTRAINT_TRIGGER` (tested as SQL in
   `src/db/core-schema.test.ts`).
-- `app_rows` and `app_settings` refer to `space_apps` with `ON DELETE
-  RESTRICT`: a group's held rows and settings are deleted first, on
-  purpose, then its `space_apps` rows (`deleteGroup`, tried with held rows
-  in `src/groups/routes.test.ts`).
+- GitHub Trending is in a person's own space alone: a trigger refuses a
+  `github_spaces` row of a group, and another moving one to another space;
+  its lists, Hide list and ranges go with it (tested as SQL in
+  `src/db/numbers-schema.test.ts`).
 - No cascade from `spaces` reaches `metrics`, so a space that holds
   numbers is never deleted by accident: `deleteGroup` deletes a group's
   metrics first, and their entries go with them (`ON DELETE CASCADE`).

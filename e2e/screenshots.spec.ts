@@ -5,7 +5,7 @@
  */
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { FAMILY_SPACE, PERSONAL_SPACE, ownAFamily, sampleWealth, sessionWithFamily, test } from "./fixtures.ts";
+import { FAMILY_SPACE, PERSONAL_SPACE, ownAFamily, sampleGithub, sampleWealth, sessionWithFamily, test } from "./fixtures.ts";
 
 /** Animations are run to their end first, so a dialog is never caught half faded in. */
 const shot = (page: Page, path: string) => page.screenshot({ path, animations: "disabled" });
@@ -45,21 +45,21 @@ test.describe("screenshots", () => {
             await shot(page, file("switcher-typed"));
           });
 
-          test("with Wealth, and what the deleted apps left, held", async ({ page, api }) => {
-            // The person's own space holds GitHub Trending's data, which the dashboard says comes back, and two accounts in Wealth.
-            const session = sessionWithFamily({ theme, locale });
-            api.setSession({
-              ...session,
-              spaces: session.spaces.map((space) => (space.id === PERSONAL_SPACE ? { ...space, held: ["trending" as const] } : space)),
-            });
+          test("with Wealth and GitHub Trending", async ({ page, api }) => {
+            // Two accounts in Wealth, and GitHub Trending turned on, following Rust.
+            api.setSession(sessionWithFamily({ theme, locale }));
             api.wealth[PERSONAL_SPACE] = sampleWealth();
+            api.github[PERSONAL_SPACE] = sampleGithub();
             await page.goto("/");
-            await page.locator("[data-held-note]").first().waitFor();
+            await page.getByTestId("github-card").getByRole("list").waitFor();
             await page.getByTestId("wealth-card").getByRole("img").waitFor();
-            await shot(page, file("dashboard-held"));
+            await shot(page, file("dashboard-cards"));
             await page.goto("/wealth");
             await page.getByTestId("worth-total").waitFor();
             await shot(page, file("wealth"));
+            await page.goto("/github");
+            await page.getByTestId("github-lists").getByRole("list").waitFor();
+            await shot(page, file("github"));
           });
 
           test("a family in Settings", async ({ page, api }) => {

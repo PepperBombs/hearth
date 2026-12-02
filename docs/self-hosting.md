@@ -362,6 +362,13 @@ carried over. From step 7, its page shows the moved spending and income
 again, the month's against its budgets. Money's own rows stay in the database,
 unread, until the release that brings GitHub Trending back drops them.
 
+The release that brought GitHub Trending back (step 8) moves each person's
+own the first time it starts (migration 17): the languages they followed,
+their Hide list and their range, from their personal space; its lists are
+fetched again at the first look. A group's GitHub Trending is not moved:
+it goes, with Money's own rows and the last of the apps' tables, in
+migration 18, overwritten in the file as the start empties the log.
+
 ## What the server connects to
 
 Nothing connects to the server from outside: the tunnel carries every
@@ -373,6 +380,12 @@ request to it. It makes these connections itself:
   address they gave in Settings, which must be https on a public name, with
   their own key. What it is sent is the conversation, with the person's
   name, the space's and the date.
+- **GitHub's API** (`https://api.github.com/search/repositories`), for
+  GitHub Trending, only when someone who turned it on looks at it, at most
+  once an hour each (or once in 10 minutes with Refresh now), without a
+  token: three searches, and three more for each language they follow,
+  6.5 seconds apart across the server. A search carries the languages and
+  this server's address, never who looked.
 
 No other host.
 

@@ -50,6 +50,10 @@ export type TestAppOptions = {
   modelFetch?: AppOptions["modelFetch"];
   /** The time now, as the chat and the routes of numbers read it. */
   now?: AppOptions["now"];
+  /** GitHub Trending's runs, or the way out and clock they are made over; with neither, a run reaches no host. */
+  github?: AppOptions["github"];
+  outbound?: AppOptions["outbound"];
+  clock?: AppOptions["clock"];
 };
 
 export function testApp(options: TestAppOptions = {}) {
@@ -63,6 +67,9 @@ export function testApp(options: TestAppOptions = {}) {
     logError: options.logError ?? ((error) => errors.push(error)),
     ...(options.modelFetch ? { modelFetch: options.modelFetch } : {}),
     ...(options.now ? { now: options.now } : {}),
+    ...(options.github ? { github: options.github } : {}),
+    ...(options.outbound ? { outbound: options.outbound } : {}),
+    ...(options.clock ? { clock: options.clock } : {}),
   });
   return { app, db, errors };
 }

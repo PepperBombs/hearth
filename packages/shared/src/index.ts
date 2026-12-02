@@ -118,17 +118,6 @@ export const spaceMemberSchema = z.object({
 });
 export type SpaceMember = z.infer<typeof spaceMemberSchema>;
 
-/**
- * What a space holds of the apps deleted in December 2026 that Hearth's own
- * pages have not taken in yet (docs/quantified.md, "Held until moved"):
- * GitHub Trending's, which comes back as a page of its own in a person's
- * own space (step 8). Money's came back as Wealth in step 6, whose
- * migration moved every held Money in the release that brought it.
- */
-export const HELD = ["trending"] as const;
-export const heldSchema = z.enum(HELD);
-export type Held = z.infer<typeof heldSchema>;
-
 /** A space as one of its members sees it. */
 export const spaceSchema = z.object({
   id: z.string(),
@@ -153,13 +142,6 @@ export const spaceSchema = z.object({
    * for a personal space.
    */
   pendingInvitations: z.number().int().nonnegative().optional(),
-  /**
-   * What of the deleted apps' data the space holds, kept for the page that
-   * brings it back: "trending" for a personal space that holds GitHub
-   * Trending's (a group's GitHub Trending does not come back, and is never
-   * named). Left out when it holds none.
-   */
-  held: z.array(heldSchema).optional(),
 });
 export type Space = z.infer<typeof spaceSchema>;
 
@@ -1263,3 +1245,148 @@ export type BudgetRequest = z.infer<typeof budgetRequestSchema>;
  */
 export const myEntriesSchema = z.object({ count: z.number().int().nonnegative() });
 export type MyEntries = z.infer<typeof myEntriesSchema>;
+
+// ---------------------------------------------------------------------------
+// GitHub Trending, as Hearth's own (docs/quantified.md, "GitHub Trending, as
+// Hearth's own"): the new repositories on GitHub with the most stars, in a
+// person's own space alone. Every GitHub route is 404 for a group.
+// ---------------------------------------------------------------------------
+
+/**
+ * The languages a person may follow, Trending's ten keys, in the order of
+ * its setting's options, which is the order of the searches. GitHub's
+ * search knows each by this name (`language:cpp`).
+ */
+export const GITHUB_LANGUAGES = ["typescript", "javascript", "python", "go", "rust", "java", "cpp", "csharp", "swift", "kotlin"] as const;
+export const githubLanguageSchema = z.enum(GITHUB_LANGUAGES);
+export type GithubLanguage = z.infer<typeof githubLanguageSchema>;
+
+/** Repositories created in the past day, week or month. */
+export const GITHUB_RANGES = ["day", "week", "month"] as const;
+export const githubRangeSchema = z.enum(GITHUB_RANGES);
+export type GithubRange = z.infer<typeof githubRangeSchema>;
+
+/** How many repositories a list holds at most: one page of a search. */
+export const GITHUB_PER_LIST = 25;
+/** How many repositories a person's Hide list holds at most, so that every list can leave all of them out. */
+export const MAX_GITHUB_HIDDEN = 1000;
+
+/** owner/name as GitHub allows them, so that a link built from one can only lead into github.com. */
+export const GITHUB_FULL_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
+
+/** One repository of a list, as the last good run found it. */
+export const githubRepoSchema = z.object({
+  /** GitHub's own ID of the repository, which stays when it is renamed. */
+  githubId: z.number().int().positive(),
+  /** owner/name. */
+  fullName: z.string(),
+  /** On one line, at most 350 characters; null for none. */
+  description: z.string().nullable(),
+  /** The language GitHub names for it, null for none. */
+  language: z.string().nullable(),
+  stars: z.number().int().nonnegative(),
+  forks: z.number().int().nonnegative(),
+  /** When it was created on GitHub, an instant in UTC. */
+  createdAt: z.string(),
+});
+export type GithubRepo = z.infer<typeof githubRepoSchema>;
+
+/**
+ * One list: a range's repositories of every language (`language` ""), or
+ * of one the person follows, most stars first, without what they hid.
+ */
+export const githubListSchema = z.object({
+  range: githubRangeSchema,
+  language: z.union([z.literal(""), githubLanguageSchema]),
+  repos: z.array(githubRepoSchema),
+});
+export type GithubList = z.infer<typeof githubListSchema>;
+
+/** A repository on the person's Hide list, which every list leaves out. */
+export const githubHiddenSchema = z.object({ githubId: z.number().int().positive(), fullName: z.string(), hiddenAt: z.string() });
+export type GithubHidden = z.infer<typeof githubHiddenSchema>;
+
+/** Where the runs stand: what fetches the lists from GitHub's search. */
+export const githubRunSchema = z.object({
+  /** A run is going on now. */
+  running: z.boolean(),
+  /** Its searches done, of how many: 3 × (1 + the languages followed). */
+  done: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  /** When the last run started, null before the first. */
+  startedAt: z.string().nullable(),
+  /** When the lists were last replaced whole, by a run that went well; null before the first. */
+  updatedAt: z.string().nullable(),
+  /** When the last run failed, or was cut off by a restart; null when it went well or goes on. */
+  failedAt: z.string().nullable(),
+  /** A look should ask for a run now: turned on, none going on, and the last started an hour ago or more (or was cut off). */
+  due: z.boolean(),
+});
+export type GithubRun = z.infer<typeof githubRunSchema>;
+
+/**
+ * GET /api/spaces/:spaceId/github: GitHub Trending in the person's own
+ * space, read only. `on` is false until they turn it on, and after they
+ * turn it off, when its languages and Hide list are kept. The person's own
+ * range and whether descriptions are hidden, "week" and false until they
+ * choose.
+ */
+export const githubSchema = z.object({
+  on: z.boolean(),
+  /** Turned off once: its Hide list and languages are kept. */
+  off: z.boolean(),
+  languages: z.array(githubLanguageSchema),
+  range: githubRangeSchema,
+  hideDescriptions: z.boolean(),
+  lists: z.array(githubListSchema),
+  /** The last hidden first. */
+  hidden: z.array(githubHiddenSchema),
+  run: githubRunSchema,
+});
+export type Github = z.infer<typeof githubSchema>;
+
+/**
+ * PUT /api/spaces/:spaceId/github: turns it on or off, with the languages
+ * followed, at most all ten, each once. Answers with GitHub Trending as
+ * GET does.
+ */
+export const githubSettingsRequestSchema = z.strictObject({
+  on: z.boolean(),
+  languages: z
+    .array(githubLanguageSchema)
+    .max(GITHUB_LANGUAGES.length)
+    .refine((languages) => new Set(languages).size === languages.length, { message: "A language is named at most once." }),
+});
+export type GithubSettingsRequest = z.infer<typeof githubSettingsRequestSchema>;
+
+/**
+ * POST /api/spaces/:spaceId/github/run: starts a run when none goes on and
+ * the last started an hour ago or more, as a look does; `now` is Refresh
+ * now, 409 within 10 minutes of the last start or while one goes on.
+ * Answers 202 `{ started: true }`, or 200 `{ started: false }` when a look
+ * found nothing to start; 409 while turned off.
+ */
+export const githubRunRequestSchema = z.strictObject({ now: z.boolean().optional() });
+export type GithubRunRequest = z.infer<typeof githubRunRequestSchema>;
+export const githubRunResponseSchema = z.object({ started: z.boolean() });
+export type GithubRunResponse = z.infer<typeof githubRunResponseSchema>;
+
+/**
+ * PUT /api/spaces/:spaceId/github/hidden/:githubId: hides a repository from
+ * every list, `fullName` its owner/name; DELETE on the same address shows it
+ * again. Both answer 204; 409 when the Hide list holds 1000 already, or
+ * before GitHub Trending was first turned on.
+ */
+export const githubHideRequestSchema = z.strictObject({ fullName: z.string().regex(GITHUB_FULL_NAME) });
+export type GithubHideRequest = z.infer<typeof githubHideRequestSchema>;
+
+/**
+ * PATCH /api/spaces/:spaceId/github/me: the person's own range and whether
+ * descriptions are hidden; what is left out stays. Answers 204; 409 before
+ * GitHub Trending was first turned on.
+ */
+export const githubPrefsPatchSchema = z
+  .strictObject({ range: githubRangeSchema, hideDescriptions: z.boolean() })
+  .partial()
+  .refine((patch) => Object.keys(patch).length > 0, { message: "Name the range, hideDescriptions or both." });
+export type GithubPrefsPatch = z.infer<typeof githubPrefsPatchSchema>;

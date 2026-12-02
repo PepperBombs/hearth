@@ -10,7 +10,11 @@
  * metric to its kind. Migration 14, `wealth`: an account's type, who sees a
  * group's money and who is named on it, a space's rate, budgets, and what a
  * move from a deleted app did; migration 15, which moves Money's data into
- * them, has its own test (money-moved.test.ts). Sample data only.
+ * them, has its own test (money-moved.test.ts). Migration 16, `github`:
+ * GitHub Trending's lists, Hide list and ranges, in a person's own space
+ * alone; migrations 17 and 18, which move its held data and drop the
+ * platform's last tables, have theirs (trending-moved.test.ts). Sample data
+ * only.
  */
 import { describe, expect, it } from "vitest";
 import { migrate, openDatabase, type Db } from "./database";
@@ -452,5 +456,114 @@ describe("migration 14 on a server at migration 13", () => {
     migrate(fresh, upTo(14));
     expect(schema(db)).toEqual(schema(fresh));
     expect(() => migrate(db, upTo(13))).toThrow(/newer build/);
+  });
+});
+
+describe("migration 16 on a server at migration 15", () => {
+  /** At migration 15, with Lin's sleep: nothing held, so 15 moved nothing. */
+  function serverAt15(): Db {
+    const db = serverAt12();
+    migrate(db, upTo(15));
+    addMetric(db);
+    return db;
+  }
+
+  /** Turns GitHub Trending on in a space, as its person. */
+  const turnOn = (db: Db, spaceId: string, userId: string) =>
+    db.prepare("INSERT INTO github_spaces (space_id, created_by, created_at) VALUES (?, ?, ?)").run(spaceId, userId, T0);
+
+  it("adds GitHub Trending's four tables empty, and changes nothing else", () => {
+    const db = serverAt15();
+    const before = Object.fromEntries(["users", "spaces", "space_members", "metrics"].map((table) => [table, all(db, `SELECT * FROM ${table} ORDER BY rowid`)]));
+    expect(migrate(db, upTo(16)).map((migration) => migration.id)).toEqual([16]);
+    for (const [table, rows] of Object.entries(before)) expect(all(db, `SELECT * FROM ${table} ORDER BY rowid`), table).toEqual(rows);
+    for (const table of ["github_spaces", "github_repos", "github_hidden", "github_prefs"]) expect(all(db, `SELECT count(*) AS n FROM ${table}`), table).toEqual([{ n: 0 }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("keeps GitHub Trending in a person's own space, never a group's, and never moves it out", () => {
+    const db = serverAt15();
+    migrate(db, upTo(16));
+    turnOn(db, "p-lin", "u-lin");
+    expect(all(db, "SELECT space_id, languages, off_at, done, total, ok FROM github_spaces")).toEqual([
+      { space_id: "p-lin", languages: "[]", off_at: null, done: 0, total: 0, ok: null },
+    ]);
+    expect(() => turnOn(db, "family", "u-sam")).toThrow(/personal spaces alone/);
+    expect(() => db.prepare("UPDATE github_spaces SET space_id = 'p-sam' WHERE space_id = 'p-lin'").run()).toThrow(/keeps its space/);
+    expect(() => db.prepare("UPDATE github_spaces SET space_id = 'family' WHERE space_id = 'p-lin'").run()).toThrow(/keeps its space/);
+  });
+
+  it("keeps what each column allows, and refuses the rest", () => {
+    const db = serverAt15();
+    migrate(db, upTo(16));
+    turnOn(db, "p-lin", "u-lin");
+    const set = (column: string, value: unknown) => db.prepare(`UPDATE github_spaces SET ${column} = ? WHERE space_id = 'p-lin'`).run(value);
+    for (const languages of ["[]", '["rust"]', JSON.stringify(Array.from({ length: 10 }, (_, n) => `l${n}`))]) expect(() => set("languages", languages), languages).not.toThrow();
+    for (const languages of ["not json", JSON.stringify(Array.from({ length: 11 }, (_, n) => `l${n}`))]) expect(() => set("languages", languages), languages).toThrow(refused);
+    expect(() => db.prepare("UPDATE github_spaces SET total = 9, done = 3, ok = NULL WHERE space_id = 'p-lin'").run()).not.toThrow();
+    expect(() => db.prepare("UPDATE github_spaces SET done = 10 WHERE space_id = 'p-lin'").run()).toThrow(refused);
+    for (const value of [2, -1]) expect(() => set("ok", value), String(value)).toThrow(refused);
+    expect(() => set("error", "x".repeat(201))).toThrow(refused);
+
+    const repo = db.prepare(
+      `INSERT INTO github_repos (space_id, range, language, position, github_id, full_name, description, repo_language, stars, forks, repo_created_at, created_by)
+       VALUES ('p-lin', @range, @language, @position, @githubId, @fullName, @description, NULL, @stars, 0, @at, 'u-lin')`,
+    );
+    const good = { range: "week", language: "", position: 1, githubId: 9001, fullName: "sample-org/quill", description: null, stars: 10, at: T0 };
+    repo.run(good);
+    repo.run({ ...good, language: "typescript", position: 25, description: "d".repeat(350) });
+    for (const bad of [
+      { range: "today" },
+      { position: 0 },
+      { position: 26 },
+      { githubId: 0 },
+      { fullName: "ab" },
+      { fullName: "x".repeat(141) },
+      { description: "d".repeat(351) },
+      { stars: -1 },
+      { language: "x".repeat(17) },
+    ]) {
+      expect(() => repo.run({ ...good, position: 2, ...bad }), JSON.stringify(bad)).toThrow(refused);
+    }
+    const hide = db.prepare("INSERT INTO github_hidden (space_id, github_id, full_name, created_by, created_at) VALUES ('p-lin', ?, ?, 'u-lin', ?)");
+    hide.run(9001, "sample-org/quill", T0);
+    expect(() => hide.run(9001, "sample-org/quill", T0)).toThrow(/UNIQUE|PRIMARY KEY/);
+    expect(() => hide.run(-1, "sample-org/quill", T0)).toThrow(refused);
+    const prefs = db.prepare("INSERT INTO github_prefs (space_id, created_by, range, hide_descriptions) VALUES ('p-lin', ?, ?, ?)");
+    expect(() => prefs.run("u-lin", "yesterday", 0)).toThrow(refused);
+    expect(() => prefs.run("u-lin", "day", 2)).toThrow(refused);
+    // Only the space's own people keep a range there.
+    expect(() => prefs.run("u-sam", "day", 0)).toThrow(/FOREIGN KEY/);
+    prefs.run("u-lin", "day", 1);
+    // Lists, the Hide list and ranges need GitHub Trending turned on in their space.
+    expect(() =>
+      db.prepare("INSERT INTO github_hidden (space_id, github_id, full_name, created_by, created_at) VALUES ('p-sam', 1, 'a/b', 'u-sam', ?)").run(T0),
+    ).toThrow(/FOREIGN KEY/);
+  });
+
+  it("deletes the lists, the Hide list and the ranges with their GitHub Trending, and it with its space", () => {
+    const db = serverAt15();
+    migrate(db, upTo(16));
+    turnOn(db, "p-sam", "u-sam");
+    db.prepare("INSERT INTO github_hidden (space_id, github_id, full_name, created_by, created_at) VALUES ('p-sam', 1, 'a/b', 'u-sam', ?)").run(T0);
+    db.prepare("INSERT INTO github_prefs (space_id, created_by) VALUES ('p-sam', 'u-sam')").run();
+    db.prepare(
+      "INSERT INTO github_repos (space_id, range, language, position, github_id, full_name, stars, forks, repo_created_at, created_by) VALUES ('p-sam', 'day', '', 1, 2, 'c/d', 0, 0, ?, 'u-sam')",
+    ).run(T0);
+    db.prepare("DELETE FROM github_spaces WHERE space_id = 'p-sam'").run();
+    for (const table of ["github_repos", "github_hidden", "github_prefs"]) expect(all(db, `SELECT count(*) AS n FROM ${table}`), table).toEqual([{ n: 0 }]);
+    turnOn(db, "p-sam", "u-sam");
+    db.prepare("DELETE FROM spaces WHERE id = 'p-sam'").run();
+    expect(all(db, "SELECT count(*) AS n FROM github_spaces")).toEqual([{ n: 0 }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("leaves the schema a new database has, which an older build refuses", () => {
+    const db = serverAt15();
+    migrate(db, upTo(16));
+    const fresh = openDatabase(":memory:");
+    migrate(fresh, upTo(16));
+    expect(schema(db)).toEqual(schema(fresh));
+    expect(() => migrate(db, upTo(15))).toThrow(/newer build/);
   });
 });

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { Route, Routes } from "react-router";
 import { Shell } from "./components/shell/shell";
+import { GithubPage } from "./github/page";
 import { Dashboard } from "./pages/dashboard";
 import { NotFound } from "./pages/not-found";
 import { Settings } from "./pages/settings";
@@ -19,6 +20,7 @@ export function AppRoutes() {
         <Route path="chat" element={<Chat />} />
         <Route path="wealth" element={<WealthPage />} />
         <Route path="wealth/:spaceId" element={<WealthPage />} />
+        <Route path="github" element={<GithubPage />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<NotFound />} />
       </Route>

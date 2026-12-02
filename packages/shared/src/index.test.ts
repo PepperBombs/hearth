@@ -1,6 +1,13 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   API_ERROR_CODES,
+  GITHUB_FULL_NAME,
+  GITHUB_LANGUAGES,
+  githubHideRequestSchema,
+  githubPrefsPatchSchema,
+  githubRunRequestSchema,
+  githubSchema,
+  githubSettingsRequestSchema,
   addMemberRequestSchema,
   addMemberResponseSchema,
   apiErrorSchema,
@@ -136,11 +143,9 @@ describe("the session", () => {
     expect(accepts(spaceSchema, { ...space, pendingInvitations: 1.5 })).toBe(false);
   });
 
-  it("says what a space holds of the deleted apps' data, kept for what brings it back: GitHub Trending's alone, since Money came back as Wealth", () => {
-    expect(spaceSchema.parse({ ...space, held: ["trending"] })).toEqual({ ...space, held: ["trending"] });
-    for (const held of [["money"], ["money", "trending"], ["ideas"], "trending"]) {
-      expect(accepts(spaceSchema, { ...space, held }), JSON.stringify(held)).toBe(false);
-    }
+  it("names nothing held of the deleted apps' data, since Money and GitHub Trending came back: an older server's word for it is dropped", () => {
+    expect(spaceSchema.parse({ ...space, held: ["trending"] })).toEqual(space);
+    expect(spaceSchema.parse({ ...space, held: ["trending"] })).not.toHaveProperty("held");
   });
 
   it("drops what it does not name, such as a member's email address", () => {
@@ -671,6 +676,67 @@ describe("wealth", () => {
   it("counts the entries a person wrote in a group", () => {
     expect(myEntriesSchema.parse({ count: 12 })).toEqual({ count: 12 });
     expect(accepts(myEntriesSchema, { count: -1 })).toBe(false);
+  });
+});
+
+describe("GitHub Trending", () => {
+  const github = {
+    on: true,
+    off: false,
+    languages: ["typescript", "rust"],
+    range: "week",
+    hideDescriptions: false,
+    lists: [
+      {
+        range: "week",
+        language: "",
+        repos: [{ githubId: 9001, fullName: "sample-org/quill", description: null, language: "TypeScript", stars: 4321, forks: 120, createdAt: "2026-11-30T08:00:00.000Z" }],
+      },
+    ],
+    hidden: [{ githubId: 9002, fullName: "sample-org/lantern", hiddenAt: "2026-12-01T08:00:00.000Z" }],
+    run: { running: false, done: 9, total: 9, startedAt: "2026-12-01T08:00:00.000Z", updatedAt: "2026-12-01T08:01:00.000Z", failedAt: null, due: false },
+  };
+
+  it("answers the lists, the Hide list and the run, and lists only Trending's ten languages", () => {
+    expect(githubSchema.parse(github)).toEqual(github);
+    expect(GITHUB_LANGUAGES).toHaveLength(10);
+    for (const lists of [[{ ...github.lists[0], language: "cobol" }], [{ ...github.lists[0], range: "today" }]]) {
+      expect(accepts(githubSchema, { ...github, lists }), JSON.stringify(lists).slice(0, 60)).toBe(false);
+    }
+  });
+
+  it("turns it on or off with the languages followed, each once, none but Trending's", () => {
+    for (const body of [{ on: true, languages: [] }, { on: false, languages: ["rust", "go"] }, { on: true, languages: [...GITHUB_LANGUAGES] }]) {
+      expect(githubSettingsRequestSchema.parse(body)).toEqual(body);
+    }
+    for (const body of [{ on: true, languages: ["rust", "rust"] }, { on: true, languages: ["cobol"] }, { on: true }, { languages: [] }, { on: "yes", languages: [] }, { on: true, languages: [], range: "day" }]) {
+      expect(accepts(githubSettingsRequestSchema, body), JSON.stringify(body)).toBe(false);
+    }
+  });
+
+  it("asks for a run, or Refresh now", () => {
+    expect(githubRunRequestSchema.parse({})).toEqual({});
+    expect(githubRunRequestSchema.parse({ now: true })).toEqual({ now: true });
+    expect(accepts(githubRunRequestSchema, { now: "yes" })).toBe(false);
+  });
+
+  it("hides a repository by an owner/name GitHub could have given, which a link can only lead into github.com from", () => {
+    for (const fullName of ["sample-org/quill", "a/b", "sample/quill.js", "x/with_under-score"]) {
+      expect(githubHideRequestSchema.parse({ fullName })).toEqual({ fullName });
+    }
+    for (const fullName of ["quill", "-org/quill", "org_x/quill", "org/qu ill", "org/quill/extra", "evil.com/quill", "org/", "/quill", `${"o".repeat(40)}/q`, "org/quill\u0000"]) {
+      expect(GITHUB_FULL_NAME.test(fullName), fullName).toBe(false);
+      expect(accepts(githubHideRequestSchema, { fullName }), fullName).toBe(false);
+    }
+  });
+
+  it("changes the person's range, descriptions or both, and nothing else", () => {
+    for (const patch of [{ range: "day" }, { hideDescriptions: true }, { range: "month", hideDescriptions: false }]) {
+      expect(githubPrefsPatchSchema.parse(patch)).toEqual(patch);
+    }
+    for (const patch of [{}, { range: "today" }, { range: "day", languages: [] }, { hideDescriptions: "yes" }]) {
+      expect(accepts(githubPrefsPatchSchema, patch), JSON.stringify(patch)).toBe(false);
+    }
   });
 });
 

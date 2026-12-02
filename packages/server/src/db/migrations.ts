@@ -1068,6 +1068,220 @@ export const MIGRATIONS: readonly Migration[] = [
       DROP TABLE mm_rates;
     `,
   },
+  {
+    // GitHub Trending's lists, Hearth's own (docs/quantified.md, "GitHub Trending, as Hearth's own"
+    // and "Data model"), in a person's own space alone. Their SQL is in src/github/store.ts alone
+    // (numbers/seen.test.ts).
+    id: 16,
+    name: "github",
+    sql: `
+      -- Migration 16: GitHub Trending's lists, Hearth's own (docs/quantified.md). Public data: it
+      -- all goes with its space.
+      CREATE TABLE github_spaces (
+        space_id   TEXT PRIMARY KEY REFERENCES spaces (id) ON DELETE CASCADE,
+        created_by TEXT NOT NULL REFERENCES users (id),          -- who turned it on
+        languages  TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(languages) AND json_array_length(languages) <= 10),
+        off_at     TEXT,                                         -- turned off: kept, with its Hide list
+        started_at TEXT,                                         -- the last run
+        started_by TEXT REFERENCES users (id),                   -- whose look asked for it
+        beat_at    TEXT,                                         -- written every 15 seconds while it runs
+        done       INTEGER NOT NULL DEFAULT 0 CHECK (done >= 0),
+        total      INTEGER NOT NULL DEFAULT 0 CHECK (total >= done),
+        ok         INTEGER CHECK (ok IS NULL OR ok IN (0, 1)),    -- NULL while it runs
+        error      TEXT CHECK (error IS NULL OR length(error) <= 200),
+        good_at    TEXT,                                         -- when the lists were last replaced whole
+        created_at TEXT NOT NULL
+      ) STRICT;
+      -- In a person's own space alone (decision 18), and never moved out of it. The other GitHub
+      -- tables' rows need this one and go with it: write it by upsert, never INSERT OR REPLACE.
+      CREATE TRIGGER github_spaces_personal BEFORE INSERT ON github_spaces
+        WHEN EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND kind = 'group')
+      BEGIN
+        SELECT RAISE(ABORT, 'GitHub Trending is in personal spaces alone.');
+      END;
+      CREATE TRIGGER github_spaces_keep_space BEFORE UPDATE OF space_id ON github_spaces
+        WHEN NEW.space_id IS NOT OLD.space_id
+      BEGIN
+        SELECT RAISE(ABORT, 'GitHub Trending keeps its space.');
+      END;
+
+      CREATE TABLE github_repos (
+        space_id        TEXT NOT NULL REFERENCES github_spaces (space_id) ON DELETE CASCADE,
+        range           TEXT NOT NULL CHECK (range IN ('day', 'week', 'month')),
+        language        TEXT NOT NULL CHECK (length(language) <= 16),   -- '' for every language
+        position        INTEGER NOT NULL CHECK (position BETWEEN 1 AND 25),
+        github_id       INTEGER NOT NULL CHECK (github_id > 0),
+        full_name       TEXT NOT NULL CHECK (length(full_name) BETWEEN 3 AND 140),
+        description     TEXT CHECK (description IS NULL OR length(description) <= 350),
+        repo_language   TEXT CHECK (repo_language IS NULL OR length(repo_language) <= 60),
+        stars           INTEGER NOT NULL CHECK (stars >= 0),
+        forks           INTEGER NOT NULL CHECK (forks >= 0),
+        repo_created_at TEXT NOT NULL,
+        created_by      TEXT NOT NULL REFERENCES users (id),      -- whose look started the run
+        PRIMARY KEY (space_id, range, language, position)
+      ) STRICT;
+
+      CREATE TABLE github_hidden (
+        space_id   TEXT NOT NULL REFERENCES github_spaces (space_id) ON DELETE CASCADE,
+        github_id  INTEGER NOT NULL CHECK (github_id > 0),
+        full_name  TEXT NOT NULL CHECK (length(full_name) BETWEEN 3 AND 140),
+        created_by TEXT NOT NULL REFERENCES users (id),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (space_id, github_id)
+      ) STRICT;
+
+      CREATE TABLE github_prefs (
+        space_id          TEXT NOT NULL REFERENCES github_spaces (space_id) ON DELETE CASCADE,
+        created_by        TEXT NOT NULL,                          -- whose
+        range             TEXT NOT NULL DEFAULT 'week' CHECK (range IN ('day', 'week', 'month')),
+        hide_descriptions INTEGER NOT NULL DEFAULT 0 CHECK (hide_descriptions IN (0, 1)),
+        PRIMARY KEY (space_id, created_by),
+        FOREIGN KEY (space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE
+      ) STRICT;
+    `,
+  },
+  {
+    // GitHub Trending's held data moved into Hearth's own tables (docs/quantified.md, "GitHub
+    // Trending, as Hearth's own", "The move: migration 17"): each personal space's alone, read once
+    // from the held rows, which migration 18 then drops with a group's. Tried in
+    // src/db/trending-moved.test.ts.
+    id: 17,
+    name: "trending-moved",
+    sql: `
+      -- Migration 17: GitHub Trending's held data in each person's own space, moved into Hearth's own
+      -- tables (docs/quantified.md, "The move: migration 17"). One github_spaces row per personal space
+      -- that held one or more: made from the newest install not removed, else the newest of all, then
+      -- turned off at its removal; the languages of every install in use (of the kept one alone when
+      -- all were removed), Trending's ten keys alone; every Hide list merged, a row that is not a
+      -- positive ID and an owner/name skipped, each repository once, the newest 1000; the person's
+      -- range and descriptions from the kept install, else the next that has them. Lists and refreshes
+      -- are not moved: the next look fills them. Nothing of a group's: it goes with migration 18. It
+      -- never fails on a stored value, and counts in moves, never as a value, what it did. Its working
+      -- tables (tm_*) are temporary and dropped at its end.
+      CREATE TEMP TABLE tm_when AS SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AS at;
+
+      -- Trending's ten keys, in the order of its setting's options.
+      CREATE TEMP TABLE tm_keys (key TEXT NOT NULL, ord INTEGER NOT NULL);
+      INSERT INTO tm_keys (key, ord) VALUES ('typescript', 1), ('javascript', 2), ('python', 3), ('go', 4), ('rust', 5),
+        ('java', 6), ('cpp', 7), ('csharp', 8), ('swift', 9), ('kotlin', 10);
+
+      -- The held GitHub Trendings of personal spaces, with the space's settings and its person's own,
+      -- in order: the installs not removed first, the newest added first. The first (n = 1) is kept.
+      CREATE TEMP TABLE tm_apps AS
+      SELECT h.space_id, h.app_id, h.created_by, s.created_by AS person, a.created_at AS added_at, a.removed_at,
+             st.data AS settings, own.data AS own,
+             row_number() OVER (PARTITION BY h.space_id
+                                ORDER BY a.removed_at IS NOT NULL, coalesce(a.created_at, '') DESC, h.app_id DESC) AS n
+        FROM held_apps h
+        JOIN spaces s ON s.id = h.space_id AND s.kind = 'personal'
+        LEFT JOIN space_apps a ON a.space_id = h.space_id AND a.app_id = h.app_id
+        LEFT JOIN app_settings st ON st.space_id = h.space_id AND st.app_id = h.app_id AND st.user_id IS NULL
+        LEFT JOIN app_settings own ON own.space_id = h.space_id AND own.app_id = h.app_id AND own.user_id = s.created_by
+       WHERE h.what = 'trending';
+
+      -- The languages each one followed, as texts; known when one of the ten keys, as Trending read them.
+      CREATE TEMP TABLE tm_languages AS
+      SELECT a.space_id, a.app_id, a.n, a.removed_at, j.value AS language,
+             j.type = 'text' AND j.value IN (SELECT key FROM tm_keys) AS known
+        FROM tm_apps a,
+             json_each(CASE WHEN json_type(a.settings, '$.languages') = 'array' THEN json_extract(a.settings, '$.languages') ELSE '[]' END) j;
+      -- In use: every install not removed; the kept one alone when all were removed.
+      ALTER TABLE tm_languages ADD COLUMN used INTEGER NOT NULL DEFAULT 0;
+      UPDATE tm_languages SET used = 1
+       WHERE known AND (removed_at IS NULL OR n = 1 AND NOT EXISTS
+               (SELECT 1 FROM tm_apps a WHERE a.space_id = tm_languages.space_id AND a.removed_at IS NULL));
+
+      -- Their Hide lists: a positive whole ID and an owner/name GitHub could have given (no NUL
+      -- character, which SQLite's length() and GLOB stop at), else skipped.
+      CREATE TEMP TABLE tm_hidden AS
+      SELECT r.space_id, r.app_id, r.rowid AS rid, r.created_by, r.created_at,
+             CASE WHEN json_type(r.data, '$.githubId') = 'integer' THEN json_extract(r.data, '$.githubId') END AS github_id,
+             CASE WHEN json_type(r.data, '$.fullName') = 'text' THEN json_extract(r.data, '$.fullName') END AS full_name
+        FROM app_rows r
+        JOIN tm_apps a ON a.space_id = r.space_id AND a.app_id = r.app_id
+       WHERE r.collection = 'hidden';
+      ALTER TABLE tm_hidden ADD COLUMN ok INTEGER NOT NULL DEFAULT 0;
+      UPDATE tm_hidden SET ok = 1
+       WHERE github_id > 0 AND full_name IS NOT NULL AND instr(full_name, char(0)) = 0 AND instr(full_name, '/') > 0
+         AND length(substr(full_name, 1, instr(full_name, '/') - 1)) BETWEEN 1 AND 39
+         AND substr(full_name, 1, instr(full_name, '/') - 1) GLOB '[A-Za-z0-9]*'
+         AND substr(full_name, 1, instr(full_name, '/') - 1) NOT GLOB '*[^A-Za-z0-9-]*'
+         AND length(substr(full_name, instr(full_name, '/') + 1)) BETWEEN 1 AND 100
+         AND substr(full_name, instr(full_name, '/') + 1) NOT GLOB '*[^A-Za-z0-9._-]*';
+      -- Each repository once, as it was hidden last, and of those the newest 1000 of each space.
+      CREATE TEMP TABLE tm_moved_hidden AS
+      SELECT space_id, app_id, rid, github_id, full_name, created_by, created_at
+        FROM (SELECT d.*, row_number() OVER (PARTITION BY d.space_id ORDER BY d.created_at DESC, d.rid DESC) AS place
+                FROM (SELECT h.*, row_number() OVER (PARTITION BY h.space_id, h.github_id ORDER BY h.created_at DESC, h.rid DESC) AS copy
+                        FROM tm_hidden h WHERE h.ok) d
+               WHERE d.copy = 1)
+       WHERE place <= 1000;
+
+      INSERT INTO github_spaces (space_id, created_by, languages, off_at, created_at)
+      SELECT a.space_id, a.created_by,
+             (SELECT json_group_array(k.key ORDER BY k.ord) FROM tm_keys k
+               WHERE EXISTS (SELECT 1 FROM tm_languages l WHERE l.space_id = a.space_id AND l.used AND l.language = k.key)),
+             a.removed_at, w.at
+        FROM tm_apps a, tm_when w
+       WHERE a.n = 1;
+
+      INSERT INTO github_hidden (space_id, github_id, full_name, created_by, created_at)
+      SELECT space_id, github_id, full_name, created_by, created_at FROM tm_moved_hidden;
+
+      -- The person's own range and descriptions, each from the kept install, else the next that has it.
+      INSERT INTO github_prefs (space_id, created_by, range, hide_descriptions)
+      SELECT p.space_id, p.person, coalesce(p.range, 'week'), coalesce(p.hide_descriptions, 0)
+        FROM (SELECT k.space_id, k.person,
+                     (SELECT json_extract(a.own, '$.range') FROM tm_apps a
+                       WHERE a.space_id = k.space_id AND json_type(a.own, '$.range') = 'text'
+                         AND json_extract(a.own, '$.range') IN ('day', 'week', 'month')
+                       ORDER BY a.n LIMIT 1) AS range,
+                     (SELECT CASE json_type(a.own, '$.hideDescriptions') WHEN 'true' THEN 1 ELSE 0 END FROM tm_apps a
+                       WHERE a.space_id = k.space_id AND json_type(a.own, '$.hideDescriptions') IN ('true', 'false')
+                       ORDER BY a.n LIMIT 1) AS hide_descriptions
+                FROM tm_apps k
+               WHERE k.n = 1 AND EXISTS (SELECT 1 FROM space_members m WHERE m.space_id = k.space_id AND m.user_id = k.person)) p
+       WHERE p.range IS NOT NULL OR p.hide_descriptions IS NOT NULL;
+
+      -- What each move did: counts, never values.
+      INSERT INTO moves (space_id, source_app_id, what, created_by, counts, moved_at)
+      SELECT a.space_id, a.app_id, 'trending', a.created_by,
+             json_object(
+               'kept', json(CASE WHEN a.n = 1 THEN 'true' ELSE 'false' END),
+               'off', json(CASE WHEN a.n = 1 AND a.removed_at IS NOT NULL THEN 'true' ELSE 'false' END),
+               'languages', (SELECT count(*) FROM tm_languages l WHERE l.space_id = a.space_id AND l.app_id = a.app_id AND l.used),
+               'unknownLanguages', (SELECT count(*) FROM tm_languages l WHERE l.space_id = a.space_id AND l.app_id = a.app_id AND NOT l.known),
+               'hidden', (SELECT count(*) FROM tm_moved_hidden h WHERE h.space_id = a.space_id AND h.app_id = a.app_id),
+               'skipped', (SELECT count(*) FROM tm_hidden h WHERE h.space_id = a.space_id AND h.app_id = a.app_id AND NOT h.ok),
+               'over', (SELECT count(*) FROM tm_hidden h WHERE h.space_id = a.space_id AND h.app_id = a.app_id AND h.ok)
+                     - (SELECT count(*) FROM tm_moved_hidden h WHERE h.space_id = a.space_id AND h.app_id = a.app_id),
+               'notMoved', (SELECT count(*) FROM app_rows r WHERE r.space_id = a.space_id AND r.app_id = a.app_id
+                              AND r.collection IN ('repos', 'refreshes'))),
+             w.at
+        FROM tm_apps a, tm_when w;
+
+      DROP TABLE tm_when;
+      DROP TABLE tm_keys;
+      DROP TABLE tm_apps;
+      DROP TABLE tm_languages;
+      DROP TABLE tm_hidden;
+      DROP TABLE tm_moved_hidden;
+    `,
+  },
+  {
+    // The last of the platform's tables, once Money and GitHub Trending moved (docs/quantified.md,
+    // "What goes"): no code reads them from this release on.
+    id: 18,
+    name: "apps-dropped",
+    sql: `
+      -- Migration 18: the last of the platform's tables, once Money and GitHub Trending moved (a group's is not).
+      DROP TABLE app_access;
+      DROP TABLE app_rows;
+      DROP TABLE app_settings;
+      DROP TABLE held_apps;
+      DROP TABLE space_apps;
+    `,
+  },
 ];
 
 /** Migration 11, which deletes the apps' data: the server writes the file anew once it has applied it (database.ts). */
