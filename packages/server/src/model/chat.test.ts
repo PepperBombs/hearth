@@ -115,7 +115,7 @@ describe("a person's own model", () => {
 });
 
 describe("the system prompt", () => {
-  it("labels a copy's instructions as someone else's, and keeps \"its maker's\" for an app made here (docs/center.md)", () => {
+  it("labels a copy's instructions as someone else's, and keeps \"its maker's\" for an app made here", () => {
     const manifest = madeManifestSchema.parse({ ...MANIFEST, instructions: "Amounts are in yuan." });
     const made = { appId: "m-made000001", spaceId: "s", manifest, html: "<p></p>", version: 1, template: null, origin: null };
     const copy = { ...made, appId: "m-copy000001", origin: { listingId: "p-listing001", hash: "h", revision: 2 } };

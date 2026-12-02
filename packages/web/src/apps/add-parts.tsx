@@ -2,8 +2,7 @@
  * The parts every dialog that puts an app in a space is made of: the
  * radio buttons, the bordered choice they sit in, and "Who else can use
  * it", "only me for now" first. Adding a built-in app, moving an app and
- * bringing one back (pages/apps.tsx) use them, and so does adding a copy
- * from the app center (pages/center.tsx).
+ * bringing one back (pages/apps.tsx) use them.
  */
 import type { MemberAccess } from "@hearth/shared";
 import type { PlainMessageKey } from "../i18n";

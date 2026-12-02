@@ -1,5 +1,5 @@
 /**
- * The frame guard (docs/center.md, "Privacy and safety"): an app's page
+ * The frame guard (docs/platform.md, "The sandbox"): an app's page
  * loads once for each address `MadeAppFrame` gives its iframe, and a second
  * load for the same address, the page navigating its frame away, takes the
  * frame off the screen with a line that says why.

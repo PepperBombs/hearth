@@ -8,7 +8,7 @@
  * always for the app and space it drew the iframe for, whatever the message
  * says, and only to messages from that iframe.
  *
- * It also guards the frame (docs/center.md, "Privacy and safety"): a page
+ * It also guards the frame (docs/platform.md, "The sandbox"): a page
  * may load once for each address this component gives the iframe. A second
  * `load` for the same address means the page navigated its frame somewhere
  * else, so the frame is taken off the screen and a line says why, wherever
