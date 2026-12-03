@@ -2,18 +2,47 @@
  * Not a test: takes screenshots for looking over the design.
  * Skipped unless HEARTH_SHOTS_DIR names a folder to write to, for example
  *   HEARTH_SHOTS_DIR=/tmp/hearth-shots pnpm e2e screenshots
+ * Each is taken on a desktop and on Playwright's iPhone 13, in light and
+ * dark, in English and Chinese, at two device pixels to a CSS pixel; set
+ * HEARTH_SHOTS_SCALE=1 for smaller files. What no page shows yet, the charts
+ * and the number sheet of step 9 of docs/quantified.md until Today and Trends
+ * draw them, is drawn on a page built for the screenshots alone
+ * (packages/web/shots.html, built only while HEARTH_SHOTS_DIR is set).
  */
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import { devices, type Page } from "@playwright/test";
 import { FAMILY_SPACE, PERSONAL_SPACE, ownAFamily, sampleGithub, sampleWealth, sessionWithFamily, test } from "./fixtures.ts";
 
 /** Animations are run to their end first, so a dialog is never caught half faded in. */
 const shot = (page: Page, path: string) => page.screenshot({ path, animations: "disabled" });
 
+/**
+ * With the screen as tall as the content area's content, so that each part of
+ * it is drawn whole, then as it was: the shell scrolls the content area by
+ * itself, so the page's own height never shows it all.
+ */
+async function whole(page: Page, take: () => Promise<unknown>): Promise<void> {
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("No viewport to grow");
+  const height = await page.evaluate(() => {
+    const main = document.querySelector("main#content");
+    return main ? document.documentElement.clientHeight - main.clientHeight + main.scrollHeight : 0;
+  });
+  await page.setViewportSize({ width: viewport.width, height: Math.max(viewport.height, height) });
+  await take();
+  await page.setViewportSize(viewport);
+}
+
 const dir = process.env.HEARTH_SHOTS_DIR;
+const scale = Number(process.env.HEARTH_SHOTS_SCALE ?? 2);
+const iPhone = devices["iPhone 13"];
 const sizes = [
-  { name: "1440x900", viewport: { width: 1440, height: 900 }, isMobile: false },
-  { name: "390x844", viewport: { width: 390, height: 844 }, isMobile: true },
+  { name: "1440x900", phone: false, use: { viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false } },
+  {
+    name: "iphone13",
+    phone: true,
+    use: { viewport: iPhone.viewport, userAgent: iPhone.userAgent, isMobile: iPhone.isMobile, hasTouch: iPhone.hasTouch },
+  },
 ] as const;
 const themes = ["light", "dark"] as const;
 const locales = ["en", "zh"] as const;
@@ -25,7 +54,7 @@ test.describe("screenshots", () => {
     for (const theme of themes) {
       for (const locale of locales) {
         test.describe(`${size.name} ${theme} ${locale}`, () => {
-          test.use({ viewport: size.viewport, isMobile: size.isMobile, hasTouch: size.isMobile, deviceScaleFactor: 2 });
+          test.use({ ...size.use, deviceScaleFactor: scale });
           const file = (screen: string) => join(dir ?? ".", `${screen}-${size.name}-${theme}-${locale}.png`);
 
           test("empty shell", async ({ page, api }) => {
@@ -57,6 +86,10 @@ test.describe("screenshots", () => {
             await page.goto("/wealth");
             await page.getByTestId("worth-total").waitFor();
             await shot(page, file("wealth"));
+            // Net worth's line, drawn to the charts' standard since step 9, with its table open.
+            const history = page.locator("section", { has: page.locator('figure[data-chart="line"]') });
+            await history.locator("summary").click();
+            await whole(page, () => history.screenshot({ path: file("wealth-line"), animations: "disabled" }));
             // The sheet's money form, opened by a tap with its amount focused, the keypad's field on a phone.
             await page.getByRole("button", { name: locale === "zh" ? "记支出" : "Log spending" }).click();
             await page.getByRole("dialog").getByRole("textbox").first().waitFor();
@@ -65,6 +98,41 @@ test.describe("screenshots", () => {
             await page.goto("/github");
             await page.getByTestId("github-lists").getByRole("list").waitFor();
             await shot(page, file("github"));
+          });
+
+          test("charts and the number sheet", async ({ page, api }) => {
+            // Lin and Kim are in the family; what is drawn is the signed-in person's own numbers, in their units:
+            // on a phone, pounds and miles in English and jin in Chinese, so that each is seen; else metric.
+            ownAFamily(api, { theme, locale, ...(size.phone ? (locale === "en" ? { units: "us" as const } : { jin: true }) : {}) });
+            await page.goto("/shots.html");
+            await page.locator("[data-shot] figure").first().waitFor();
+            await shot(page, file("charts"));
+            // The tables of a line and of bars, open as a reader opens them.
+            for (const chart of ["line", "bars"]) await page.locator(`figure[data-chart="${chart}"] summary`).first().click();
+            await whole(page, async () => {
+              for (const part of ["tiles", "lines", "lines-few", "bars", "dots"]) {
+                await page.locator(`[data-shot="${part}"]`).screenshot({ path: file(`charts-${part}`), animations: "disabled" });
+              }
+            });
+            // Each form of the sheet, opened by a tap as a tile's will be: the whole screen of a phone, the dialog on a desktop.
+            const dialog = page.getByRole("dialog");
+            const sheet = (name: string) => (size.phone ? shot(page, file(name)) : dialog.screenshot({ path: file(name), animations: "disabled" }));
+            for (const kind of ["sleep", "steps", "weight", "mood", "distance", "own"]) {
+              await page.locator(`[data-shot-sheet="${kind}"]`).click();
+              await dialog.locator("[data-sheet-focus]").first().waitFor();
+              await sheet(`sheet-${kind}`);
+              if (kind === "sleep") {
+                // The night before last, chosen; then a number no entry may hold, refused.
+                await dialog.getByRole("button", { name: locale === "zh" ? "前晚" : "The night before last" }).click();
+                await sheet("sheet-sleep-before");
+                await dialog.getByRole("textbox").fill("25");
+                await dialog.getByRole("button", { name: locale === "zh" ? "记录" : "Log", exact: true }).click();
+                await dialog.getByRole("status").filter({ hasText: /\S/ }).waitFor();
+                await sheet("sheet-sleep-refused");
+              }
+              await page.keyboard.press("Escape");
+              await dialog.waitFor({ state: "hidden" });
+            }
           });
 
           test("a family in Settings", async ({ page, api }) => {

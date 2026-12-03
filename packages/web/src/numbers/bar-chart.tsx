@@ -2,9 +2,9 @@
  * Bars, one for each day, week or month of a span (docs/quantified.md,
  * "Charts and colours"), drawn to the standard of `chart.tsx`: an image with
  * a title and a sentence, and a table of its values. Each bar rises from
- * zero in the metric's colour, over its target's band where it has one, so a
- * bar that reaches into the band met it. A period with no value has no bar,
- * and no row in the table.
+ * zero in the metric's colour (or hangs from it, below zero), over its
+ * target's band where it has one, so a bar that reaches into the band met
+ * it. A period with no value has no bar, and no row in the table.
  */
 import type { ColorName } from "../ui/palette";
 import { ChartFigure, TargetMarks, colorStyle, type ChartLabels, type ChartTarget } from "./chart";
@@ -34,10 +34,14 @@ export function BarChart({ bars, color, target = null, title, summary, formatVal
   const values = bars.flatMap((bar) => (bar.value === null ? [] : [bar.value]));
   // Bars rise from zero, so zero is always in the span, and so is a target, whose band would otherwise spill out of the image.
   const marks = [0, ...values, ...(target ? [target.value] : [])];
-  const low = Math.min(...marks);
+  let low = Math.min(...marks);
   let high = Math.max(...marks);
   if (high === low) high = low + 1;
-  high += (high - low) * 0.08;
+  // Room past the longest bar, above zero and below it alike, so that no bar ends at the image's edge as if cut off there;
+  // none on a side of zero that nothing reaches, where zero is the edge the bars stand on or hang from.
+  const room = (high - low) * 0.08;
+  if (high > 0) high += room;
+  if (low < 0) low -= room;
   const y = (value: number) => height - ((value - low) / (high - low)) * height;
   const slot = WIDTH / Math.max(1, bars.length);
   const width = slot * (bars.length > 14 ? 0.7 : 0.6);

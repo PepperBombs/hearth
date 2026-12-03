@@ -55,6 +55,16 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   so Lin's copy opens the keys the owner's sealed. A test may save any
   OpenAI-compatible model in Settings (`https://api.example.com/v1`, a
   made-up key): nothing reaches that host.
+- `e2e/screenshots.spec.ts` takes screenshots to look at, not a test: it
+  runs only with `HEARTH_SHOTS_DIR` set to the folder they go in, on a
+  desktop and Playwright's iPhone 13, in light and dark, English and
+  Chinese, at two device pixels to a CSS pixel (`HEARTH_SHOTS_SCALE=1` for
+  one). What no page draws yet, the charts and every form of the number
+  sheet, it draws on `packages/web/shots.html` (`src/shots/`, made-up
+  numbers for the person `ownAFamily` signs in), which `vite.config.ts`
+  builds only while `HEARTH_SHOTS_DIR` is set, so no release holds it.
+  Since the content area scrolls by itself, a part longer than the screen
+  is taken with the screen grown to fit it (`whole`).
 - Playwright's `serviceWorkers: "block"` (the default in `playwright.config.ts`) keeps the service worker away from every test but the one that checks it, which allows it (`test.use({ serviceWorkers: "allow" })`).
 - `pnpm e2e` builds the web app and the server itself, and runs every test
   in `e2e`; `pnpm e2e e2e/github.spec.ts` runs one spec alone. Outside CI, Playwright uses a server that already answers on one

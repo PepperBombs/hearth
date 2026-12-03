@@ -421,13 +421,14 @@ export function NumberSheet({ space, metric, today, last, yesterday, onClose, on
             )}
           </Field>
         )}
+        {/* Tall: on a phone each is a 44px touch target, as the buttons are, since a tap on "Same as yesterday" logs at once. */}
         <div className="flex flex-wrap gap-2">
           {sameAsYesterday !== null ? (
-            <button type="button" className={chipClass()} disabled={save.isPending} onClick={() => send({ day: today, value: sameAsYesterday })}>
+            <button type="button" className={chipClass(undefined, { tall: true })} disabled={save.isPending} onClick={() => send({ day: today, value: sameAsYesterday })}>
               {t("sheet.sameAsYesterday", { value: values.format(values.shown(sameAsYesterday)) })}
             </button>
           ) : null}
-          <Chip pressed={onYesterday} disabled={save.isPending} onClick={chooseDay}>
+          <Chip tall pressed={onYesterday} disabled={save.isPending} onClick={chooseDay}>
             {t(sleep ? "sheet.nightBefore" : "sheet.yesterday")}
           </Chip>
         </div>

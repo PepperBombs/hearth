@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
@@ -52,6 +53,14 @@ function serviceWorker(): Plugin {
   };
 }
 
+/**
+ * The page the screenshots draw what no page shows yet on (shots.html, src/shots), built beside the app only
+ * when e2e/screenshots.spec.ts is taking them (HEARTH_SHOTS_DIR names where they go), so a release never holds it.
+ */
+const SHOTS = process.env.HEARTH_SHOTS_DIR
+  ? { input: { main: fileURLToPath(new URL("index.html", import.meta.url)), shots: fileURLToPath(new URL("shots.html", import.meta.url)) } }
+  : null;
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), serviceWorker()],
   server: {
@@ -66,6 +75,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    ...(SHOTS ? { rolldownOptions: SHOTS } : {}),
   },
   test: {
     environment: "jsdom",

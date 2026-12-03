@@ -226,6 +226,20 @@ describe("the number sheet", () => {
     expect(server.logs()[1]).toBe(`${entries}/k-sleep/entries 2026-12-02 450`);
   });
 
+  it("makes each chip as tall a touch target on a phone as its buttons, since one tap on a chip logs", () => {
+    start({ metric: metricOf("steps"), last: 8432, yesterday: 12345 });
+    tapTile();
+    const form = sheet("Log Steps");
+    // Nothing is laid out here: what a phone draws is what the classes say below the `md` width.
+    const classes = (name: string) => within(form).getByRole("button", { name }).className.split(/\s+/);
+    expect(classes("Log")).toContain("max-md:h-11");
+    for (const chip of ["Same as yesterday (12,345 steps)", "Yesterday"]) {
+      // 44px at the least, as the button is, and taller where its words wrap on a narrow phone: no fixed height they spill out of.
+      expect(classes(chip)).toContain("max-md:min-h-11");
+      expect(classes(chip).filter((token) => /^(max-md:)?h-\d+$/.test(token))).toEqual([]);
+    }
+  });
+
   it("logs the value it shows when left as it is, though the page read a newer one while it was open", async () => {
     const { server, update } = start({ metric: metricOf("sleep"), last: 450, yesterday: 420 });
     tapTile();

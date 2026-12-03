@@ -683,7 +683,10 @@ colour marks its line and icon.
 - No chart has a value axis: its table and its sentence give the values,
   and under a line or bars stand its first and last days. A year of dots
   names its months over their columns, every other month on a narrow
-  screen.
+  screen. A chart with no values says so under its image, "No values
+  yet." / "还没有数值。", with no empty table to open. Bars leave room
+  past the longest, below zero as above it, so none ends at the image's
+  edge as if cut off there.
 - The number sheet is `NumberSheet`. It takes the metric, the person's
   today, the last value and yesterday's from its page, which names its
   dialog with `numberSheetLabel` ("Log Sleep" / "记录睡眠"). `openSheet`
@@ -691,7 +694,10 @@ colour marks its line and icon.
   open the money form through it. The chat's box stopped using
   `flushSync` in step 2, so "Logging in seconds" now names `openSheet`.
   A count of one's own adding one on its tile, with Undo, is the tile's,
-  and comes with Today in step 10.
+  and comes with Today in step 10. On a phone its chips are 44px tall
+  at the least, as its buttons are, since one tap on "Same as yesterday"
+  logs (the kit's `tall` chip; a row of choices keeps 36px), and grow
+  with their words where those wrap.
 - Sleep's chip for a night missed is "The night before last" / "前晚",
   since its today is "Last night"; every other kind's is "Yesterday" /
   "昨天". "Same as yesterday" logs for today alone, and is offered only

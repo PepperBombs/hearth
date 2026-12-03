@@ -4,6 +4,8 @@
  * described by a sentence, for whoever cannot see it, with a table of its
  * values in tabular numerals: in <details> under the image, or, where the
  * chart is compact (a card, a tile, a sparkline), for screen readers alone.
+ * A chart with no values has no table to open: its sentence ("No values
+ * yet.") stands under it instead.
  * The line, the bars and the dots are drawn in the theme's tokens alone, so
  * they follow light and dark: a metric's colour (one of `COLORS`, which
  * `tests/contrast.test.ts` holds at 3:1 on a card and on the band), the
@@ -84,6 +86,11 @@ export function ChartFigure({ chart, title, summary, labels, rows, compact, view
       {compact ? (
         // A table is as wide as its cells whatever its own width, so it is hidden inside a box that is not.
         <div className="sr-only">{table}</div>
+      ) : rows.length === 0 ? (
+        // Nothing to draw and no table to open: the sentence the image is described by says so to the eye too.
+        <p className="text-xs text-fg-3" aria-hidden="true">
+          {summary}
+        </p>
       ) : (
         <details className="text-xs">
           <summary className="w-fit cursor-pointer text-fg-2">{labels.values}</summary>

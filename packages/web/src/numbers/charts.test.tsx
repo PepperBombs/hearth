@@ -244,6 +244,41 @@ describe("bars", () => {
     expect((five ?? 0) / (three ?? 1)).toBeCloseTo(5 / 3, 1);
   });
 
+  it("end inside the image below zero as above it, never at its edge, as if cut off", () => {
+    const t = createTranslator("en");
+    const draw = (title: string, values: number[]) => (
+      <BarChart
+        bars={values.map((value, index) => ({ start: `2026-12-0${index + 1}`, value }))}
+        color="pink"
+        title={title}
+        summary=""
+        formatValue={String}
+        formatPeriod={(start) => start}
+        labels={chartLabels("day", title, t)}
+      />
+    );
+    render(
+      <>
+        {draw("Both ways", [-600, 200])}
+        {draw("Below zero", [-3, -5])}
+      </>,
+    );
+    const ends = (name: string) =>
+      [...screen.getByRole("img", { name }).querySelectorAll("rect[data-bar]")].map((bar) => {
+        const top = Number(bar.getAttribute("y"));
+        return { top, bottom: top + Number(bar.getAttribute("height")) };
+      });
+    // 800 from the end of one bar to the end of the other, and 8% of that to spare past each: 64 of 928
+    // (to within the tenth of a unit a bar is written to).
+    const [down, up] = ends("Both ways");
+    expect(up?.top).toBeCloseTo((64 / 928) * 160, 0);
+    expect(160 - (down?.bottom ?? 160)).toBeCloseTo((64 / 928) * 160, 0);
+    // With nothing above zero, zero is the top edge the bars hang from, as it is the bottom one they stand on.
+    const below = screen.getByRole("img", { name: "Below zero" });
+    expect(Number(below.querySelector("line.stroke-line")?.getAttribute("y1"))).toBeCloseTo(0, 6);
+    expect(160 - (ends("Below zero")[1]?.bottom ?? 160)).toBeCloseTo((0.4 / 5.4) * 160, 0);
+  });
+
   it("say the same in Chinese", () => {
     const title = drawSteps("zh");
     expect(title).toBe("2026年11月9日 至 2026年12月6日 每周的步数");
@@ -389,5 +424,56 @@ describe("a chart with no values", () => {
     const { t } = words("sleep", "en");
     expect(chartSummary([], { by: "day", target: null, format: String }, t, "en")).toBe("No values yet.");
     expect(dotsSummary([], createTranslator("zh"), "zh")).toBe("还没有数值。");
+  });
+
+  it("says so under the image too, a line, bars or a year of dots, with no empty table to open, in both languages", () => {
+    for (const locale of ["en", "zh"] as const) {
+      const { t, name, values } = words("study", locale);
+      const labels = chartLabels("day", name, t);
+      const summary = chartSummary([], { by: "day", target: null, format: values.format }, t, locale);
+      const empty = t("chart.empty");
+      const day = (value: string) => formatShortDay(value, locale);
+      render(
+        <>
+          <LineChart
+            points={[]}
+            from={FROM}
+            to={TO}
+            color="purple"
+            target={{ value: 60, better: "higher" }}
+            title="Line"
+            summary={summary}
+            formatValue={values.format}
+            formatDay={day}
+            labels={labels}
+          />
+          <BarChart
+            bars={[
+              { start: FROM, value: null },
+              { start: TO, value: null },
+            ]}
+            color="purple"
+            title="Bars"
+            summary={summary}
+            formatValue={values.format}
+            formatPeriod={day}
+            labels={labels}
+          />
+          <YearDots days={[]} from={FROM} to={TO} color="purple" title="Dots" summary={dotsSummary([], t, locale)} formatValue={values.format} formatDay={day} labels={labels} />
+        </>,
+      );
+      for (const chart of ["Line", "Bars", "Dots"]) {
+        const figure = screen.getByRole("figure", { name: chart });
+        // The image is described by the sentence, which the eye reads under it, once.
+        expect(within(figure).getByRole("img", { name: chart, description: empty })).toBeTruthy();
+        const seen = within(figure)
+          .getAllByText(empty)
+          .filter((element) => !element.closest(".sr-only"));
+        expect(seen).toHaveLength(1);
+        expect(within(figure).queryByText(labels.values)).toBeNull();
+        expect(within(figure).queryByRole("table")).toBeNull();
+      }
+      cleanup();
+    }
   });
 });
