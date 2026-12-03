@@ -502,7 +502,8 @@ means for this design.
   Apple Health sent a value, only its entries count, so the phone and the
   hand never add up twice.
 - **A streak.** Days in a row that met the target or, with none, that have a
-  value (weeks, for a weekly target); **a rest day** is skipped.
+  value (weeks or months, for a target per week or per month); **a rest
+  day** is skipped.
 - **An account** is a metric of kind Balance with a type and a currency;
   **net worth** is a space's balances added up, ≈ in the viewer's currency
   at the space's **rate**, never across spaces; **who sees it** says, for a
@@ -573,6 +574,21 @@ rewrite.
 "Ill" / "生病", "Travelling" / "出行", or no reason) neither breaks a streak
 nor counts in it. Today breaks nothing until it ends, and logging a missed
 day later mends the streak, so a broken run never feels final.
+
+- What counts is the periods of the target, where one way is better (days,
+  weeks from Monday, months from the 1st), else the days with a value, over
+  the metric's whole history up to the person's today, in their own zone
+  (`src/numbers/streaks.ts`): nothing after today counts, whatever days a
+  page reads.
+- A period is judged by its days that are not rest days, whose values never
+  count. One that did not meet its target is skipped when it holds a rest
+  day or is the current one (today, this week, this month), and breaks the
+  run otherwise; a target where neither way is better counts the days with
+  a value.
+- A rest day is for every metric of the person's own space or for one, and
+  their own: a group's metric has none, and nobody else's rest days touch
+  theirs. `current` is the run the current period is in or follows, 0 once
+  a period after it broke it; `best` the longest up to today.
 
 **Money** ("Wealth" has the rest). Spending and Income add up; a Balance is
 one metric per account, its day's value the last balance written, negative
@@ -1675,17 +1691,35 @@ DROP TABLE space_apps;
 -- Migration 19: days a person rests, which their streaks skip; only in their personal space.
 CREATE TABLE rest_days (
   space_id   TEXT NOT NULL,
-  id         TEXT NOT NULL,
+  id         TEXT NOT NULL,                        -- 'r-' and 10 of [a-z0-9]
   created_by TEXT NOT NULL,
   metric_id  TEXT,                                 -- NULL: every metric
   from_day   TEXT NOT NULL CHECK (date(from_day) IS from_day),
   to_day     TEXT NOT NULL CHECK (date(to_day) IS to_day AND to_day >= from_day),
+  reason     TEXT CHECK (reason IS NULL OR length(reason) BETWEEN 1 AND 16),  -- 'ill', 'travel'; NULL: none
   created_at TEXT NOT NULL,
   PRIMARY KEY (space_id, id),
   FOREIGN KEY (space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE,
   FOREIGN KEY (space_id, metric_id) REFERENCES metrics (space_id, id) ON DELETE CASCADE
 ) STRICT;
+
+-- A person's rest days are in their own space: never a group's, nor anyone else's.
+CREATE TRIGGER rest_days_personal BEFORE INSERT ON rest_days
+  WHEN NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND kind = 'personal' AND created_by = NEW.created_by)
+BEGIN
+  SELECT RAISE(ABORT, 'Rest days are in their person''s own space alone.');
+END;
+CREATE TRIGGER rest_days_keep_space BEFORE UPDATE OF space_id, created_by ON rest_days
+  WHEN NEW.space_id IS NOT OLD.space_id OR NEW.created_by IS NOT OLD.created_by
+BEGIN
+  SELECT RAISE(ABORT, 'Rest days keep their space and their person.');
+END;
 ```
+
+**As built (step 10).** Migration 19 is `rest-days`, as printed above,
+which adds to the first sketch the `reason` the page's "Ill" and
+"Travelling" need, and the two triggers that keep rest days in their
+person's own space, as migration 16's keep GitHub Trending in one.
 
 ```sql
 -- Migration 20: a person's metric on a group's leaderboard, read live (docs/quantified.md).
@@ -1931,7 +1965,7 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `GET /api/spaces/:spaceId/people` | an owner of the group | `{ members, invitations, held }` (steps 2 to 5), then `{ members, invitations, metrics }` (from step 6, whose migration 15 leaves no Money unmoved): members with their addresses, pending invitations, how many of Money's rows the group holds, then how many metrics, for the dialog that deletes it. 403 for a member, 404 for anyone else (step 2). |
 | `GET /api/spaces/:spaceId/my-entries` | a member of the group | `{ count }`: the entries they logged in its Wealth, for the tick of "Leaving a group". 409 for a personal space. |
 | `PATCH /api/me` | anyone | Also takes `timeZone`, `units`, `jin`, `currency` and `leaderboardsHidden`; all are in the session's user. |
-| `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; "This week". |
+| `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; "This week". As built (step 10): `{ today, spaceId, tiles, notLogged, wealth, thisWeek }`, in their own zone and their own space alone; a tile for each open metric but Wealth's kinds (accounts are "Net worth", Spending and Income Wealth's page), with the current period of its target and the value logged last; net worth as their own space's Wealth gives it, with its line over 3 months; "This week" a tile's daily mean against last week's, then its days on a target per day, of its days with a value. GitHub Trending's card keeps its own request. |
 | `GET /api/spaces/:spaceId/metrics` | a member | The space's metrics, through `SEEN`. |
 | `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them, and a `name` for My own. Left out: the kind's name and way that is better, no target, a target per day, the colour fewest of the space's open metrics have, Log only. Returns `{ id }`; 409 at 100 metrics. Step 5 takes the fields up to `model` and refuses Wealth's kinds and any kind in a group (400 at `kind`); step 6 adds the rest and Balance, which needs a `name` and its `currency`; step 7 Spending and Income, which take neither a `currency` nor an `account`, since each entry keeps its own currency. |
 | `PATCH /api/spaces/:spaceId/metrics/:metricId` | as above | Its name (null: the kind's again, but for My own), target and what it is per, which way is better, colour, model level, position, who sees and logs it; archived or not (archiving takes it off every leaderboard). Never its kind or how its day adds up. |
@@ -1939,7 +1973,7 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `POST /api/spaces/:spaceId/metrics/:metricId/entries` | who may log it | `{ key, day, at?, value, currency?, tag?, note? }`. 201 with the entry, which carries its `currency`; the same `key` again answers 200 with the entry kept; a `key` another person used, 409. `currency` is for Spending and Income alone (step 7), the writer's own (`users.currency`, else by their language) when left out; a balance's is its account's, and any other kind is refused one (400 at `currency`). |
 | `GET /api/spaces/:spaceId/metrics/:metricId/entries` | who sees it | `from`, `to`, both optional: at most 1000 entries, newest first (by day, then as written). |
 | `PATCH`, `DELETE /api/spaces/:spaceId/entries/:entryId` | its writer, or an owner of the group | Changes (`{ day?, at?, value?, tag?, note? }`, checked as a new entry is, the day against its writer's today) or deletes one. |
-| `GET /api/spaces/:spaceId/metrics/:metricId/days` | who sees it | `from`, `to`, `by` (`day`, `week`, `month`): each period with a value, weeks and months read whole (the range grows to the Monday before and the Sunday after, or to the months' first and last days), with its value and daily mean rounded to a thousandth, its days with a value, whether it met a target per that period (`met`) and how many of its days met one per day (`daysMet`); streaks from step 10. At most 3,700 periods. |
+| `GET /api/spaces/:spaceId/metrics/:metricId/days` | who sees it | `from`, `to`, `by` (`day`, `week`, `month`): each period with a value, weeks and months read whole (the range grows to the Monday before and the Sunday after, or to the months' first and last days), with its value and daily mean rounded to a thousandth, its days with a value, whether it met a target per that period (`met`) and how many of its days met one per day (`daysMet`); from step 10, the days read added up whole (`summary`: `average`, `days`, `daysMet`, a metric's "Average" and "On target") and its `streak` (`per`, `current`, `best`), counted over its whole history up to the viewer's today, whatever the days read. At most 3,700 periods. |
 | `GET /api/spaces/:spaceId/wealth` | who sees any of its accounts, Spending or Income | Its accounts with today's balances, net worth ≈ with assets and debts, the line over `range` (`3m`, `1y`, `all`), the rate, for owners the move's notice, and (step 7) `month`: the viewer's month, each open Spending and Income they see with its total and categories, and Spending's budgets and what was spent outside them, each amount in each currency and summed. |
 | `GET /api/spaces/:spaceId/balances` | a member | `day`: what each account they see held at the end of it, which "Update balances" starts from. |
 | `POST /api/spaces/:spaceId/balances` | who may log each account | `{ day, balances: [{ metricId, value, key }] }`: "Update balances", one entry per account, all or none. |
@@ -1951,7 +1985,7 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `PUT /api/spaces/:spaceId/github` | as above | `{ on, languages }`, written as an UPDATE, then an INSERT where it changed nothing, in one immediate transaction (step 8: the test that reads the source finds an INSERT's space in `VALUES (...)` at its end, which `ON CONFLICT` would follow); `INSERT OR REPLACE` would delete the row, and the Hide list and range with it. Answers as the `GET`. |
 | `PUT`, `DELETE /api/spaces/:spaceId/github/hidden/:githubId` | as above | Hides a repository (`{ fullName }`, an owner/name GitHub could have given), or shows it again; both 204. 409 at `hidden` when 1000 are hidden, at `on` before it was first turned on. |
 | `PATCH /api/spaces/:spaceId/github/me` | as above | `{ range?, hideDescriptions? }`, at least one; 204. 409 at `on` before it was first turned on. |
-| `GET`, `POST`, `DELETE /api/me/rest-days` | anyone | Their rest days: `{ from, to, metricId? }`. |
+| `GET`, `POST /api/me/rest-days`, `DELETE /api/me/rest-days/:restDayId` | anyone | Their rest days, the latest first: `{ from, to, metricId?, reason? }`, both days included, before or after today, for one metric of their own space or every one, `reason` `ill` or `travel`; 201 with the run. 400 at `to` for a last day before the first or more than 366 days; 404 for a metric not of their own space; 409 at 50 runs. `DELETE` takes one of theirs away, 204; anyone else's is 404. |
 | `GET /api/me/leaderboards` | anyone | Their places by group, with "Count today as I log it", and who in each is held back. |
 | `GET /api/spaces/:groupId/leaderboard` | a member | `period`: `this_week` (at first), `last_week` or `this_month`, by the viewer's today. Through `SEEN`, a card for each kind someone put on it: each line a person's name, total in stored units, the days over, whether today counts, and the rank, and the viewer's own lines; who is held back from the viewer's places; and the group's members now, for the dialog. Never anyone else's metric, entry or list of days; 404 for a personal space. |
 | `PUT /api/spaces/:groupId/leaderboard/:metricId` | a member, for an open metric of their own space | `{ today, members }`: puts it on, `members` being the other members the dialog named, 409 when the group's are not those; or, on one already there, changes "Count today as I log it" alone (`ON CONFLICT … DO UPDATE SET today`), so `confirmed_at` stays. 400 for a kind that may not go on one or an archived metric; 409 while another of theirs of that kind is on it. |
@@ -2088,7 +2122,7 @@ step 13 gives it what follows.
 | `define_metric` | `{ kind, name?, unit?, daily?, target?, per? }` | A metric in this space; in a group, only its owners, of Wealth's kinds. Kept as `metric_added`. | Read and change |
 | `log` | `{ metric, value, unit?, day?, note?, tag?, currency?, again? }` | One entry with source `chat` and an ID the server makes, on the person's today unless `day` is given, converted from the unit said (kg, lb, 斤, km, mi, hours) or the person's own. The same value to the same metric within two minutes is refused unless `again` is set: two messages saying "slept 7.5" make one entry. Answers "logged"; at Log and read, also the day's other entries, so the model can ask "replace or add?". Kept as `number_logged`. | Read and change; the metric at Log only or Log and read |
 | `change_entry` | `{ entry, value?, day?, note? }` | Changes an entry this conversation logged, within 24 hours ("no, 6.5"). Kept as `number_changed`. | as `log` |
-| `read_numbers` | `{ metrics, from, to, by }` | For each metric, by day, week or month: values, days with a value, days on target, the current and best streak; worked out by `series.ts`; at most 400 periods. Kept as `numbers_read`. | Read only; each metric at Log and read |
+| `read_numbers` | `{ metrics, from, to, by }` | For each metric, by day, week or month: values, days with a value, days on target, the current and best streak; worked out by `series.ts` and `streaks.ts`; at most 400 periods. Kept as `numbers_read`. | Read only; each metric at Log and read |
 
 - **Why the server makes the ID.** A tool call's ID is whatever the
   provider sends (`model/providers.ts` keeps any string; the end-to-end
@@ -2491,7 +2525,8 @@ is a plain request. Sample people and numbers only.
   (70.0, 71.5, 69.0 kg give 69.0); the source rule; weeks from Monday and
   months; targets; five years of sample entries in one read (step 5, with
   `src/days.test.ts` for counting days); then streaks, with rest days, a
-  today that breaks nothing and a missed day mended (step 10).
+  today that breaks nothing and a missed day mended (step 10, in
+  `streaks.test.ts`, with `rest-days.test.ts` and `today.test.ts`).
 - **`src/numbers/seen.test.ts`.** A member sees another's place; one who
   joined after it was chosen, only once its person says "Show", not after
   a change of its tick; another group's member, someone in no group and

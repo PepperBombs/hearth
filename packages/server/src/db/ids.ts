@@ -18,7 +18,7 @@ export function newId(): string {
  * for the model's prompt to name a metric by. The caller tries again when
  * one is taken in that space, which is rare.
  */
-export function shortId(prefix: "k-" | "e-"): string {
+export function shortId(prefix: "k-" | "e-" | "r-"): string {
   let id = prefix;
   for (const byte of randomBytes(10)) id += ALPHABET[byte & 31];
   return id;

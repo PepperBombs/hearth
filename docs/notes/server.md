@@ -101,3 +101,8 @@
 - A test of one migration applies the migrations up to it
   (`MIGRATIONS.filter(...)`, `upTo(n)`): `migrate(db)` applies every later
   one too, and each new migration would change what it sees.
+- A route under `/api/me` that reads or writes numbers (`/api/today`,
+  `/api/me/rest-days`) has no `:spaceId`: it finds the person's own space
+  with `personalSpaceOf` (`src/db/people.ts`) inside its transaction and
+  binds it to every statement, so the rule that each statement names its
+  space holds there too, and anything of another space is `404`.

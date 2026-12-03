@@ -4,8 +4,10 @@
  * metric's way, its sum, its mean or the value written last (70.0, 71.5
  * and 69.0 kg give 69.0); a day the phone sent counted by its entries
  * alone; weeks from Monday and months from the 1st, read whole; targets
- * met; and five years of sample entries read in one request. Streaks and
- * rest days come with Today (step 10). Sample people and numbers only.
+ * met; the days read added up whole ("Average", "On target", step 10);
+ * and five years of sample entries read in one request, with the metric's
+ * streaks over them. The streaks' rule, with rest days, is in
+ * streaks.test.ts. Sample people and numbers only.
  */
 import { dayValuesSchema, type DayValues } from "@hearth/shared";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -188,6 +190,30 @@ describe("targets", () => {
   });
 });
 
+describe("the days read, added up whole", () => {
+  it("gives their average, how many have a value and how many met a target per day, whatever the periods", async () => {
+    const sleep = await w.define(LIN, w.linsSpace, { kind: "sleep", target: 450 });
+    // The days are 480, 465 (two entries), 400 and 500: three met the target.
+    await logAll(sleep, [["2026-11-30", 480], ["2026-12-01", 420], ["2026-12-01", 45], ["2026-12-02", 400], ["2026-12-05", 500]]);
+    for (const by of ["day", "week", "month"]) {
+      expect((await daysOf(sleep, `from=2026-11-30&to=2026-12-05&by=${by}`)).summary).toEqual({ average: 461.25, days: 4, daysMet: 3 });
+    }
+    // The days asked alone, by day; and none.
+    expect((await daysOf(sleep, "from=2026-12-01&to=2026-12-02")).summary).toEqual({ average: 432.5, days: 2, daysMet: 1 });
+    expect((await daysOf(sleep, "from=2026-12-03&to=2026-12-04")).summary).toEqual({ average: null, days: 0, daysMet: 0 });
+  });
+
+  it("gives the mean of the days' values, however they add up, and no days on target without a target per day", async () => {
+    const mood = await w.define(LIN, w.linsSpace, { kind: "mood" });
+    const steps = await w.define(LIN, w.linsSpace, { kind: "steps", target: 50_000, targetPer: "week" });
+    await logAll(mood, [["2026-12-01", 4], ["2026-12-01", 2], ["2026-12-01", 5], ["2026-12-02", 3]]);
+    await logAll(steps, [["2026-12-01", 6000], ["2026-12-01", 1000], ["2026-12-02", 8000]]);
+    // Mood's days are 3.667 and 3, rounded as a period is; steps' are their totals.
+    expect((await daysOf(mood, "from=2026-12-01&to=2026-12-02")).summary).toEqual({ average: 3.333, days: 2, daysMet: null });
+    expect((await daysOf(steps, "from=2026-12-01&to=2026-12-02&by=week")).summary).toEqual({ average: 7500, days: 2, daysMet: null });
+  });
+});
+
 describe("what a read may ask", () => {
   let sleep: string;
   beforeEach(async () => {
@@ -266,6 +292,22 @@ describe("five years of sample entries", () => {
       expect(answer.periods.reduce((sum, period) => sum + period.value, 0)).toBe(total);
       expect(answer.periods.reduce((sum, period) => sum + period.days, 0)).toBe(days);
     }
+
+    // The days read added up whole, and the streaks over the whole history up to Lin's today, 1 December, counted
+    // here day by day: a day under the target ends a run, but today, which breaks nothing until it ends.
+    const daysMet = [...expected.values()].filter((value) => value >= 8000).length;
+    for (const answer of [byDay, byWeek, byMonth]) {
+      expect(answer.summary).toEqual({ average: Math.round((total / days) * 1000) / 1000, days, daysMet });
+    }
+    let run = 0;
+    let best = 0;
+    for (const [day, value] of expected) {
+      if (value >= 8000) run += 1;
+      else if (day !== last) run = 0;
+      best = Math.max(best, run);
+    }
+    expect(best).toBeGreaterThan(1);
+    for (const answer of [byDay, byWeek, byMonth]) expect(answer.streak).toEqual({ per: "day", current: run, best });
 
     // One statement, over entries_by_day.
     const plan = (w.db.prepare(`EXPLAIN QUERY PLAN ${DAY_VALUES}`).all({ spaceId: w.linsSpace, metricId: steps, from: first, to: last }) as { detail: string }[]).map(

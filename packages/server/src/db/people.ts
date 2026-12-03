@@ -154,6 +154,12 @@ export function listSpacesForUser(db: Db, userId: string): Space[] {
   }));
 }
 
+/** The ID of a person's own space, which every person has; null for someone not on the server. */
+export function personalSpaceOf(db: Db, userId: string): string | null {
+  const row = db.prepare("SELECT id FROM spaces WHERE created_by = ? AND kind = 'personal'").get(userId) as { id: string } | undefined;
+  return row?.id ?? null;
+}
+
 /** A person's place in one space, and what kind of space it is. */
 export type Membership = { role: SpaceRole; kind: SpaceKind };
 

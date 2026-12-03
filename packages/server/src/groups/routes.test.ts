@@ -386,8 +386,11 @@ describe("leaving a group nobody else is in", () => {
         )
         .all() as { name: string }[]
     ).map(({ name }) => name);
-  /** The tables only a personal space holds rows in, which a group never has: GitHub Trending's four (migration 16's trigger). */
-  const PERSONAL_ONLY = ["github_hidden", "github_prefs", "github_repos", "github_spaces"];
+  /**
+   * The tables only a personal space holds rows in, which a group never has: GitHub Trending's four
+   * (migration 16's trigger) and a person's rest days (migration 19's).
+   */
+  const PERSONAL_ONLY = ["github_hidden", "github_prefs", "github_repos", "github_spaces", "rest_days"];
   const rowsIn = (table: string, spaceId: string) =>
     (world.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE space_id = ?`).get(spaceId) as { n: number }).n;
 
@@ -444,10 +447,13 @@ describe("leaving a group nobody else is in", () => {
     // The family, which must not be touched, with a Money of its own, and Lin's in it.
     fill(world.family, "m-famimoney1", world.sam.id, "f1");
     fill(world.family, "m-famimoney1", world.lin.id, "f2");
-    // Sam's own GitHub Trending, which a group never has, and which deleting one leaves as it is.
+    // Sam's own GitHub Trending and rest days, which a group never has, and which deleting one leaves as they are.
     world.db.prepare("INSERT INTO github_spaces (space_id, created_by, created_at) VALUES (?, ?, ?)").run(world.samsSpace, world.sam.id, NOW);
     world.db
       .prepare("INSERT INTO github_hidden (space_id, github_id, full_name, created_by, created_at) VALUES (?, 9001, 'sample-org/quill', ?, ?)")
+      .run(world.samsSpace, world.sam.id, NOW);
+    world.db
+      .prepare("INSERT INTO rest_days (space_id, id, created_by, from_day, to_day, reason, created_at) VALUES (?, 'r-samrest001', ?, '2026-01-01', '2026-01-02', 'ill', ?)")
       .run(world.samsSpace, world.sam.id, NOW);
   });
 

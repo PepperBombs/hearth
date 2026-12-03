@@ -13,8 +13,9 @@
  * them, has its own test (money-moved.test.ts). Migration 16, `github`:
  * GitHub Trending's lists, Hide list and ranges, in a person's own space
  * alone; migrations 17 and 18, which move its held data and drop the
- * platform's last tables, have theirs (trending-moved.test.ts). Sample data
- * only.
+ * platform's last tables, have theirs (trending-moved.test.ts). Migration
+ * 19, `rest-days`: the runs of days a person's streaks skip, in their own
+ * space alone. Sample data only.
  */
 import { describe, expect, it } from "vitest";
 import { migrate, openDatabase, type Db } from "./database";
@@ -565,5 +566,105 @@ describe("migration 16 on a server at migration 15", () => {
     migrate(fresh, upTo(16));
     expect(schema(db)).toEqual(schema(fresh));
     expect(() => migrate(db, upTo(15))).toThrow(/newer build/);
+  });
+});
+
+describe("migration 19 on a server at migration 18", () => {
+  /** At migration 18, with Lin's sleep and Sam's steps. */
+  function serverAt18(): Db {
+    const db = serverAt12();
+    migrate(db, upTo(18));
+    addMetric(db);
+    addMetric(db, { space_id: "p-sam", id: "k-steps00001", created_by: "u-sam", kind: "steps" });
+    return db;
+  }
+
+  /** Puts a run of rest days in a space: Lin's, for every metric, on 4 and 5 December, unless told otherwise. */
+  const rest = (db: Db, values: Record<string, unknown> = {}) => {
+    const row = { space_id: "p-lin", id: "r-0000000001", created_by: "u-lin", metric_id: null, from_day: "2026-12-04", to_day: "2026-12-05", reason: null, created_at: T0, ...values };
+    const columns = Object.keys(row);
+    db.prepare(`INSERT INTO rest_days (${columns.join(", ")}) VALUES (${columns.map((column) => `@${column}`).join(", ")})`).run(row);
+  };
+
+  it("adds rest_days, empty, and changes nothing else", () => {
+    const db = serverAt18();
+    const before = Object.fromEntries(["users", "spaces", "space_members", "metrics", "entries"].map((table) => [table, all(db, `SELECT * FROM ${table} ORDER BY rowid`)]));
+    expect(migrate(db, upTo(19)).map((migration) => migration.id)).toEqual([19]);
+    for (const [table, rows] of Object.entries(before)) expect(all(db, `SELECT * FROM ${table} ORDER BY rowid`), table).toEqual(rows);
+    expect(all(db, "SELECT count(*) AS n FROM rest_days")).toEqual([{ n: 0 }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("keeps a person's rest days in their own space, never a group's or anyone else's, and never moves them", () => {
+    const db = serverAt18();
+    migrate(db, upTo(19));
+    rest(db);
+    rest(db, { id: "r-0000000002", metric_id: "k-sleep00001", reason: "ill" });
+    expect(all(db, "SELECT space_id, id, created_by, metric_id, from_day, to_day, reason FROM rest_days ORDER BY id")).toEqual([
+      { space_id: "p-lin", id: "r-0000000001", created_by: "u-lin", metric_id: null, from_day: "2026-12-04", to_day: "2026-12-05", reason: null },
+      { space_id: "p-lin", id: "r-0000000002", created_by: "u-lin", metric_id: "k-sleep00001", from_day: "2026-12-04", to_day: "2026-12-05", reason: "ill" },
+    ]);
+    // Not in a group, by its owner or a member, nor in someone else's own space.
+    for (const values of [
+      { space_id: "family", created_by: "u-sam" },
+      { space_id: "family", created_by: "u-lin" },
+      { space_id: "p-sam", created_by: "u-lin" },
+      { space_id: "p-lin", created_by: "u-sam" },
+    ]) {
+      expect(() => rest(db, { id: "r-0000000003", ...values }), JSON.stringify(values)).toThrow(/own space alone/);
+    }
+    for (const change of ["space_id = 'p-sam'", "space_id = 'family'", "created_by = 'u-sam'"]) {
+      expect(() => db.prepare(`UPDATE rest_days SET ${change} WHERE id = 'r-0000000001'`).run(), change).toThrow(/keep their space/);
+    }
+    db.prepare("UPDATE rest_days SET to_day = '2026-12-06', reason = 'travel' WHERE id = 'r-0000000001'").run();
+    expect(all(db, "SELECT to_day, reason FROM rest_days WHERE id = 'r-0000000001'")).toEqual([{ to_day: "2026-12-06", reason: "travel" }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("keeps what each column allows, and refuses the rest", () => {
+    const db = serverAt18();
+    migrate(db, upTo(19));
+    let n = 10;
+    const next = (values: Record<string, unknown>) => {
+      n += 1;
+      rest(db, { id: `r-00000000${n}`, ...values });
+    };
+    for (const values of [{ to_day: "2026-12-04" }, { reason: "ill" }, { reason: "travel" }, { from_day: "2024-02-29", to_day: "2025-02-28" }, { metric_id: "k-sleep00001" }]) {
+      expect(() => next(values), JSON.stringify(values)).not.toThrow();
+    }
+    for (const values of [
+      { from_day: "2026-02-30" },
+      { from_day: "2026-12-4" },
+      { to_day: "2026-12-03" },
+      { to_day: "2026-13-01" },
+      { reason: "" },
+      { reason: "x".repeat(17) },
+      { from_day: 20261204 },
+    ]) {
+      expect(() => next(values), JSON.stringify(values)).toThrow(refused);
+    }
+    // A metric of its own space alone, and one that is there.
+    expect(() => next({ metric_id: "k-steps00001" })).toThrow(/FOREIGN KEY/);
+    expect(() => next({ metric_id: "k-nothing001" })).toThrow(/FOREIGN KEY/);
+    expect(() => rest(db, { id: "r-0000000011" })).toThrow(/UNIQUE|PRIMARY KEY/);
+  });
+
+  it("deletes the rest days set for a metric with it, and keeps those for every metric", () => {
+    const db = serverAt18();
+    migrate(db, upTo(19));
+    rest(db);
+    rest(db, { id: "r-0000000002", metric_id: "k-sleep00001" });
+    db.prepare("DELETE FROM metrics WHERE space_id = 'p-lin' AND id = 'k-sleep00001'").run();
+    expect(all(db, "SELECT id, metric_id FROM rest_days")).toEqual([{ id: "r-0000000001", metric_id: null }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("leaves the schema a new database has, which an older build refuses", () => {
+    const db = serverAt18();
+    migrate(db, upTo(19));
+    const fresh = openDatabase(":memory:");
+    migrate(fresh, upTo(19));
+    expect(schema(db)).toEqual(schema(fresh));
+    expect(() => migrate(db, upTo(18))).toThrow(/newer build/);
   });
 });

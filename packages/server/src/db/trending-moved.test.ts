@@ -348,14 +348,14 @@ describe("migration 18 after migration 17", () => {
   it("drops the platform's last tables, a group's GitHub Trending with them, and leaves the schema a new database has", () => {
     const db = serverAt16();
     linsAndTheFamilys(db);
-    expect(migrate(db).map((migration) => migration.id)).toEqual([TRENDING_MOVED, APPS_DROPPED]);
+    expect(migrate(db, upTo(APPS_DROPPED)).map((migration) => migration.id)).toEqual([TRENDING_MOVED, APPS_DROPPED]);
     for (const table of PLATFORM) expect(tables(db), table).not.toContain(table);
     // Lin's, moved, stays; the family keeps its people.
     expect(all(db, "SELECT space_id FROM github_spaces")).toEqual([{ space_id: "s-lin" }]);
     expect(all(db, "SELECT count(*) AS n FROM space_members WHERE space_id = 'family'")).toEqual([{ n: 3 }]);
     expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
     const fresh = openDatabase(":memory:");
-    migrate(fresh);
+    migrate(fresh, upTo(APPS_DROPPED));
     expect(schema(db)).toEqual(schema(fresh));
     expect(() => migrate(db, upTo(TRENDING_MOVED))).toThrow(/newer build/);
   });
@@ -365,7 +365,7 @@ describe("migration 18 after migration 17", () => {
     const db = serverAt16(openDatabase(path));
     try {
       linsAndTheFamilys(db);
-      const applied = migrate(db);
+      const applied = migrate(db, upTo(APPS_DROPPED));
       expect(applied.map((migration) => migration.id)).toEqual([TRENDING_MOVED, APPS_DROPPED]);
       afterMigrating(db, applied);
       const found = (marker: string, file: string) => readFileSync(file).includes(Buffer.from(marker));

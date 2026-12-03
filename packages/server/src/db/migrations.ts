@@ -1285,6 +1285,40 @@ export const MIGRATIONS: readonly Migration[] = [
       DROP TABLE space_apps;
     `,
   },
+  {
+    // Rest days (docs/quantified.md, "Numbers", "Streaks and rest"): runs of days a person's
+    // streaks skip, kept in their own space. Their SQL is in src/numbers alone (numbers/seen.test.ts).
+    id: 19,
+    name: "rest-days",
+    sql: `
+      -- Migration 19: days a person rests, which their streaks skip; only in their personal space.
+      CREATE TABLE rest_days (
+        space_id   TEXT NOT NULL,
+        id         TEXT NOT NULL,                        -- 'r-' and 10 of [a-z0-9]
+        created_by TEXT NOT NULL,
+        metric_id  TEXT,                                 -- NULL: every metric
+        from_day   TEXT NOT NULL CHECK (date(from_day) IS from_day),
+        to_day     TEXT NOT NULL CHECK (date(to_day) IS to_day AND to_day >= from_day),
+        reason     TEXT CHECK (reason IS NULL OR length(reason) BETWEEN 1 AND 16),  -- 'ill', 'travel'; NULL: none
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (space_id, id),
+        FOREIGN KEY (space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE,
+        FOREIGN KEY (space_id, metric_id) REFERENCES metrics (space_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      -- A person's rest days are in their own space: never a group's, nor anyone else's.
+      CREATE TRIGGER rest_days_personal BEFORE INSERT ON rest_days
+        WHEN NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND kind = 'personal' AND created_by = NEW.created_by)
+      BEGIN
+        SELECT RAISE(ABORT, 'Rest days are in their person''s own space alone.');
+      END;
+      CREATE TRIGGER rest_days_keep_space BEFORE UPDATE OF space_id, created_by ON rest_days
+        WHEN NEW.space_id IS NOT OLD.space_id OR NEW.created_by IS NOT OLD.created_by
+      BEGIN
+        SELECT RAISE(ABORT, 'Rest days keep their space and their person.');
+      END;
+    `,
+  },
 ];
 
 /** Migration 11, which deletes the apps' data: the server writes the file anew once it has applied it (database.ts). */
