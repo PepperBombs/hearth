@@ -4,6 +4,13 @@
  * server; responses are checked against it before use. The other calls (the
  * chat's in ../chat/api.ts, the groups' in ../groups/api.ts) go through
  * `request` too.
+ *
+ * Every request says it is the page's own (`X-Requested-With:
+ * XMLHttpRequest`), so that Cloudflare Access answers an expired sign-in
+ * with 401 instead of sending it to its sign-in page, which `fetch` cannot
+ * follow and takes for a dropped connection (docs/quantified.md, "Offline,
+ * a cold start, and signing in"). `onAnswer` hears the status of every
+ * answer, which is how the shell knows that a sign-in has ended.
  */
 import { apiErrorSchema, sessionSchema, type ApiErrorCode, type PreferencesPatch, type Session } from "@hearth/shared";
 
@@ -14,12 +21,19 @@ export class ApiRequestError extends Error {
   readonly code: FailureCode;
   /** HTTP status, or 0 when no response arrived. */
   readonly status: number;
+  /**
+   * Whether Hearth itself answered with this error, in its own shape. An
+   * answer of any other shape came from something in front of it, such as
+   * Cloudflare when the server cannot be reached, or a network's own page.
+   */
+  readonly fromHearth: boolean;
 
-  constructor(code: FailureCode, status: number, message: string) {
+  constructor(code: FailureCode, status: number, message: string, fromHearth = false) {
     super(message);
     this.name = "ApiRequestError";
     this.code = code;
     this.status = status;
+    this.fromHearth = fromHearth;
   }
 }
 
@@ -36,29 +50,46 @@ function codeForStatus(status: number): FailureCode {
   return "internal";
 }
 
+type AnswerListener = (status: number) => void;
+
+const answerListeners = new Set<AnswerListener>();
+
+/**
+ * Hears the HTTP status of every answer an /api request gets, whoever gave
+ * it: 401 when a sign-in has ended. Not called when no answer came.
+ * Returns what stops it.
+ */
+export function onAnswer(listener: AnswerListener): () => void {
+  answerListeners.add(listener);
+  return () => {
+    answerListeners.delete(listener);
+  };
+}
+
 /**
  * Sends one request. Resolves with the response when the server answered
  * with success; anything else rejects with an `ApiRequestError` that carries
  * the server's error code, or "network" when no answer came.
  */
 export async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  // Asks Cloudflare Access for a 401 when the sign-in has ended, rather than a redirect to its sign-in page on
+  // another site, which no page's request can follow.
+  headers.set("X-Requested-With", "XMLHttpRequest");
   let response: Response;
   try {
-    response = await fetch(path, {
-      credentials: "same-origin",
-      ...init,
-      headers: { Accept: "application/json", ...init.headers },
-    });
+    response = await fetch(path, { credentials: "same-origin", ...init, headers });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
-    // Also the outcome when an expired sign-in redirects the request to another site.
     throw new ApiRequestError("network", 0, "The server could not be reached.");
   }
+  for (const listener of answerListeners) listener(response.status);
   if (response.ok) return response;
 
   const body: unknown = await response.json().catch(() => null);
   const parsed = apiErrorSchema.safeParse(body);
-  if (parsed.success) throw new ApiRequestError(parsed.data.error.code, response.status, parsed.data.error.message);
+  if (parsed.success) throw new ApiRequestError(parsed.data.error.code, response.status, parsed.data.error.message, true);
   throw new ApiRequestError(codeForStatus(response.status), response.status, `Request failed with status ${response.status}.`);
 }
 

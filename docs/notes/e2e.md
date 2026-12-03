@@ -88,7 +88,9 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   test of it (`pnpm e2e e2e/screenshots.spec.ts --grep "Today, Trends"`).
   Since the content area scrolls by itself, a part longer than the screen
   is taken with the screen grown to fit it (`whole`).
-- Playwright's `serviceWorkers: "block"` (the default in `playwright.config.ts`) keeps the service worker away from every test but the one that checks it, which allows it (`test.use({ serviceWorkers: "allow" })`).
+- Playwright's `serviceWorkers: "block"` (the default in `playwright.config.ts`) keeps the service worker away from every test but those that need it, `install.spec.ts` and `offline.spec.ts`, which allow it (`test.use({ serviceWorkers: "allow" })`).
+- `offline.spec.ts` (step 11) loads Hearth once, waits for the worker to take the page and for the copy in IndexedDB (`onDevice` reads the page's database), then goes offline with `context.setOffline(true)` and only then `page.unroute("**/api/**")`, since a request between the two would reach the preview's proxy; it comes back with `api.install(page)` before `setOffline(false)`. The stand-in's `loseEntryAnswers` aborts the answer to that many entries once kept, as a connection that drops on the way back, so the device sends the entry again with its key.
+- With the worker in control, Chromium now and then sends a GET to `/api` that Playwright neither reports nor routes, offline too: with no server on 4310 (`HEARTH_E2E_SERVER=0`) the preview prints `http proxy error ... ECONNREFUSED`, which is harmless. A test counts what the stand-in answered, never every request the page made.
 - `pnpm e2e` builds the web app and the server itself, and runs every test
   in `e2e`; `pnpm e2e e2e/github.spec.ts` runs one spec alone. Outside CI, Playwright uses a server that already answers on one
   of its ports (4173 to 4177) instead, and builds nothing for it: stop one

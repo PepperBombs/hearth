@@ -9,6 +9,7 @@ import { Chat } from "./pages/chat";
 import { MetricPage } from "./numbers/metric-page";
 import { TodayPage } from "./numbers/today";
 import { TrendsPage } from "./numbers/trends";
+import { createDevice, DeviceProvider, type Device } from "./session/device";
 import { PreferencesProvider } from "./session/preferences";
 import { SessionGate } from "./session/session-gate";
 import { WealthPage } from "./wealth/page";
@@ -32,16 +33,22 @@ export function AppRoutes() {
   );
 }
 
-/** The whole app, less the router, so tests can supply an in-memory one (with `ROUTER_OPTIONS`, lib/router.ts). */
-export function App({ queryClient }: { queryClient?: QueryClient }) {
+/**
+ * The whole app, less the router, so tests can supply an in-memory one (with `ROUTER_OPTIONS`, lib/router.ts),
+ * and a device of their own: what the page keeps in this browser (session/device.tsx).
+ */
+export function App({ queryClient, device }: { queryClient?: QueryClient; device?: Device }) {
   const [client] = useState(() => queryClient ?? new QueryClient());
+  const [kept] = useState(() => device ?? createDevice());
   return (
     <QueryClientProvider client={client}>
-      <PreferencesProvider>
-        <SessionGate>
-          <AppRoutes />
-        </SessionGate>
-      </PreferencesProvider>
+      <DeviceProvider device={kept}>
+        <PreferencesProvider>
+          <SessionGate>
+            <AppRoutes />
+          </SessionGate>
+        </PreferencesProvider>
+      </DeviceProvider>
     </QueryClientProvider>
   );
 }

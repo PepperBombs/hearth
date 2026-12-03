@@ -6,3 +6,8 @@
 export function reloadPage(): void {
   window.location.reload();
 }
+
+/** Leaves Hearth for another address on its site, such as Cloudflare Access's sign-out. */
+export function leaveFor(path: string): void {
+  window.location.assign(path);
+}

@@ -216,6 +216,39 @@ Only you, the server's owner, can create groups and invite people who are
 not on the server yet; `HEARTH_GROUP_POLICY=everyone` in `hearth.env` would
 open both to everyone on the server.
 
+Hearth asks Access to answer a request whose sign-in has ended with 401
+(it sends `X-Requested-With: XMLHttpRequest` with each one), so the page
+can say "Sign in again" rather than take the sign-in page for a lost
+connection; nothing needs setting for that. Its "Sign out" first clears
+what Hearth keeps on that device (the entries not yet sent, the copy it
+starts from offline, its caches), then ends the session at Access's
+`/cdn-cgi/access/logout`.
+
+### For people in mainland China
+
+Cloudflare says traffic from China to servers outside it "faces
+significant latency and reliability issues", and its China Network, which
+serves a site from inside China, is an Enterprise add-on that needs an ICP
+filing ([China Network](https://developers.cloudflare.com/china-network/)).
+Hearth does without it: a phone keeps what it needs to start and to log
+with no connection, and sends each entry once it gets through, once. But
+signing in still crosses the border, so for the people there:
+
+1. Add Access's [one-time
+   PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
+   login method, and let them sign in with it, by email to an address they
+   can read in China: Google's sign-in and Gmail are blocked there.
+2. Set the application's session duration to a month, the longest Access
+   offers (it is 24 hours by default), so that they sign in once a month,
+   not every day ([session
+   management](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)).
+3. A month is long for a phone that is lost. "Sign out" in Hearth's
+   Settings ends the session on a phone in hand; for a lost one, revoke the
+   person's sessions in Cloudflare Zero Trust, as the session management
+   page says.
+
+The three links were checked on 2026-12-01.
+
 ## 7. First deployment
 
 ```sh

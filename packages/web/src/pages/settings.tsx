@@ -1,5 +1,5 @@
 import { LogOut, Moon, UserRound } from "lucide-react";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type MouseEvent } from "react";
 import {
   CURRENCIES,
   LOCALES,
@@ -23,13 +23,12 @@ import { RestDaysCard } from "../numbers/rest-days";
 import type { PlainMessageKey } from "../i18n";
 import { HTML_LANG, LOCALE_NAMES } from "../i18n/locale";
 import { sameZone, useDeviceZone } from "../lib/zone";
+import { useDevice, useQueueState } from "../session/device";
 import { usePreferences } from "../session/preferences";
 import { useSaveMe } from "../session/save-me";
 import { useSession } from "../session/session";
-import { Button, Checkbox, Field, Input, Segmented, buttonClass } from "../ui";
-
-/** Cloudflare Access ends the session at this address on whatever site it protects. */
-const SIGN_OUT_PATH = "/cdn-cgi/access/logout";
+import { SIGN_OUT_PATH, signOut } from "../session/sign-out";
+import { Button, Checkbox, Dialog, DialogBody, Field, Input, Segmented, buttonClass } from "../ui";
 
 const THEME_LABELS: Readonly<Record<Theme, PlainMessageKey>> = {
   light: "settings.themeLight",
@@ -284,15 +283,61 @@ function AccountCard() {
           </div>
         </dl>
 
-        <div className="flex flex-col items-start gap-2 border-t border-line pt-4">
-          <h3 className="font-medium">{t("settings.signOutTitle")}</h3>
-          <p className="text-fg-2">{t("settings.signOutBody")}</p>
-          <a href={SIGN_OUT_PATH} className={buttonClass()}>
-            <LogOut size={16} aria-hidden="true" />
-            {t("settings.signOut")}
-          </a>
-        </div>
+        <SignOut />
       </div>
     </Card>
+  );
+}
+
+/**
+ * "Sign out": the device forgets what it keeps of the person, then
+ * Cloudflare Access ends their session (`../session/sign-out.ts`). With
+ * entries not yet sent, it asks first, since they are forgotten with the rest.
+ */
+function SignOut() {
+  const { t } = usePreferences();
+  const { user } = useSession();
+  const device = useDevice();
+  const { waiting } = useQueueState();
+  // How many entries waited when the person was asked: what they answered to.
+  const [asked, setAsked] = useState<number | null>(null);
+  const [leaving, setLeaving] = useState(false);
+
+  const leave = () => {
+    setAsked(null);
+    setLeaving(true);
+    void signOut(device, user.id);
+  };
+
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    if (leaving) return;
+    if (waiting.length > 0) setAsked(waiting.length);
+    else leave();
+  };
+
+  const question = asked === 1 ? t("settings.signOutUnsentOne") : t("settings.signOutUnsentMany", { count: asked ?? 0 });
+
+  return (
+    <div className="flex flex-col items-start gap-2 border-t border-line pt-4">
+      <h3 className="font-medium">{t("settings.signOutTitle")}</h3>
+      <p className="text-fg-2">{t("settings.signOutBody")}</p>
+      <a href={SIGN_OUT_PATH} className={buttonClass()} onClick={onClick} aria-disabled={leaving || undefined}>
+        <LogOut size={16} aria-hidden="true" />
+        {leaving ? t("settings.signingOut") : t("settings.signOut")}
+      </a>
+      <Dialog open={asked !== null} onClose={() => setAsked(null)} label={question}>
+        <DialogBody>
+          <h2 className="text-md font-semibold">{question}</h2>
+          <p className="text-fg-2">{t("settings.signOutUnsentBody")}</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button onClick={() => setAsked(null)}>{t("settings.signOutCancel")}</Button>
+            <Button variant="danger" onClick={leave}>
+              {t("settings.signOutAnyway")}
+            </Button>
+          </div>
+        </DialogBody>
+      </Dialog>
+    </div>
   );
 }

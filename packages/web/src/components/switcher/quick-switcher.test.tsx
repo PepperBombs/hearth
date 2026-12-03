@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import type { Session } from "@hearth/shared";
+import { Device, DeviceContext } from "../../session/device";
+import { memoryStore } from "../../session/device-store";
 import { PreferencesProvider } from "../../session/preferences";
 import { SessionContext } from "../../session/session";
 import { Shell } from "../shell/shell";
@@ -26,17 +28,20 @@ function Where() {
 function renderShell() {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <PreferencesProvider>
-        <SessionContext value={session}>
-          <MemoryRouter {...ROUTER_OPTIONS} initialEntries={["/"]}>
-            <Routes>
-              <Route element={<Shell />}>
-                <Route path="*" element={<Where />} />
-              </Route>
-            </Routes>
-          </MemoryRouter>
-        </SessionContext>
-      </PreferencesProvider>
+      {/* The shell's banner says what waits on the device. */}
+      <DeviceContext value={new Device(memoryStore())}>
+        <PreferencesProvider>
+          <SessionContext value={session}>
+            <MemoryRouter {...ROUTER_OPTIONS} initialEntries={["/"]}>
+              <Routes>
+                <Route element={<Shell />}>
+                  <Route path="*" element={<Where />} />
+                </Route>
+              </Routes>
+            </MemoryRouter>
+          </SessionContext>
+        </PreferencesProvider>
+      </DeviceContext>
     </QueryClientProvider>,
   );
 }

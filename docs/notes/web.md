@@ -27,8 +27,10 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
   the whole tile, under the tile's own controls (+1, Undo, the arrow to
   its page), which lie above it with `pointer-events`; a tile that moves
   between the two sections is drawn anew, so the page gives the focus back
-  to its button (`refocus`), once, as soon as it is drawn and only where
-  the focus was lost, so that a later read takes it from no one. "Start
+  to its button (`refocus`), once, as soon as it draws the last Today read
+  (a query's answer can be drawn after a mutation's own callbacks) and
+  only where the focus was lost, so that a later read takes it from no
+  one. "Start
   tracking" stays for the rest of a
   visit once a kind was picked from it. Then Wealth's card
   (`wealth/card.tsx`, "Net worth", from the answer's `wealth`), "This
@@ -91,9 +93,9 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
   income" on Wealth's page, in the person's own currency at the category
   they chose last this month (that of the entry they logged last, whatever
   its day). In the person's own space the first log defines Spending or
-  Income (`POST .../metrics`, then the entry; a retry reuses the metric it
-  defined, or the one the page has loaded since, should the answer to
-  defining it be lost). Every other kind's (`NumberSheet`, step 9; its
+  Income (`POST .../metrics`, which needs the network, then the entry; a
+  retry reuses the metric it defined, or the one the page has loaded
+  since, should the answer to defining it be lost). Every other kind's (`NumberSheet`, step 9; its
   dialog's name is `numberSheetLabel`, "Log Sleep") holds the last value
   it opened with in the person's units (`units.ts`), selected, and logs
   that exact value when it is left as it is, so 70 kg shown as 154.3 lb
@@ -104,9 +106,9 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
   a mood is five faces, the last one focused. The field is marked invalid
   for what was typed alone, not for a connection that dropped. `toStored`
   rounds to a millionth as a decimal (`toFixed`): multiplying by a million
-  to round changed values of one's own past nine billion. A change
-  settles through `useNumbersChange` (`queries.ts`), which reads
-  everything under the space's `numbersKey` again, made or refused. Each
+  to round changed values of one's own past nine billion. A log goes
+  through the device's queue with `useLog` (`log.ts`, step 11), which
+  reads the space's numbers and Wealth again, kept or refused. Each
   log's key is made once per what it says, so a log sent again after a
   dropped connection is the same entry; the money
   form stays drawn when the page loads the metric its first log defined,
@@ -115,7 +117,7 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
   `noValidate`: a date past `max` would otherwise stop the submit with the
   browser's own words, not the page's. "Update balances" sends only the
   boxes changed from the day's balance, each with a key made once per
-  account, day and value.
+  account, day and value, through the queue too.
 - A chart is drawn to the standard in `numbers/chart.tsx`: an SVG with
   `role="img"` named by a title and described by a sentence, and a table of
   every value, inside `<details>`, or for screen readers alone on a card or
@@ -186,6 +188,12 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
   are saved with `useSaveMe` (`session/save-me.ts`), which puts the change
   in the session and reads it anew; the theme and language keep their own
   path in `PreferencesProvider`, since the browser keeps them too.
+- What a device keeps (step 11) is `session/device.tsx`: one `Device` a page, made by `App` (a test passes its own, `new Device(memoryStore(), send)`), with the queue (`numbers/queue.ts`) and the copy a start offline draws from, in IndexedDB (`session/device-store.ts`: the database `hearth`, its stores `waiting` and `kept`), or in memory where there is none, as in jsdom. A harness that draws the shell, or a page that logs, needs a `DeviceContext`.
+- A value or balances logged go through `useLog` (`numbers/log.ts`), never `postEntry` or `postBalances` themselves: the queue keeps the log first, sends it only under its person's answered session (`show(userId, live)`), and the mutation answers how it ended (`kept`, `refused`, `waiting` or `signIn`) within `ANSWER_WAIT_MS`. Only an error in Hearth's own shape (`fromHearth`) is a refusal; anything else is no answer, and the log waits. `flush()` resolves after a run that started after the call, so a test may `await queue.flush()`.
+- `SessionGate` starts from the device's copy when `/api/session` gets no answer, or none within `COPY_WAIT_MS`, and stays on it (`useSessionKept()`) until the server answers, asking again every `RECHECK_MS`, on `online` and when shown; nothing else is asked meanwhile (Today's query is not `enabled`). A query that must fail at once offline sets `networkMode: "always"`, which TanStack Query otherwise pauses; and it cancels a running fetch on a refetch only once the query has data, so a first request a network dropped is given up with `cancelQueries` before `refetchQueries`.
+- Every request sends `X-Requested-With: XMLHttpRequest` (`session/api.ts`), so an ended sign-in answers 401, and `onAnswer` hears every status: the shell's `QueueBanner` says "Sign in again" with a link that loads the page anew, which Access answers with its sign-in. "Sign out" is `session/sign-out.ts`, which forgets the person on the device (waiting entries, copy, `forgetKept`, its `KEPT_KEYS`, session storage, caches, the worker) for `FORGET_WAIT_MS` at most, then leaves with `leaveFor` (`lib/reload.ts`, which tests mock): a new key the browser keeps for Hearth goes in `KEPT_KEYS`.
+- Today drawn from the copy (no answer to the session, or to Today for want of a network) says "Offline" and "Hearth cannot reach the server", with a tile for each kept metric under "Your metrics": its definition alone, no value, streak or line, and no Wealth, "This week" or GitHub Trending. Its +1 has no Undo, which is for an entry the server has; a tile says what of it waits on the device ("Waiting to send: 7.5 h") while the queue is stuck or Hearth runs on the copy.
+- A unit test of a slow start fakes timers with `shouldAdvanceTime: true` (`session/offline.test.tsx`), so that testing-library's `waitFor` still runs; `vi.useFakeTimers({ toFake: ["Date"] })` fakes the clock alone, so a component's timers stay real.
 - The only breakpoint is `md`, 760px (`styles/index.css`): `sm:`, `lg:`
   and their `max-` forms build nothing, silently. Use `max-md:` for phones,
   or a container query on the shell's content column, which leaves out the

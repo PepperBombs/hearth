@@ -62,8 +62,14 @@ export const en = {
   "settings.versionHint": "The build of Hearth this server is running.",
   "settings.signOutTitle": "Signing out",
   "settings.signOutBody":
-    "Hearth has no sign-in page of its own. Cloudflare Access, which sits in front of this server, signs you in and out. Signing out ends your session on this device, and you sign in again the next time you open Hearth.",
+    "Hearth has no sign-in page of its own. Cloudflare Access, which sits in front of this server, signs you in and out. Signing out ends your session on this device and clears what Hearth keeps on it: entries not yet sent, the copy it starts from offline, and its stored files. You sign in again the next time you open Hearth.",
   "settings.signOut": "Sign out",
+  "settings.signOutUnsentOne": "1 entry has not been sent. Sign out anyway?",
+  "settings.signOutUnsentMany": "{count} entries have not been sent. Sign out anyway?",
+  "settings.signOutUnsentBody": "Signing out clears what waits on this device, with everything else Hearth keeps here.",
+  "settings.signOutAnyway": "Sign out",
+  "settings.signOutCancel": "Cancel",
+  "settings.signingOut": "Signing out…",
 
   "groups.title": "Groups",
   "groups.intro": "A group is a space you share with your family or a team. Its owners add people and remove them.",
@@ -168,6 +174,17 @@ export const en = {
   "save.failed": "Your choice could not be saved to the server. It is still applied on this device.",
   "save.retry": "Try again",
   "save.dismiss": "Dismiss",
+
+  // What waits on this device to be sent, and an ended sign-in (docs/quantified.md, "Offline, a cold start, and signing in").
+  "queue.waiting": "Waiting to send",
+  "queue.signIn": "Sign in again to send",
+  "queue.keptOne": "1 entry is kept on this device.",
+  "queue.keptMany": "{count} entries are kept on this device.",
+  "queue.signInButton": "Sign in again",
+  "queue.ended": "Your sign-in has ended.",
+  "queue.refusedOne": "1 entry logged on this device was not saved: Hearth turned it down.",
+  "queue.refusedMany": "{count} entries logged on this device were not saved: Hearth turned them down.",
+  "queue.dismiss": "Dismiss",
 
   "switcher.label": "Quick switcher",
   "switcher.placeholder": "Search pages and actions",
@@ -358,6 +375,8 @@ export const en = {
   "wealth.owedSuffix": "{name} (owed)",
   "wealth.balanceSaved": "1 balance saved.",
   "wealth.balancesSaved": "{count} balances saved.",
+  "wealth.balancesKept": "Saved on this device. The balances are sent once Hearth reaches the server.",
+  "wealth.balancesKeptSignIn": "Saved on this device. Sign in again to send the balances.",
   "wealth.nothingChanged": "Nothing changed: type a new balance first.",
   "wealth.needBalanceFor": "Enter what {name} holds, such as 1200.",
   "wealth.viewOnly": "You can look, but not change anything here.",
@@ -452,6 +471,8 @@ export const en = {
   "sheet.needNumber": "Enter a number.",
   "sheet.needWhole": "Enter a whole number.",
   "sheet.outOfRange": "Enter a number from {min} to {max}.",
+  "sheet.kept": "Saved on this device. It is sent once Hearth reaches the server.",
+  "sheet.keptSignIn": "Saved on this device. Sign in again to send it.",
 
   // The kinds of metric, named by Hearth (docs/quantified.md, "Concepts").
   "kind.sleep": "Sleep",
@@ -595,6 +616,15 @@ export const en = {
   "today.weekOnTargetOne": "On target {met} of 1 day",
   "today.weekOnTarget": "On target {met} of {count} days",
   "today.weekEmpty": "Nothing logged this week yet.",
+  "today.offline": "Offline",
+  "today.offlineTitle": "Hearth cannot reach the server",
+  "today.offlineBody": "What you log is kept on this device and sent once it can. Your values show again then.",
+  "today.offlineEmpty": "No metrics are kept on this device yet. Once Hearth has read yours here online, they can be logged offline too.",
+  "today.yourMetrics": "Your metrics",
+  "today.waitingValues": "Waiting to send: {values}",
+  "today.signInValues": "Sign in again to send: {values}",
+  "today.addedOneKept": "Added 1 to {name} on this device. It is sent once Hearth reaches the server.",
+  "today.addedOneSignIn": "Added 1 to {name} on this device. Sign in again to send it.",
 
   // Trends, every metric over time, and a metric's own page (docs/quantified.md, "Pages", step 10).
   "trends.title": "Trends",

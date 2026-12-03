@@ -6,15 +6,17 @@
  * logs yesterday's value for today in one tap, "Yesterday" moves the day,
  * sleep's today is "Last night", and a mood is five faces, a tap each.
  * What is typed is read in the person's units and sent in the stored unit;
- * what cannot be kept is refused before it is sent; the same log sent again
- * keeps its key. In English and in Chinese. The server is a stand-in that
- * records what was sent.
+ * what cannot be kept is refused before it is sent; a log whose connection
+ * dropped is kept on the device, and sent again with its key. In English
+ * and in Chinese. The server is a stand-in that records what was sent.
  */
 import type { Entry, Metric, Session, User } from "@hearth/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Device, DeviceContext } from "../session/device";
+import { memoryStore } from "../session/device-store";
 import { PreferencesProvider, usePreferences } from "../session/preferences";
 import { SessionContext } from "../session/session";
 import { Dialog } from "../ui";
@@ -132,19 +134,24 @@ function start({ metric, last = null, yesterday = null, locale = "en", person = 
   };
   const logged: string[] = [];
   const client = new QueryClient();
+  // The device's queue, which logs go through, sending Lin's as the server answered her session.
+  const device = new Device(memoryStore());
+  void device.queue.show(LIN.id, true);
   const page = (values: { last: number | null; yesterday: number | null }) => (
     <QueryClientProvider client={client}>
-      <PreferencesProvider>
-        <SessionContext value={session}>
-          <Page metric={metric} {...values} onLogged={(message) => logged.push(message)} />
-        </SessionContext>
-      </PreferencesProvider>
+      <DeviceContext value={device}>
+        <PreferencesProvider>
+          <SessionContext value={session}>
+            <Page metric={metric} {...values} onLogged={(message) => logged.push(message)} />
+          </SessionContext>
+        </PreferencesProvider>
+      </DeviceContext>
     </QueryClientProvider>
   );
   const { rerender } = render(page({ last, yesterday }));
   /** The page reads the values again, as it does when it is focused or something was logged, the sheet open or not. */
   const update = (values: { last: number | null; yesterday: number | null }) => rerender(page(values));
-  return { server, logged, update };
+  return { server, logged, update, device };
 }
 
 /**
@@ -402,8 +409,8 @@ describe("what cannot be kept", () => {
     expect(server.sent).toEqual([]);
   });
 
-  it("is sent again with the same key when the connection dropped", async () => {
-    const { server } = start({ metric: metricOf("sleep"), last: 450 });
+  it("is kept on the device when the connection dropped, and sent again with the same key", async () => {
+    const { server, logged, device } = start({ metric: metricOf("sleep"), last: 450 });
     server.drop = 1;
     tapTile();
     const form = sheet("Log Sleep");
@@ -413,11 +420,15 @@ describe("what cannot be kept", () => {
     expect(field.getAttribute("aria-invalid")).toBe("true");
     fireEvent.change(field, { target: { value: "6,5" } });
     fireEvent.click(within(form).getByRole("button", { name: "Log" }));
-    await waitFor(() => expect(within(form).getByRole("status").textContent).toBe("That could not be logged. Try again."));
-    // What was typed now is right: the field is not marked wrong for a connection that dropped.
-    expect(field.getAttribute("aria-invalid")).toBeNull();
-    fireEvent.click(within(form).getByRole("button", { name: "Log" }));
+    // No answer came: the log waits on the device, and the sheet says so as it closes.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(logged).toEqual(["Saved on this device. It is sent once Hearth reaches the server."]);
+    expect(device.queue.getState().waiting.map((item) => item.send)).toEqual([
+      { kind: "entry", metricId: "k-sleep", body: { key: server.sent[0]?.body.key, day: TODAY, value: 390 } },
+    ]);
+    // Back online, the queue sends it again: the same entry, by its key.
+    await act(() => device.queue.flush());
+    expect(device.queue.getState().waiting).toEqual([]);
     expect(server.logs()).toEqual([`${entries}/k-sleep/entries ${TODAY} 390`, `${entries}/k-sleep/entries ${TODAY} 390`]);
     expect(server.sent[0]?.body.key).toMatch(/^[0-9a-f]{32}$/);
     expect(server.sent[1]?.body.key).toBe(server.sent[0]?.body.key);

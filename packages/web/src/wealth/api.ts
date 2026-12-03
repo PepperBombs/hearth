@@ -8,6 +8,7 @@
  */
 import {
   balancesOnDaySchema,
+  balancesResponseSchema,
   createMetricResponseSchema,
   entryListSchema,
   metricListSchema,
@@ -56,9 +57,13 @@ export async function fetchBalancesOn(spaceId: string, day: string, signal?: Abo
   return parsed(response, balancesOnDaySchema, "The balances of a day");
 }
 
-/** POST .../balances: "Update balances", all of them or none. */
-export async function postBalances(spaceId: string, body: BalancesRequest): Promise<void> {
-  await request(spaceAddress(spaceId, "balances"), { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
+/**
+ * POST .../balances: "Update balances", all of them or none; the same keys again are the same entries. Answers the
+ * entries, which say the server took them: an answer of another shape came from something in front of it.
+ */
+export async function postBalances(spaceId: string, body: BalancesRequest, signal?: AbortSignal): Promise<Entry[]> {
+  const response = await request(spaceAddress(spaceId, "balances"), { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body), signal });
+  return (await parsed(response, balancesResponseSchema, "The balances")).entries;
 }
 
 /** PUT .../rate: yuan to a dollar, or none. Owners only. */
@@ -103,11 +108,12 @@ export async function deleteMetric(spaceId: string, metric: Pick<Metric, "id" | 
 }
 
 /** POST .../metrics/:metricId/entries: one value logged by hand; the same key again is the same entry. */
-export async function postEntry(spaceId: string, metricId: string, body: NewEntryRequest): Promise<Entry> {
+export async function postEntry(spaceId: string, metricId: string, body: NewEntryRequest, signal?: AbortSignal): Promise<Entry> {
   const response = await request(spaceAddress(spaceId, `metrics/${encodeURIComponent(metricId)}/entries`), {
     method: "POST",
     headers: JSON_HEADERS,
     body: JSON.stringify(body),
+    signal,
   });
   return parsed(response, entrySchema, "The entry");
 }

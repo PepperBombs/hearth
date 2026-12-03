@@ -44,3 +44,14 @@ export function noteKept(storage: Pick<Storage, "getItem" | "setItem"> | undefin
     /* Storage can be blocked; the answer then lasts for this visit only. */
   }
 }
+
+/** Forgets a person's answers on this device, as they sign out of it; another person's stay. */
+export function forgetKept(storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | undefined, userId: string): void {
+  const kept = readKept(storage).filter((answer) => answer.userId !== userId);
+  try {
+    if (kept.length === 0) storage?.removeItem(KEPT_ZONES_STORAGE_KEY);
+    else storage?.setItem(KEPT_ZONES_STORAGE_KEY, JSON.stringify(kept));
+  } catch {
+    /* Storage can be blocked; then nothing was kept in it either. */
+  }
+}

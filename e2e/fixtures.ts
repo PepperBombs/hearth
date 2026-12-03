@@ -21,8 +21,9 @@
  * the metrics a test puts in `numbers`, with their entries in `entries`
  * and the person's rest days in `restDays`: Today in one answer, in their
  * own zone, a metric's days with its streaks, a metric made, changed,
- * archived and deleted, an entry logged (once for a key sent twice),
- * changed and deleted, and rest days added and taken away, worked out as
+ * archived and deleted, an entry logged (once for a key sent twice; the
+ * answer lost after it was kept, as `loseEntryAnswers` says), changed and
+ * deleted, and rest days added and taken away, worked out as
  * ./numbers-stand-in.ts says; `numberChanges` holds what was asked of
  * them. It answers for the chat too: the person's model (`model`), their
  * conversations in each space (`chats`), read, listed and deleted, and a
@@ -200,6 +201,8 @@ export class FakeApi {
   restDays: RestDay[] = [];
   /** Every change asked of the routes of metrics, entries and rest days, as "METHOD path body". */
   readonly numberChanges: string[] = [];
+  /** How many answers to an entry logged are lost once it was kept, as a connection that drops on the way back. */
+  loseEntryAnswers = 0;
   /** The entry kept for each key sent, by metric ID and key: the same key again is the same entry. */
   private readonly keys = new Map<string, Entry>();
   /** How many metrics, entries and rest days the stand-in made, for their IDs. */
@@ -299,6 +302,10 @@ export class FakeApi {
     const forRest = /^\/api\/me\/rest-days(?:\/([^/]+))?$/.exec(path);
     if (forRest) return answer(this.answerForRestDays(forRest[1], method, body));
     const forNumbers = this.answerForNumbers(path, url.searchParams, method, body);
+    if (forNumbers && method === "POST" && path.endsWith("/entries") && this.loseEntryAnswers > 0) {
+      this.loseEntryAnswers -= 1;
+      return route.abort("connectionreset");
+    }
     if (forNumbers) return answer(forNumbers);
 
     // GitHub Trending, in a person's own space alone: 404 for a group, as the server answers.

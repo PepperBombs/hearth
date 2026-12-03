@@ -17,6 +17,9 @@ import { fetchDays, fetchRestDays, fetchToday, type DaysAsked } from "./api";
 /** Every key of a space's numbers starts with this. */
 export const numbersKey = (spaceId: string) => ["numbers", spaceId] as const;
 
+/** Where the person's Today on their day is kept, under their own space's numbers. */
+export const todayKey = (ownId: string, day: string) => [...numbersKey(ownId), "today", day] as const;
+
 /** The person's rest days, which are theirs whatever space is read. */
 export const restDaysKey = ["rest-days"] as const;
 
@@ -31,12 +34,16 @@ const RETRY = { retry: worthRetrying, retryDelay: 600 } as const;
  * Today in one answer, for the person's own space, read again when their
  * day changes. The day before's answer is not shown while the new one
  * loads: its values are not the new day's, and what it logs is logged on
- * the day it was read for.
+ * the day it was read for. Asked with no network too, so that its failure
+ * draws Today from what the device kept; not asked at all while `enabled`
+ * is false.
  */
-export function useTodayNumbers(ownId: string, day: string) {
+export function useTodayNumbers(ownId: string, day: string, enabled = true) {
   return useQuery({
-    queryKey: [...numbersKey(ownId), "today", day],
+    queryKey: todayKey(ownId, day),
     queryFn: ({ signal }) => fetchToday(signal),
+    enabled,
+    networkMode: "always",
     ...RETRY,
   });
 }

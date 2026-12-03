@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@hearth/shared";
-import { ApiRequestError, failureCode, fetchSession, patchPreferences } from "./api";
+import { ApiRequestError, failureCode, fetchSession, onAnswer, patchPreferences } from "./api";
 
 /** Sam's own space and Family. */
 const session: Session = {
@@ -102,6 +102,49 @@ describe("patchPreferences", () => {
   it("rejects when the server refuses", async () => {
     respondWith(400, { error: { code: "invalid_request", message: "Sample failure" } });
     await expect(patchPreferences({ name: "x" })).rejects.toMatchObject({ code: "invalid_request" });
+  });
+});
+
+describe("every request", () => {
+  /** The headers the last request was sent with. */
+  const sentHeaders = (fetchMock: ReturnType<typeof respondWith>) => new Headers((fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit])[1].headers);
+
+  it("says it is the page's own, so that Cloudflare Access answers a sign-in that has ended with 401, and keeps the headers it was given", async () => {
+    const fetchMock = respondWith(200, session);
+    await fetchSession();
+    expect(sentHeaders(fetchMock).get("X-Requested-With")).toBe("XMLHttpRequest");
+    expect(sentHeaders(fetchMock).get("Accept")).toBe("application/json");
+    await patchPreferences({ theme: "dark" });
+    expect(sentHeaders(fetchMock).get("X-Requested-With")).toBe("XMLHttpRequest");
+    expect(sentHeaders(fetchMock).get("Content-Type")).toBe("application/json");
+  });
+
+  it("tells Hearth's own refusals from an answer of something in front of it, or none", async () => {
+    respondWith(403, { error: { code: "forbidden", message: "Sample failure" } });
+    expect(await patchPreferences({ theme: "dark" }).catch((caught: unknown) => caught)).toMatchObject({ code: "forbidden", status: 403, fromHearth: true });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>Bad gateway</html>", { status: 502 })));
+    expect(await patchPreferences({ theme: "dark" }).catch((caught: unknown) => caught)).toMatchObject({ code: "internal", status: 502, fromHearth: false });
+    // Access's answer to a sign-in that has ended, in no shape of Hearth's.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("Unauthorized", { status: 401 })));
+    expect(await patchPreferences({ theme: "dark" }).catch((caught: unknown) => caught)).toMatchObject({ code: "unauthenticated", status: 401, fromHearth: false });
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    expect(await patchPreferences({ theme: "dark" }).catch((caught: unknown) => caught)).toMatchObject({ code: "network", status: 0, fromHearth: false });
+  });
+
+  it("lets the shell hear the status of every answer, and nothing when none came", async () => {
+    const heard: number[] = [];
+    const stop = onAnswer((status) => heard.push(status));
+    respondWith(200, session);
+    await fetchSession();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("Unauthorized", { status: 401 })));
+    await fetchSession().catch(() => undefined);
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    await fetchSession().catch(() => undefined);
+    expect(heard).toEqual([200, 401]);
+    stop();
+    respondWith(200, session);
+    await fetchSession();
+    expect(heard).toEqual([200, 401]);
   });
 });
 

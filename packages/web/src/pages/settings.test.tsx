@@ -2,8 +2,11 @@
  * The Appearance card in Settings: besides the theme and the language, each
  * person's units, jin, currency for totals and time zone
  * (docs/quantified.md, "Days, weeks and units"), saved with them on the
- * server. The whole web app is drawn against a stand-in for the server; the
- * device's zone is `TZ`'s, UTC unless a test moves it.
+ * server. And signing out (docs/quantified.md, "Offline, a cold start, and
+ * signing in"): asked first when entries wait on the device, then the
+ * device forgets the person and Cloudflare Access signs them out. The whole
+ * web app is drawn against a stand-in for the server; the device's zone is
+ * `TZ`'s, UTC unless a test moves it.
  */
 import type { PreferencesPatch, Session } from "@hearth/shared";
 import { QueryClient } from "@tanstack/react-query";
@@ -11,7 +14,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
+import { leaveFor } from "../lib/reload";
 import { ROUTER_OPTIONS } from "../lib/router";
+import { ApiRequestError } from "../session/api";
+import { Device } from "../session/device";
+import { memoryStore, type Waiting } from "../session/device-store";
+
+vi.mock("../lib/reload", async (original) => ({ ...(await original<typeof import("../lib/reload")>()), leaveFor: vi.fn() }));
 
 const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
 
@@ -61,13 +70,17 @@ class FakeServer {
   };
 }
 
-async function appearance(server: FakeServer): Promise<HTMLElement> {
+function startSettings(server: FakeServer, device?: Device) {
   vi.stubGlobal("fetch", server.fetch);
   render(
     <MemoryRouter {...ROUTER_OPTIONS} initialEntries={["/settings"]}>
-      <App queryClient={new QueryClient()} />
+      <App queryClient={new QueryClient()} device={device} />
     </MemoryRouter>,
   );
+}
+
+async function appearance(server: FakeServer): Promise<HTMLElement> {
+  startSettings(server);
   const heading = await screen.findByRole("heading", { level: 2, name: /^(Appearance|外观)$/ });
   return heading.closest("section")!;
 }
@@ -82,6 +95,7 @@ const pressed = (card: HTMLElement, group: string) =>
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.mocked(leaveFor).mockClear();
 });
 
 describe("the Appearance card", () => {
@@ -166,5 +180,78 @@ describe("the Appearance card", () => {
     fireEvent.click(within(zone).getByRole("button", { name: "Follow this device" }));
     expect(await within(zone).findByText("UTC, from this device")).toBeTruthy();
     expect(server.saved).toEqual([{ timeZone: "UTC" }]);
+  });
+});
+
+describe("signing out", () => {
+  /** An entry Sam logged on this device that the server has not taken. */
+  const waiting = (key: string): Waiting => ({
+    id: key,
+    userId: "u1",
+    spaceId: "space-personal",
+    at: 1,
+    send: { kind: "entry", metricId: "k-sleep00001", body: { key, day: "2026-12-03", value: 450 } },
+  });
+
+  const devices: Device[] = [];
+  afterEach(() => {
+    for (const device of devices.splice(0)) device.queue.stop();
+  });
+
+  /** A device whose sends get no answer, holding Sam's entries and one of Lin's, who shares it. */
+  async function deviceHolding(keys: string[]): Promise<Device> {
+    const device = new Device(memoryStore(), () => Promise.reject(new ApiRequestError("network", 0, "The server could not be reached.")));
+    devices.push(device);
+    for (const key of keys) await device.store.putWaiting(waiting(key));
+    await device.store.putWaiting({ ...waiting("key-lin"), userId: "u2", spaceId: "space-lin" });
+    return device;
+  }
+
+  const signOutLink = () => screen.findByRole("link", { name: /^(Sign out|Signing out…)$/ });
+
+  it("asks first when entries wait on the device, then forgets Sam's and signs him out of Cloudflare Access", async () => {
+    const device = await deviceHolding(["key-1", "key-2"]);
+    startSettings(new FakeServer(), device);
+    await screen.findByTestId("queue-waiting");
+    const link = await signOutLink();
+    expect(link.getAttribute("href")).toBe("/cdn-cgi/access/logout");
+
+    fireEvent.click(link);
+    const asked = await screen.findByRole("dialog", { name: "2 entries have not been sent. Sign out anyway?" });
+    expect(within(asked).getByText("Signing out clears what waits on this device, with everything else Hearth keeps here.")).toBeTruthy();
+    // Cancel: nothing is forgotten, and nobody leaves.
+    fireEvent.click(within(asked).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((await device.store.waiting()).map((item) => item.id).sort()).toEqual(["key-1", "key-2", "key-lin"]);
+    expect(leaveFor).not.toHaveBeenCalled();
+
+    fireEvent.click(link);
+    const again = await screen.findByRole("dialog", { name: "2 entries have not been sent. Sign out anyway?" });
+    fireEvent.click(within(again).getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(vi.mocked(leaveFor).mock.calls).toEqual([["/cdn-cgi/access/logout"]]));
+    expect(link.textContent).toBe("Signing out…");
+    // Lin's entry stays, to be sent when she is signed in again.
+    expect((await device.store.waiting()).map((item) => item.id)).toEqual(["key-lin"]);
+    expect(await device.store.kept()).toBeNull();
+  });
+
+  it("asks of one entry, in Chinese too", async () => {
+    const server = new FakeServer();
+    server.user = { ...server.user, locale: "zh" };
+    startSettings(server, await deviceHolding(["key-1"]));
+    await screen.findByTestId("queue-waiting");
+    fireEvent.click(await screen.findByRole("link", { name: "退出登录" }));
+    const asked = await screen.findByRole("dialog", { name: "还有 1 条记录没有发送。仍要退出吗？" });
+    expect(within(asked).getByRole("button", { name: "取消" })).toBeTruthy();
+    expect(within(asked).getByRole("button", { name: "退出登录" })).toBeTruthy();
+  });
+
+  it("signs out at once when nothing waits", async () => {
+    const device = await deviceHolding([]);
+    startSettings(new FakeServer(), device);
+    fireEvent.click(await signOutLink());
+    await waitFor(() => expect(vi.mocked(leaveFor).mock.calls).toEqual([["/cdn-cgi/access/logout"]]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((await device.store.waiting()).map((item) => item.id)).toEqual(["key-lin"]);
   });
 });

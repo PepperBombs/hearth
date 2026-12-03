@@ -17,8 +17,10 @@
  * `openSheet` opens either from a tap: it draws the sheet at once and
  * focuses its field inside the tap's own handler, the only place iOS raises
  * its keypad from (`inputmode="decimal"`). Each log carries a key made on
- * the device for what it says: sent again, it is the same entry. A sheet is
- * mounted each time its dialog opens.
+ * the device for what it says: sent again, it is the same entry. A log goes
+ * through the device's queue (`./queue.ts`): with no answer in a few
+ * seconds, the sheet closes and says it is kept on the device, which sends
+ * it once it can. A sheet is mounted each time its dialog opens.
  */
 import { CURRENCIES, currencyOf, type Currency, type FlowKind, type Metric, type Space } from "@hearth/shared";
 import { Angry, Frown, Laugh, Meh, Smile, type LucideIcon } from "lucide-react";
@@ -29,14 +31,14 @@ import { failureCode } from "../session/api";
 import { usePreferences } from "../session/preferences";
 import { useSession } from "../session/session";
 import { Button, Chip, DialogBody, Field, Input, Segmented, chipClass } from "../ui";
-import { createMetric, postEntry } from "../wealth/api";
+import { createMetric } from "../wealth/api";
 import { formatDayOf, parseAmount } from "../wealth/money";
-import { useWealthChange } from "../wealth/queries";
 import { KIND_LABELS, categoriesOf, categoryName, flowName, newKey, nextDay } from "../wealth/rules";
 import { colorStyle } from "./chart";
 import { addDays } from "./days";
 import { metricName, shownValues } from "./describe";
-import { useNumbersChange } from "./queries";
+import { useLog } from "./log";
+import { entryLog, type Logged, type NewLog } from "./queue";
 import { formatNumber, parseNumber, rangeOf, shownBound, toStored, typedNumber, unitLabel, type NumberMetric } from "./units";
 
 /**
@@ -62,6 +64,13 @@ function focusSheet(root: ParentNode | null): void {
 const CURRENCY_LABELS: Readonly<Record<Currency, PlainMessageKey>> = {
   USD: "settings.currencyUsd",
   CNY: "settings.currencyCny",
+};
+
+/** What a sheet says once a log was kept, or kept on the device to be sent. */
+const LOGGED: Readonly<Record<Exclude<Logged["outcome"], "refused">, PlainMessageKey>> = {
+  kept: "sheet.logged",
+  waiting: "sheet.kept",
+  signIn: "sheet.keptSignIn",
 };
 
 /** The look of a native drop-down beside the kit's `Input`. */
@@ -105,9 +114,10 @@ export function MoneySheet({ space, kind, metrics, today, lastCategory, onClose,
 
   useEffect(() => amountRef.current?.focus(), []);
 
-  const save = useWealthChange(space.id, async (log: Log): Promise<void> => {
+  const save = useLog(space.id, async (log: Log): Promise<NewLog> => {
     // In the person's own space, the one this sheet defined, or one the page has loaded since: a log sent
-    // again after the answer to defining it was lost goes to that one, not to a second.
+    // again after the answer to defining it was lost goes to that one, not to a second. Defining one needs
+    // the server: only the log itself waits on the device.
     let id = log.metricId ?? defined.current ?? metrics[0]?.id ?? null;
     if (id === null) {
       id = await createMetric(space.id, { kind });
@@ -116,7 +126,7 @@ export function MoneySheet({ space, kind, metrics, today, lastCategory, onClose,
     const which = JSON.stringify([log.metricId, log.day, log.value, log.currency, log.tag, log.note]);
     const key = keys.current.get(which) ?? newKey();
     keys.current.set(which, key);
-    await postEntry(space.id, id, {
+    return entryLog(space.id, id, {
       key,
       day: log.day,
       value: log.value,
@@ -140,8 +150,9 @@ export function MoneySheet({ space, kind, metrics, today, lastCategory, onClose,
     save.mutate(
       { metricId, day, value, currency, tag: category, note },
       {
-        onSuccess: () => {
-          onLogged(t("sheet.logged"));
+        onSuccess: (logged) => {
+          if (logged.outcome === "refused") return setProblem("sheet.refused");
+          onLogged(t(LOGGED[logged.outcome]));
           onClose();
         },
         onError: (error) => setProblem(failureCode(error) === "network" ? "sheet.failed" : "sheet.refused"),
@@ -322,19 +333,20 @@ export function NumberSheet({ space, metric, today, last, yesterday, onClose, on
   // flushes its effects as it commits; `openSheet` focuses it again itself, so as not to rest on that.
   useEffect(() => focusSheet(formRef.current), []);
 
-  const save = useNumbersChange(space.id, async (log: NumberLog): Promise<void> => {
+  const save = useLog(space.id, (log: NumberLog): NewLog => {
     const which = JSON.stringify([log.day, log.value]);
     const key = keys.current.get(which) ?? newKey();
     keys.current.set(which, key);
-    await postEntry(space.id, metric.id, { key, day: log.day, value: log.value });
+    return entryLog(space.id, metric.id, { key, day: log.day, value: log.value });
   });
 
   const send = (log: NumberLog) => {
     setProblem(null);
     setInvalid(false);
     save.mutate(log, {
-      onSuccess: () => {
-        onLogged(t("sheet.logged"));
+      onSuccess: (logged) => {
+        if (logged.outcome === "refused") return setProblem(t("sheet.refused"));
+        onLogged(t(LOGGED[logged.outcome]));
         onClose();
       },
       onError: (error) => setProblem(t(failureCode(error) === "network" ? "sheet.failed" : "sheet.refused")),

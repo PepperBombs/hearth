@@ -65,9 +65,24 @@ test.describe("service worker", () => {
     expect(api.sessionRequests).toBe(before + 1);
     expect(await page.evaluate(() => caches.keys().then((names) => names.length))).toBe(1);
 
-    // With the network gone the shell still opens, and says plainly that the server cannot be reached.
-    await page.unroute("**/api/**");
+    // With the network gone the shell still opens, from the copy of the session the page kept (step 11), and
+    // says plainly that the server cannot be reached.
     await context.setOffline(true);
+    await page.unroute("**/api/**");
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+    await expect(page.getByText("Offline", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("offline-card")).toContainText("Hearth cannot reach the server");
+
+    // With no copy on the device, it says so on a screen of its own.
+    await page.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const deleting = indexedDB.deleteDatabase("hearth");
+          deleting.onsuccess = resolve;
+          deleting.onerror = () => reject(deleting.error);
+        }),
+    );
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Hearth could not load" })).toBeVisible();
     await expect(page.getByText("The server could not be reached.")).toBeVisible();

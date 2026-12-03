@@ -3,18 +3,19 @@
  * the person may update held at the end of one day, for any day up to
  * tomorrow, on one form. Each box starts at the account's balance on that
  * day; only the balances typed anew are sent, an entry each, all of them or
- * none. A card's or a loan's is typed as what is owed. Mounted each time
- * its dialog opens.
+ * none, through the device's queue (`../numbers/queue.ts`), which keeps them
+ * on the device until the server has them. A card's or a loan's is typed as
+ * what is owed. Mounted each time its dialog opens.
  */
-import type { Space, Wealth, WealthAccount } from "@hearth/shared";
+import type { BalancesRequest, Space, Wealth, WealthAccount } from "@hearth/shared";
 import { useId, useRef, useState, type FormEvent } from "react";
-import { failureCode } from "../session/api";
+import { useLog } from "../numbers/log";
+import { balancesLog } from "../numbers/queue";
 import { usePreferences } from "../session/preferences";
 import { useSession } from "../session/session";
 import { Button, DialogBody, Field, Input } from "../ui";
-import { postBalances } from "./api";
 import { isOwed, keptBalance, parseAmount, shownBalance, typedAmount } from "./money";
-import { useBalancesOn, useWealthChange } from "./queries";
+import { useBalancesOn } from "./queries";
 import { accountName, mayLog, newKey, nextDay } from "./rules";
 
 export type UpdateBalancesProps = {
@@ -53,7 +54,7 @@ export function UpdateBalances({ space, wealth, onClose, onSaved }: UpdateBalanc
     return value === null ? "" : typedAmount(shownBalance(account.metric.account, value));
   };
 
-  const save = useWealthChange(space.id, (body: Parameters<typeof postBalances>[1]) => postBalances(space.id, body));
+  const save = useLog(space.id, (body: BalancesRequest) => balancesLog(space.id, body));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -78,11 +79,13 @@ export function UpdateBalances({ space, wealth, onClose, onSaved }: UpdateBalanc
     save.mutate(
       { day, balances },
       {
-        onSuccess: () => {
-          onSaved(balances.length === 1 ? t("wealth.balanceSaved") : t("wealth.balancesSaved", { count: balances.length }));
+        onSuccess: (logged) => {
+          if (logged.outcome === "refused") return setProblem(t("wealth.changeRefused"));
+          if (logged.outcome === "kept") onSaved(balances.length === 1 ? t("wealth.balanceSaved") : t("wealth.balancesSaved", { count: balances.length }));
+          else onSaved(t(logged.outcome === "signIn" ? "wealth.balancesKeptSignIn" : "wealth.balancesKept"));
           onClose();
         },
-        onError: (error) => setProblem(t(failureCode(error) === "network" ? "wealth.changeFailed" : "wealth.changeRefused")),
+        onError: () => setProblem(t("wealth.changeFailed")),
       },
     );
   };

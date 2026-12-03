@@ -658,6 +658,89 @@ checks two taps and a number.
   offers (24 hours by default); "Sign out" ends it on a phone in hand, and
   revoking the person's sessions in Access ends it on a lost one.
 
+**As built (step 11).** Where the text above was silent or out of date:
+
+- What a device keeps is in IndexedDB on Hearth's own origin, in the
+  database `hearth` (`packages/web/src/session/device-store.ts`):
+  `waiting`, the queue, each log under its key and its person's ID, and
+  `kept`, one copy a device, of the last session the server answered and
+  the metrics of that person's Today, their definitions alone. A browser
+  that gives no IndexedDB keeps both in memory, for the page. The queue is
+  `packages/web/src/numbers/queue.ts`, the device `session/device.tsx`,
+  signing out `session/sign-out.ts` and the banner above every screen
+  `components/shell/queue-banner.tsx`. No migration, table or route was
+  added: the server already keeps an entry, or a balance, once by its key.
+- The queue takes a value logged on the sheet, money's included, Today's
+  +1 and "Update balances", all of them or none. Changing or deleting an
+  entry, Undo, defining a metric (Spending's or Income's first log in a
+  personal space defines it), a metric's settings, rest days, budgets and
+  the rate still need the server, as before.
+- A log is kept on the device before it is sent, and the page waits at
+  most 4 seconds for the server's answer, so that a value it turns down is
+  said in the sheet, as before. With no answer the sheet closes on "Saved
+  on this device. It is sent once Hearth reaches the server." /
+  "已保存在这台设备上，连上服务器后发送。", the banner says "Waiting to send"
+  / "等待发送" with how many entries are kept on the device, and its
+  tile "Waiting to send: {values}" / "等待发送：{values}" ("Waiting to
+  send: 7.5 h") until it is sent. A +1 has no Undo until the server has
+  the entry.
+- Entries are sent oldest first, each only under the session of the
+  person who logged it, once the server has answered that session. A try
+  stops at the first that gets no answer, or none in 30 seconds, and starts
+  again every 30 seconds, when the device is back online, when Hearth is
+  shown again, and when an answer follows a 401 that is not one (the
+  person signed in again in another tab). An entry whose answer was lost
+  is sent again with its key, and the server has it once. An error in
+  Hearth's own shape, a 5xx among them, is its refusal, and final: the
+  entry is not sent again, and when nobody waits on the sheet for it the
+  banner says "1 entry logged on this device was not saved: Hearth turned
+  it down." / "这台设备上记录的 1 条记录没有保存：Hearth 没有接受它。" until
+  dismissed. An answer of any other shape, such as a page from Cloudflare
+  when the server is down, is no answer.
+- A cold start: `SessionGate` starts from the copy when `/api/session`
+  gets no answer, or none within 4 seconds (a network that drops what is
+  sent never answers), and stays on it, asking again every 30 seconds, when
+  back online and when shown, until the server answers; then everything is
+  read anew and the queue sends. Today drawn from the copy, or with its own
+  answer missing for want of a network, has "Offline" / "离线" in its top
+  bar, a card "Hearth cannot reach the server" / "Hearth 连不上服务器", and
+  a tile for each kept metric under "Your metrics" / "你的指标", with no
+  value, streak or line; Wealth's card, "This week" and GitHub Trending's
+  card are left out, and Today asks the server nothing meanwhile. Other
+  pages show their own errors offline. With no copy (a device that never
+  reached the server, or one signed out of), Hearth says it could not
+  load, as before.
+- An ended sign-in: a 401 to any request shows "Your sign-in has ended." /
+  "你的登录已失效。", or with entries waiting "Sign in again to send" /
+  "重新登录后发送" and how many, with "Sign in again" / "重新登录": a load
+  of the page the person is on, which Access answers with its sign-in and
+  then brings them back to. A 401 to the first request of a start shows
+  the error screen that says to reload, as before.
+- "Sign out" asks "2 entries have not been sent. Sign out anyway?" when
+  the person's own entries wait, then forgets on the device their waiting
+  entries and the copy, their answers to the time zone's question, the
+  theme and language the browser remembered and any not yet saved, session
+  storage, every cache and the service worker, for 3 seconds at most, and
+  goes to Access's `/cdn-cgi/access/logout`. Another person's waiting
+  entries and answers stay, sent when they sign in again on that device.
+  The guide for people in mainland China is in `docs/self-hosting.md`
+  (section 6).
+- The tests: `session/offline.test.tsx` starts Hearth with no network from
+  a copy, logs, and finds the entry sent once back online, on the day it
+  was logged in the person's zone; `numbers/queue.test.ts`,
+  `components/shell/queue-banner.test.tsx` and `session/sign-out.test.ts`
+  are the queue's that "Tests" names. `e2e/offline.spec.ts`, with the
+  service worker allowed, runs against the stand-in (`e2e/fixtures.ts`,
+  which keeps an entry once by its key, as the server does): it loads
+  Hearth, goes offline, starts it again, logs, starts it again with the
+  entry waiting, comes back online with the answer to the entry lost, and
+  finds it kept once after the device sends it again. `install.spec.ts`'s
+  start offline opens on Today now, and on the error screen with the copy
+  deleted.
+- Later steps: the new shell (step 15) keeps `QueueBanner` above every
+  screen. After "Delete all my numbers" (step 12), an entry still waiting
+  on a device for a metric that is gone is refused (404) and said so.
+
 **Charts and colours.** Drawn by Hearth's React as SVG
 (`packages/web/src/numbers/`): a line with the target band, bars, a year of
 dots, a sparkline, each an image with a title and a table of its values,

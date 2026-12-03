@@ -58,8 +58,14 @@ export const zh: Dictionary = {
   "settings.versionHint": "这台服务器正在运行的 Hearth 版本。",
   "settings.signOutTitle": "退出登录",
   "settings.signOutBody":
-    "Hearth 没有自己的登录页面。登录和退出都由服务器前面的 Cloudflare Access 负责。退出后，这台设备上的登录状态会结束，下次打开 Hearth 时需要重新登录。",
+    "Hearth 没有自己的登录页面。登录和退出都由服务器前面的 Cloudflare Access 负责。退出后，这台设备上的登录状态会结束，Hearth 在这台设备上保存的内容也会清除：还没发送的记录、离线启动用的副本，以及缓存的文件。下次打开 Hearth 时需要重新登录。",
   "settings.signOut": "退出登录",
+  "settings.signOutUnsentOne": "还有 1 条记录没有发送。仍要退出吗？",
+  "settings.signOutUnsentMany": "还有 {count} 条记录没有发送。仍要退出吗？",
+  "settings.signOutUnsentBody": "退出登录会清除这台设备上等待发送的记录，以及 Hearth 在这里保存的其他内容。",
+  "settings.signOutAnyway": "退出登录",
+  "settings.signOutCancel": "取消",
+  "settings.signingOut": "正在退出…",
 
   "groups.title": "群组",
   "groups.intro": "群组是你与家人或团队共享的空间。群组的所有者负责添加和移除成员。",
@@ -163,6 +169,16 @@ export const zh: Dictionary = {
   "save.failed": "你的选择没能保存到服务器，但已在这台设备上生效。",
   "save.retry": "重试",
   "save.dismiss": "关闭提示",
+
+  "queue.waiting": "等待发送",
+  "queue.signIn": "重新登录后发送",
+  "queue.keptOne": "有 1 条记录保存在这台设备上。",
+  "queue.keptMany": "有 {count} 条记录保存在这台设备上。",
+  "queue.signInButton": "重新登录",
+  "queue.ended": "你的登录已失效。",
+  "queue.refusedOne": "这台设备上记录的 1 条记录没有保存：Hearth 没有接受它。",
+  "queue.refusedMany": "这台设备上记录的 {count} 条记录没有保存：Hearth 没有接受它们。",
+  "queue.dismiss": "关闭提示",
 
   "switcher.label": "快速切换",
   "switcher.placeholder": "搜索页面和操作",
@@ -350,6 +366,8 @@ export const zh: Dictionary = {
   "wealth.owedSuffix": "{name}（欠款）",
   "wealth.balanceSaved": "已保存 1 个余额。",
   "wealth.balancesSaved": "已保存 {count} 个余额。",
+  "wealth.balancesKept": "已保存在这台设备上，连上服务器后发送这些余额。",
+  "wealth.balancesKeptSignIn": "已保存在这台设备上，重新登录后发送这些余额。",
   "wealth.nothingChanged": "没有改动：请先填写新的余额。",
   "wealth.needBalanceFor": "请填写 {name} 的余额，例如 1200。",
   "wealth.viewOnly": "你可以查看，但不能修改这里的内容。",
@@ -444,6 +462,8 @@ export const zh: Dictionary = {
   "sheet.needNumber": "请输入数字。",
   "sheet.needWhole": "请输入整数。",
   "sheet.outOfRange": "请输入 {min} 到 {max} 之间的数字。",
+  "sheet.kept": "已保存在这台设备上，连上服务器后发送。",
+  "sheet.keptSignIn": "已保存在这台设备上，重新登录后发送。",
 
   // 指标的种类，由 Hearth 命名（docs/quantified.md，“Concepts”）。
   "kind.sleep": "睡眠",
@@ -587,6 +607,15 @@ export const zh: Dictionary = {
   "today.weekOnTargetOne": "1 天中有 {met} 天达标",
   "today.weekOnTarget": "{count} 天中有 {met} 天达标",
   "today.weekEmpty": "本周还没有记录。",
+  "today.offline": "离线",
+  "today.offlineTitle": "Hearth 连不上服务器",
+  "today.offlineBody": "你记录的内容会先保存在这台设备上，连上后再发送，到时数值会重新显示。",
+  "today.offlineEmpty": "这台设备上还没有保存指标。Hearth 在这里联网读到你的指标后，离线时也能记录。",
+  "today.yourMetrics": "你的指标",
+  "today.waitingValues": "等待发送：{values}",
+  "today.signInValues": "重新登录后发送：{values}",
+  "today.addedOneKept": "已在这台设备上给{name}加 1，连上服务器后发送。",
+  "today.addedOneSignIn": "已在这台设备上给{name}加 1，重新登录后发送。",
 
   // 趋势：每个指标随时间的变化，以及每个指标自己的页面（docs/quantified.md，“Pages”，第 10 步）。
   "trends.title": "趋势",

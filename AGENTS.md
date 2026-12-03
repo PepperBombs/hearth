@@ -34,12 +34,13 @@ of Hearth: public, MIT. The database file and secrets live outside it.
 ## Where it stands
 
 `docs/quantified.md` is the plan the owner approved: Hearth becomes a
-family's numbers over time, in the build steps it lists. Steps 1 to 10 are
-built, `/` being Today (`packages/web/src/numbers`); step 11, Offline and
-signing in, is next. Money's data was moved into Wealth by migration 15,
-each personal space's GitHub Trending into its own page by 17, and 18
-dropped the platform's last tables; the chat only talks until step 13
-gives it tools. The history is in git.
+family's numbers over time, in the build steps it lists. Steps 1 to 11 are
+built, `/` being Today (`packages/web/src/numbers`), which starts and logs
+offline (`src/session/device.tsx`); step 12, Your data, is next. Money's
+data was moved into Wealth by migration 15, each personal space's GitHub
+Trending into its own page by 17, and 18 dropped the platform's last
+tables; the chat only talks until step 13 gives it tools. The history is
+in git.
 
 ## Layout, and the notes to read before you touch it
 

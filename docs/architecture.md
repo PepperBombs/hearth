@@ -91,6 +91,37 @@ GitHub through its one way out to other hosts (`src/outbound.ts`) when
 they look, at most once an hour, and keeps the lists of the last search
 that went well whole. A group has none.
 
+## Signing in, and what a device keeps
+
+Cloudflare Access signs people in and out; the server only checks the
+identity it signs. Every `/api` request from the web app sends
+`X-Requested-With: XMLHttpRequest`, so that Access answers an ended
+sign-in with 401 instead of its sign-in page, which a page's request cannot
+follow (`packages/web/src/session/api.ts`).
+
+The service worker (`packages/web/src/sw/sw.js`) caches the shell alone
+and never handles `/api`. What a phone needs to start and log with no
+connection the page keeps itself, in IndexedDB on Hearth's own origin
+(`packages/web/src/session/device-store.ts`, from step 11 of the plan):
+
+- **The queue** (`packages/web/src/numbers/queue.ts`): every value logged
+  and every "Update balances", kept under the person who logged it before
+  it is sent, then sent oldest first with the key it was logged with,
+  which the server keeps once. A person's entries are sent only once the
+  server has answered their own session, never another person's; one that
+  Hearth turns down is not sent again, and the page says so.
+- **The kept copy**: the last session the server answered and the
+  definitions of that person's Today's metrics, one copy a device. With no
+  answer to the session, `SessionGate` starts from it, marked "Offline",
+  and Today logs into the queue.
+
+"Sign out" (`packages/web/src/session/sign-out.ts`) forgets the person's
+waiting entries, the copy, their answers to the time zone's question, the
+theme and language the browser remembered, session storage, every cache
+and the service worker, then sends the page to Access's sign-out. Another
+person's waiting entries and answers stay on a shared device; theirs are
+sent once they sign in again.
+
 ## Checks
 
 `pnpm check` runs type checking, lint, unit tests and the deploy script's

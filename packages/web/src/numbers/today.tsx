@@ -16,21 +16,33 @@
  *
  * "Ask" opens the chat in their own space. A tile that moves between "Not
  * logged yet" and the rest once logged takes the focus with it.
+ *
+ * Logs go through the device's queue (`./queue.ts`): what waits on the
+ * device shows on its tile, "Waiting to send: 6.5 h". Started with no
+ * network, or with Today not answered for want of one, the page is drawn
+ * from the metrics the device kept (`../session/device.tsx`), marked
+ * "Offline": a tile for each, with nothing of their history, each logging
+ * into the queue (docs/quantified.md, "Offline, a cold start, and signing
+ * in").
  */
 import { timeZoneOf, type Entry, type Metric, type Space, type TodayTile } from "@hearth/shared";
-import { ArrowRight, CalendarCheck, ChevronRight, Flame, MessageCircle, Plus, RefreshCw, Sparkles, Undo2 } from "lucide-react";
+import { ArrowRight, CalendarCheck, ChevronRight, CloudOff, Flame, MessageCircle, Plus, RefreshCw, Sparkles, Undo2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Card, CardHeader } from "../components/card";
 import { Page } from "../components/shell/page";
 import { GithubCard } from "../github/card";
 import { cx } from "../lib/cx";
+import { joinNames, type Translate } from "../i18n";
 import { formatToday } from "../lib/date";
 import { useToday } from "../lib/use-today";
+import { failureCode } from "../session/api";
+import { useDevice, useKeptCopy, useQueueState, useSignInEnded } from "../session/device";
 import { usePreferences } from "../session/preferences";
-import { useSession } from "../session/session";
-import { Button, Chip, Dialog, EmptyState, buttonClass } from "../ui";
-import { createMetric, deleteEntry, postEntry } from "../wealth/api";
+import { useSession, useSessionKept } from "../session/session";
+import { Button, Chip, Dialog, EmptyState, Tag, buttonClass } from "../ui";
+import { createMetric, deleteEntry } from "../wealth/api";
 import { WealthCard } from "../wealth/card";
 import { formatShortDay } from "../wealth/money";
 import { newKey } from "../wealth/rules";
@@ -39,7 +51,9 @@ import { addDays } from "./days";
 import { KIND_NAMES, chartLabels, chartSummary, chartTitle, metricName, shownValues } from "./describe";
 import { AddMetricDialog } from "./metric-form";
 import { TRENDS_PATH, metricPath } from "./paths";
-import { useNumbersChange, useTodayNumbers } from "./queries";
+import { useLog } from "./log";
+import { todayKey, useNumbersChange, useTodayNumbers } from "./queries";
+import { entryLog, type Logged } from "./queue";
 import { NumberSheet, numberSheetLabel, openSheet } from "./sheet";
 import { Sparkline } from "./sparkline";
 import { streakText, targetText, weekTexts, type WeekText } from "./today-text";
@@ -70,11 +84,19 @@ export function TodayPage() {
   // The person's own today, which their numbers are logged on, whatever this device's zone.
   const day = useToday(timeZoneOf(user));
   const date = useMemo(() => formatToday(day, locale), [day, locale]);
+  // Drawn from the device's copy, Hearth asks for nothing until the server answers the session.
+  const kept = useSessionKept();
+  const today = useTodayNumbers(own?.id ?? "", day, own !== null && !kept);
+  const copy = useKeptCopy();
+  const keptMetrics = copy?.userId === user.id ? copy.metrics : null;
+  // With no network: the metrics the device kept, as long as Today has no answer of its own.
+  const offline = own !== null && today.data === undefined && keptMetrics !== null && (kept || failureCode(today.error) === "network") ? keptMetrics : null;
 
   return (
     <Page
       title={t("today.title")}
       note={<span className="num">{date}</span>}
+      tag={offline ? <Tag>{t("today.offline")}</Tag> : undefined}
       actions={
         // The chat in the person's own space, on phones too, where the sidebar is not shown.
         <Link to={own ? `/chat?space=${encodeURIComponent(own.id)}` : "/chat"} className={buttonClass({ size: "sm" })}>
@@ -84,8 +106,8 @@ export function TodayPage() {
       }
     >
       <div className="flex max-w-[760px] flex-col gap-[var(--hearth-gap)]">
-        {own ? <TodayNumbers own={own} day={day} /> : null}
-        {own ? <GithubCard space={own} /> : null}
+        {own ? <TodayNumbers own={own} day={day} today={today} offline={offline} /> : null}
+        {own && offline === null ? <GithubCard space={own} /> : null}
       </div>
     </Page>
   );
@@ -94,10 +116,31 @@ export function TodayPage() {
 /** What was just added to a count of one's own, which "Undo" takes back. */
 type Added = { metricId: string; name: string; entry: Entry };
 
-function TodayNumbers({ own, day }: { own: Space; day: string }) {
+/** A tile drawn from a metric the device kept: its definition, and nothing of its values. */
+const keptTile = (metric: NumberMetric): NumberTile => ({
+  metric,
+  value: null,
+  days: [],
+  period: null,
+  last: null,
+  streak: { per: "day", current: 0, best: 0 },
+});
+
+type TodayNumbersProps = {
+  own: Space;
+  /** The person's today, in their zone. */
+  day: string;
+  today: ReturnType<typeof useTodayNumbers>;
+  /** The metrics the device kept, while Today is drawn from them with no network; null otherwise. */
+  offline: readonly Metric[] | null;
+};
+
+function TodayNumbers({ own, day, today, offline }: TodayNumbersProps) {
   const { t, locale } = usePreferences();
   const { user } = useSession();
-  const today = useTodayNumbers(own.id, day);
+  const device = useDevice();
+  const queue = useQueueState();
+  const signInEnded = useSignInEnded();
   const [sheet, setSheet] = useState<NumberTile | null>(null);
   const [adding, setAdding] = useState(false);
   // "Start tracking" stays for the rest of a visit once a kind was picked from it, for the next pick.
@@ -107,6 +150,7 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
   // What to give the focus to once drawn, when it was lost: a tile that moved between "Not logged yet" and
   // the rest is drawn anew, and the button that had the focus went with the old one.
   const [refocus, setRefocus] = useState<{ selector: string } | null>(null);
+  const client = useQueryClient();
   const data = today.data;
 
   // "Undo" goes after five seconds; another +1 starts them again.
@@ -117,22 +161,40 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
   }, [added]);
 
   // After the dialog closed, which gives the focus back to what had it: to nothing, when that is gone. Once,
-  // as soon as it is drawn: a change settles only once Today was read again, so the page drawn with it holds
-  // the tile wherever it moved; and a later read takes the focus from no one.
+  // as soon as the page draws the last Today read: a change the server took settles only once Today was read
+  // again, and that read can be drawn after the change's own words, so the page drawn with it holds the tile
+  // wherever it moved; and a later read takes the focus from no one.
   useEffect(() => {
-    if (refocus === null) return;
+    if (refocus === null || data !== client.getQueryData(todayKey(own.id, day))) return;
     const active = document.activeElement;
     if (active === null || active === document.body) document.querySelector<HTMLElement>(refocus.selector)?.focus();
     setRefocus(null);
-  }, [refocus]);
+  }, [refocus, data, client, own.id, day]);
 
-  const addOne = useNumbersChange(own.id, async (tile: NumberTile): Promise<Added> => {
-    const entry = await postEntry(own.id, tile.metric.id, { key: newKey(), day: data?.today ?? day, value: 1 });
-    return { metricId: tile.metric.id, name: metricName(tile.metric, t), entry };
-  });
+  // What a start offline draws: the metrics of the person's Today, their definitions alone.
+  const answered = data?.tiles;
+  useEffect(() => {
+    if (answered) void device.keepMetrics(user.id, answered.map((tile) => tile.metric));
+  }, [device, user.id, answered]);
+
+  // On the day the person's Today was answered for, or, with no answer, their own today on this device.
+  const addOne = useLog(own.id, (tile: NumberTile) => entryLog(own.id, tile.metric.id, { key: newKey(), day: data?.today ?? day, value: 1 }));
   const undo = useNumbersChange(own.id, (done: Added) => deleteEntry(own.id, done.entry.id));
 
-  if (data === undefined) {
+  // What waits on the device for a metric, while it waits: "Waiting to send: 6.5 h", or the sign-in it waits for.
+  const waits = queue.stuck !== null || !queue.live;
+  const signIn = signInEnded || queue.stuck === "signIn";
+  const waitingFor = (metric: NumberMetric): string | null => {
+    if (!waits) return null;
+    const values = shownValues(metric, user, t, locale);
+    const texts = queue.waiting.flatMap((item) =>
+      item.send.kind === "entry" && item.send.metricId === metric.id ? [values.format(values.shown(item.send.body.value))] : [],
+    );
+    if (texts.length === 0) return null;
+    return t(signIn ? "today.signInValues" : "today.waitingValues", { values: joinNames(texts, locale) });
+  };
+
+  if (data === undefined && offline === null) {
     return (
       <Card className="min-h-[160px] justify-center">
         {today.isError ? (
@@ -152,11 +214,13 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
     );
   }
 
-  const tiles = data.tiles.filter(isNumberTile);
-  const waiting = new Set(data.notLogged);
+  // With no answer, the metrics the device kept, with nothing of their values: they log on the person's own today.
+  const tiles = data ? data.tiles.filter(isNumberTile) : (offline ?? []).filter(isNumberMetric).map(keptTile);
+  const theDay = data?.today ?? day;
+  const waiting = new Set(data?.notLogged ?? []);
   const notLogged = tiles.filter((tile) => waiting.has(tile.metric.id));
   const logged = tiles.filter((tile) => !waiting.has(tile.metric.id));
-  const yesterday = addDays(data.today, -1);
+  const yesterday = addDays(theDay, -1);
   const metrics = new Map(tiles.map((tile) => [tile.metric.id, tile.metric]));
 
   // Each change first takes away what the last one said, so that the same words said again are heard again: a
@@ -173,11 +237,13 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
   };
   const plusOne = (tile: NumberTile) => {
     setStatus("");
+    const name = metricName(tile.metric, t);
     addOne.mutate(tile, {
       onSuccess: (done) => {
-        setAdded(done);
-        setStatus(t("today.addedOne", { name: done.name }));
-        setRefocus({ selector: `[data-add-one="${CSS.escape(done.metricId)}"]` });
+        setRefocus({ selector: `[data-add-one="${CSS.escape(tile.metric.id)}"]` });
+        // Undo is for an entry the server has: one that waits on the device has none to take back yet.
+        if (done.outcome === "kept" && done.entry) setAdded({ metricId: tile.metric.id, name, entry: done.entry });
+        setStatus(addedText(done, name, t));
       },
       onError: () => setStatus(t("today.addFailed")),
     });
@@ -203,24 +269,38 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
       key={tile.metric.id}
       tile={tile}
       spaceId={own.id}
-      today={data.today}
+      today={theDay}
+      known={data !== undefined}
       onOpen={() => open(tile)}
       onAddOne={countsOne(tile.metric) ? () => plusOne(tile) : null}
       onUndo={added !== null && added.metricId === tile.metric.id ? () => takeBack(added) : null}
       busy={addOne.isPending || undo.isPending}
+      waiting={waitingFor(tile.metric)}
     />
   );
 
   return (
     <>
-      {tiles.length === 0 || starting ? <StartCard own={own} tiles={tiles} onAdded={startedOne} onMore={() => setAdding(true)} /> : null}
-      {notLogged.length > 0 ? <TileSection title={t("today.notLogged")}>{notLogged.map(tileOf)}</TileSection> : null}
-      {logged.length > 0 ? <TileSection title={t("today.loggedToday")}>{logged.map(tileOf)}</TileSection> : null}
+      {data ? (
+        <>
+          {tiles.length === 0 || starting ? <StartCard own={own} tiles={tiles} onAdded={startedOne} onMore={() => setAdding(true)} /> : null}
+          {notLogged.length > 0 ? <TileSection title={t("today.notLogged")}>{notLogged.map(tileOf)}</TileSection> : null}
+          {logged.length > 0 ? <TileSection title={t("today.loggedToday")}>{logged.map(tileOf)}</TileSection> : null}
+        </>
+      ) : (
+        <>
+          <Card data-testid="offline-card">
+            <CardHeader icon={<CloudOff size={16} aria-hidden="true" />} title={t("today.offlineTitle")} />
+            <p className="text-fg-2">{t(tiles.length > 0 ? "today.offlineBody" : "today.offlineEmpty")}</p>
+          </Card>
+          {tiles.length > 0 ? <TileSection title={t("today.yourMetrics")}>{tiles.map(tileOf)}</TileSection> : null}
+        </>
+      )}
       {/* In the tree when empty: a live region that appears with its words is not announced. */}
       <p role="status" className="text-xs text-fg-2 empty:hidden">
         {status}
       </p>
-      {tiles.length > 0 ? (
+      {data && tiles.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           <Link to={TRENDS_PATH} className={buttonClass({ size: "sm" })}>
             {t("today.allTrends")}
@@ -234,14 +314,14 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
           )}
         </div>
       ) : null}
-      <WealthCard wealth={data.wealth} />
-      {tiles.length > 0 ? <WeekCard lines={weekTexts(data.thisWeek, metrics, user, t, locale)} /> : null}
+      {data ? <WealthCard wealth={data.wealth} /> : null}
+      {data && tiles.length > 0 ? <WeekCard lines={weekTexts(data.thisWeek, metrics, user, t, locale)} /> : null}
       <Dialog open={sheet !== null} onClose={close} label={sheet ? numberSheetLabel(sheet.metric, t) : ""}>
         {sheet ? (
           <NumberSheet
             space={own}
             metric={sheet.metric}
-            today={data.today}
+            today={theDay}
             last={sheet.last}
             yesterday={sheet.days.find((period) => period.start === yesterday)?.value ?? null}
             onClose={close}
@@ -254,6 +334,14 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
       </Dialog>
     </>
   );
+}
+
+/** What Today's status line says once a count of one's own was added to: kept, waiting on the device, or not added. */
+function addedText(done: Logged, name: string, t: Translate): string {
+  if (done.outcome === "kept") return t("today.addedOne", { name });
+  if (done.outcome === "waiting") return t("today.addedOneKept", { name });
+  if (done.outcome === "signIn") return t("today.addedOneSignIn", { name });
+  return t("today.addFailed");
 }
 
 /** "Not logged yet", or the tiles logged today. */
@@ -282,6 +370,10 @@ type TileProps = {
   /** Takes back the one just added, while it may be. */
   onUndo: (() => void) | null;
   busy: boolean;
+  /** Whether its values are known: not while Today is drawn from what the device kept, with no network. */
+  known: boolean;
+  /** What of it waits on the device, while it waits: "Waiting to send: 6.5 h"; null for nothing. */
+  waiting: string | null;
 };
 
 /**
@@ -289,7 +381,7 @@ type TileProps = {
  * that covers it, under the tile's own controls (+1, Undo and the way to its
  * page), which lie above it.
  */
-function Tile({ tile, spaceId, today, onOpen, onAddOne, onUndo, busy }: TileProps) {
+function Tile({ tile, spaceId, today, onOpen, onAddOne, onUndo, busy, known, waiting }: TileProps) {
   const { t, locale } = usePreferences();
   const { user } = useSession();
   const { metric } = tile;
@@ -327,23 +419,31 @@ function Tile({ tile, spaceId, today, onOpen, onAddOne, onUndo, busy }: TileProp
             <ChevronRight size={18} aria-hidden="true" />
           </Link>
         </div>
-        <div className="flex items-baseline gap-2">
-          {tile.value === null ? (
-            <p className="num text-xl font-semibold text-fg-3">
-              <span aria-hidden="true">–</span>
-              <span className="sr-only">{t("today.nothingToday")}</span>
-            </p>
-          ) : (
-            <p className="num text-xl font-semibold">{values.format(values.shown(tile.value))}</p>
-          )}
-          {streak ? (
-            <p className="ml-auto flex flex-none items-center gap-1 text-xs text-fg-2">
-              <Flame size={14} aria-hidden="true" className="text-[color:var(--hearth-app-orange)]" />
-              {streak}
-            </p>
-          ) : null}
-        </div>
+        {known ? (
+          <div className="flex items-baseline gap-2">
+            {tile.value === null ? (
+              <p className="num text-xl font-semibold text-fg-3">
+                <span aria-hidden="true">–</span>
+                <span className="sr-only">{t("today.nothingToday")}</span>
+              </p>
+            ) : (
+              <p className="num text-xl font-semibold">{values.format(values.shown(tile.value))}</p>
+            )}
+            {streak ? (
+              <p className="ml-auto flex flex-none items-center gap-1 text-xs text-fg-2">
+                <Flame size={14} aria-hidden="true" className="text-[color:var(--hearth-app-orange)]" />
+                {streak}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         {target || last ? <p className="text-xs text-fg-2">{[target, last].filter(Boolean).join(" · ")}</p> : null}
+        {waiting ? (
+          <p className="flex items-center gap-1 text-xs text-fg-2" data-testid="tile-waiting">
+            <CloudOff size={14} aria-hidden="true" className="flex-none" />
+            {waiting}
+          </p>
+        ) : null}
         {points.length > 0 ? (
           <Sparkline
             className="mt-auto pt-1"

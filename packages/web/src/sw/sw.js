@@ -3,7 +3,10 @@
  *
  * It caches only the static shell: the page, its hashed scripts and styles,
  * the manifest and the icons. It never handles /api, so data is always live
- * and nothing personal is stored by the worker.
+ * and nothing personal is stored by the worker. The page itself keeps what
+ * it needs to start and log offline, its queue of logs and a copy of the
+ * last session, in IndexedDB (src/session/device-store.ts), and signing out
+ * deletes this worker's caches and unregisters it (src/session/sign-out.ts).
  *
  * The two placeholders below are filled in by the build (see vite.config.ts).
  * The version changes whenever any shell file changes, which makes the browser

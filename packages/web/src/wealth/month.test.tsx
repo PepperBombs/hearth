@@ -7,14 +7,15 @@
  * taken away by whoever may change the Spending; a group's owners add
  * Spending saying who sees and logs it, and its members log as it says;
  * money in both currencies shows each one's own, then ≈ at the rate; a
- * first log whose answer is lost is kept once, in one Spending; a closed
+ * log the connection dropped waits on the device and is sent again with its
+ * key, and a first one whose answer is lost is kept once, in one Spending; a closed
  * Spending is listed as closed, to be opened again. The whole web app is
  * drawn against a stand-in for the server, which keeps a log once by its
  * key, as the server does.
  */
 import type { Budget, Currency, Entry, Metric, Money, MonthFlow, Session, SpaceRole, Wealth } from "@hearth/shared";
 import { QueryClient } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
@@ -355,7 +356,7 @@ describe("spending, income and budgets", () => {
     expect(within(section).getByTestId("outside-budgets").textContent).toBe("预算外支出：¥120.00");
   });
 
-  it("starts the sheet in the person's own currency, wants an amount above 0 and a day up to tomorrow, and sends a log again with its key", async () => {
+  it("starts the sheet in the person's own currency, wants an amount above 0 and a day up to tomorrow, and keeps a log the connection dropped, to send it again with its key", async () => {
     const server = new FakeServer();
     server.metrics.push({ spaceId: PERSONAL, metric: flowMetric("k-income0001", "income"), entries: [], budgets: [] });
     start(server);
@@ -385,20 +386,25 @@ describe("spending, income and budgets", () => {
     expect(await within(form).findByText("A day can be logged up to tomorrow.")).toBeTruthy();
     expect(server.changes).toEqual([]);
 
-    // Tomorrow is fine. The connection drops once: sent again, it is the same log, with the same key.
+    // Tomorrow is fine. The connection drops once: the log is kept on the device, and sent again once it is
+    // back online, the same log with the same key.
     fireEvent.change(within(form).getByLabelText("Date"), { target: { value: "2026-12-16" } });
     server.dropEntries = 1;
     fireEvent.click(log);
-    expect(await within(form).findByText("That could not be logged. Try again.")).toBeTruthy();
-    fireEvent.click(log);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    const posts = server.changes.filter((change) => change.includes("/entries"));
-    expect(posts.length).toBe(2);
-    expect(posts[0]).toBe(posts[1]);
+    expect(await screen.findByText("Saved on this device. It is sent once Hearth reaches the server.")).toBeTruthy();
+    expect(within(screen.getByTestId("queue-waiting")).getByText("Waiting to send")).toBeTruthy();
+    const posts = () => server.changes.filter((change) => change.includes("/entries"));
+    expect(posts()).toHaveLength(1);
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(posts()[0]).toBe(posts()[1]);
     expect(sent(server).at(-1)).toBe(`POST /api/spaces/${PERSONAL}/metrics/k-income0001/entries {"key":"…","day":"2026-12-16","value":250050,"currency":"USD","tag":"salary"}`);
+    expect(server.metrics.map((kept) => kept.entries.length)).toEqual([1]);
+    await waitFor(() => expect(screen.queryByTestId("queue-waiting")).toBeNull());
   });
 
-  it("keeps Lin's first log once, and her Spending once, when the answer to it is lost and she logs it again", async () => {
+  it("keeps Lin's first log once, and her Spending once, when the answer to it is lost and the device sends it again", async () => {
     const server = new FakeServer();
     // Her Spending is defined and the entry kept, but the connection drops before the answer comes.
     server.loseEntryAnswers = 1;
@@ -408,13 +414,14 @@ describe("spending, income and budgets", () => {
     fireEvent.change(within(form).getByLabelText("Amount"), { target: { value: "35" } });
     fireEvent.click(within(form).getByRole("button", { name: "Chinese yuan" }));
     fireEvent.click(within(form).getByRole("button", { name: "Log" }));
-    expect(await screen.findByText("That could not be logged. Try again.")).toBeTruthy();
-    // The page has loaded her new Spending meanwhile; the sheet still holds what she typed, and sends it again.
-    await screen.findByRole("region", { name: "Spending" });
-    const again = screen.getByRole("dialog", { name: "Log spending" });
-    expect((within(again).getByLabelText("Amount") as HTMLInputElement).value).toBe("35");
-    fireEvent.click(within(again).getByRole("button", { name: "Log" }));
+    // The log waits on the device; the page has loaded her new Spending meanwhile.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("Saved on this device. It is sent once Hearth reaches the server.")).toBeTruthy();
+    await screen.findByRole("region", { name: "Spending" });
+    // Back online, the device sends it again, with its key: the server answers with the entry it kept.
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(server.changes).toHaveLength(3));
+    await waitFor(() => expect(screen.queryByTestId("queue-waiting")).toBeNull());
     const posts = sent(server);
     expect(posts).toEqual([
       `POST /api/spaces/${PERSONAL}/metrics {"kind":"spending"}`,

@@ -11,9 +11,8 @@ import type { PlainMessageKey } from "../i18n";
 import { HTML_LANG, LOCALE_NAMES, otherLocale } from "../i18n/locale";
 import { usePreferences } from "../session/preferences";
 import type { FailureCode } from "../session/api";
+import { SIGN_OUT_PATH } from "../session/sign-out";
 import { Button, EmptyState, buttonClass } from "../ui";
-
-const SIGN_OUT_PATH = "/cdn-cgi/access/logout";
 
 function Screen({ title, children }: { title: string; children: ReactNode }) {
   const { locale, toggleLocale, t } = usePreferences();
