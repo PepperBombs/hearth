@@ -2,13 +2,15 @@
  * Today in one answer, `GET /api/today` (docs/quantified.md, "Pages" and
  * "Routes", step 10): the person's tiles, of their own space's open metrics
  * but Wealth's, in their order, each with today's value, the last seven
- * days, the period of its target, the value logged last and the streak;
- * "Not logged yet"; their own net worth, as Wealth's page gives it; "This
- * week", three lines at most. In each person's own zone, and five years of
- * sample entries read in one request. Who sees what is in seen.test.ts,
- * the streaks' rule in streaks.test.ts. Sample people and numbers only.
+ * days, the current period of its target, the value logged last and the
+ * streak, which skips the person's rest days as the days route's does;
+ * "Not logged yet"; their own net worth, as Wealth's page gives it, an
+ * archived account too; "This week", three lines at most. In each person's
+ * own zone, and five years of sample entries read in one request. Who sees
+ * what is in seen.test.ts, the streaks' rule in streaks.test.ts. Sample
+ * people and numbers only.
  */
-import { todaySchema, wealthSchema, type DayValuePeriod, type Today } from "@hearth/shared";
+import { dayValuesSchema, todaySchema, wealthSchema, type DayValuePeriod, type Today } from "@hearth/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import { addDays, dayNumber } from "../days";
 import { KIM, LIN, NOA, SAM } from "../test-world";
@@ -54,8 +56,11 @@ describe("Today", () => {
     const spending = await w.define(LIN, w.linsSpace, { kind: "spending" });
     const joint = await w.define(SAM, w.family, { kind: "balance", name: "Joint account", currency: "USD" });
 
-    // Last week's nights, the 27th short; this week's, the 1st short, and tonight in two parts.
+    // Last week's nights, the 27th short; this week's, the 1st short, and tonight in two parts, the nap written
+    // a minute later: the value written last is the one written last by the clock, which two writes in one
+    // millisecond would leave to their random IDs (docs/notes/numbers.md).
     await logDays(LIN, w.linsSpace, sleep, "2026-11-23", [450, 460, 470, 480, 300, 450, 455, 480, 420, 450, 420]);
+    w.setNow("2026-12-03T04:01:00.000Z");
     await logDays(LIN, w.linsSpace, sleep, "2026-12-03", [45]);
     await logDays(LIN, w.linsSpace, steps, "2026-11-30", [9000, 12_000]);
     await logDays(LIN, w.linsSpace, mood, "2026-12-02", [4]);
@@ -183,6 +188,62 @@ describe("Today", () => {
     expect(kims.thisWeek).toEqual([{ kind: "average", metricId: kimsSleep, mean: 480, lastWeek: null }]);
   });
 
+  it("gives the current period of a target per week from Monday and per month from the 1st, by the person's own day", async () => {
+    await w.setZone(LIN, "Asia/Shanghai");
+    // 01:00 on Monday 1 February 2027 in Shanghai, while it is still Sunday 31 January in UTC.
+    w.setNow("2027-01-31T17:00:00.000Z");
+    const steps = await w.define(LIN, w.linsSpace, { kind: "steps", target: 50_000, targetPer: "week" });
+    const coffee = await w.define(LIN, w.linsSpace, { kind: "own", name: "Coffee", unit: "cups", better: "lower", target: 40, targetPer: "month" });
+    await logDays(LIN, w.linsSpace, steps, "2027-01-31", [9000, 4000]);
+    await logDays(LIN, w.linsSpace, coffee, "2027-01-31", [3, 2]);
+
+    const today = await todayOf(LIN);
+    expect(today.today).toBe("2027-02-01");
+    const [stepsTile, coffeeTile] = today.tiles;
+    // Sunday's steps are last week's and the 31st's cups January's: each period so far is today alone.
+    expect(stepsTile?.period).toEqual({ start: "2027-02-01", value: 4000, mean: 4000, days: 1, met: false, daysMet: null });
+    expect(coffeeTile?.period).toEqual({ start: "2027-02-01", value: 2, mean: 2, days: 1, met: true, daysMet: null });
+    // Last week fell short, and this week breaks nothing yet; January met its target, and February so far does.
+    expect(stepsTile?.streak).toEqual({ per: "week", current: 0, best: 0 });
+    expect(coffeeTile?.streak).toEqual({ per: "month", current: 2, best: 2 });
+    // This week is Monday alone, against the week that ended on Sunday.
+    expect(today.thisWeek).toEqual([
+      { kind: "average", metricId: steps, mean: 4000, lastWeek: 9000 },
+      { kind: "average", metricId: coffee, mean: 2, lastWeek: 3 },
+    ]);
+  });
+
+  it("counts each tile's streak without the person's rest days for its metric or for every one, never another metric's", async () => {
+    await w.setZone(LIN, "Asia/Shanghai");
+    // 12:00 on Thursday 3 December in Shanghai.
+    w.setNow("2026-12-03T04:00:00.000Z");
+    const sleep = await w.define(LIN, w.linsSpace, { kind: "sleep", target: 450 });
+    const steps = await w.define(LIN, w.linsSpace, { kind: "steps", target: 8000 });
+    // From Friday 27 November: nothing on Monday the 30th, and the 1st short of both targets.
+    await logDays(LIN, w.linsSpace, sleep, "2026-11-27", [450, 460, 470, null, 300, 450, 480]);
+    await logDays(LIN, w.linsSpace, steps, "2026-11-27", [9000, 9000, 9000, null, 2000, 9000, 9000]);
+    // Ill on the 30th, for sleep alone; travelling on the 1st, for every metric.
+    for (const body of [
+      { from: "2026-11-30", to: "2026-11-30", metricId: sleep, reason: "ill" },
+      { from: "2026-12-01", to: "2026-12-01", reason: "travel" },
+    ]) {
+      expect((await w.call(LIN, "POST", "/api/me/rest-days", body)).status).toBe(201);
+    }
+
+    const today = await todayOf(LIN);
+    // Sleep's two rest days carry its run on; for steps, the 30th was no rest day, and its run broke there.
+    expect(today.tiles.map((tile) => tile.streak)).toEqual([
+      { per: "day", current: 5, best: 5 },
+      { per: "day", current: 2, best: 3 },
+    ]);
+    // As each metric's days route counts them.
+    for (const [index, metricId] of [sleep, steps].entries()) {
+      const response = await w.call(LIN, "GET", `/api/spaces/${w.linsSpace}/metrics/${metricId}/days?from=2026-12-03&to=2026-12-03`);
+      expect(response.status).toBe(200);
+      expect(dayValuesSchema.parse(await response.json()).streak).toEqual(today.tiles[index]?.streak);
+    }
+  });
+
   it("reads five years of sample entries in one request", async () => {
     const sleep = await w.define(LIN, w.linsSpace, { kind: "sleep", target: 420 });
     const steps = await w.define(LIN, w.linsSpace, { kind: "steps", target: 8000 });
@@ -258,5 +319,19 @@ describe("Today's net worth", () => {
       worth: { currency: "CNY", assets: 0, debts: 0, total: 0, approximate: false },
       line: { range: "3m", currency: "CNY", points: [] },
     });
+  });
+
+  it("counts an archived account, as Wealth's page does", async () => {
+    const savings = await w.define(LIN, w.linsSpace, { kind: "balance", name: "Savings", currency: "CNY" });
+    const old = await w.define(LIN, w.linsSpace, { kind: "balance", name: "Old savings", currency: "CNY" });
+    await w.log(LIN, w.linsSpace, savings, { key: "a", day: "2026-12-01", value: 1_000_000 });
+    await w.log(LIN, w.linsSpace, old, { key: "b", day: "2026-11-15", value: 200_000 });
+    expect((await w.call(LIN, "PATCH", `/api/spaces/${w.linsSpace}/metrics/${old}`, { archived: true })).status).toBe(200);
+
+    const today = await todayOf(LIN);
+    expect(today.wealth).toMatchObject({ accounts: 2, worth: { currency: "CNY", assets: 1_200_000, total: 1_200_000 } });
+    const wealth = wealthSchema.parse(await (await w.call(LIN, "GET", `/api/spaces/${w.linsSpace}/wealth?range=3m`)).json());
+    expect(wealth.accounts).toHaveLength(2);
+    expect({ rate: wealth.rate, worth: wealth.worth, line: wealth.line }).toEqual({ rate: today.wealth.rate, worth: today.wealth.worth, line: today.wealth.line });
   });
 });
