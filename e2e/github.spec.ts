@@ -135,7 +135,7 @@ test("GitHub Trending: the owner follows TypeScript and Rust, sees the lists, hi
     await expect(names("Past month · All")).toHaveText(["sample-org/everywhere", "sample-org/month-kettle", "sample-org/month-teapot"]);
     expect((await githubOf(request)).github.hidden).toEqual([]);
 
-    // The dashboard's card: the first of the owner's own range, now the past month.
+    // Today's card: the first of the owner's own range, now the past month.
     await page.goto("/");
     await expect(page.getByTestId("github-card").getByRole("list", { name: "Past month" }).getByRole("link")).toHaveText([
       "sample-org/everywhere",

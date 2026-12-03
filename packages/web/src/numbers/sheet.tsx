@@ -37,7 +37,7 @@ import { colorStyle } from "./chart";
 import { addDays } from "./days";
 import { metricName, shownValues } from "./describe";
 import { useNumbersChange } from "./queries";
-import { formatNumber, parseNumber, rangeOf, toStored, typedNumber, unitLabel, type NumberKind } from "./units";
+import { formatNumber, parseNumber, rangeOf, shownBound, toStored, typedNumber, unitLabel, type NumberMetric } from "./units";
 
 /**
  * Opens a sheet from a tap: `show` opens its dialog, drawn at once
@@ -190,7 +190,7 @@ export function MoneySheet({ space, kind, metrics, today, lastCategory, onClose,
             </select>
           )}
         </Field>
-        <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+        <div className="grid grid-cols-2 gap-3">
           <Field label={t("sheet.date")} className="items-stretch">
             {({ id }) => (
               <Input
@@ -246,8 +246,7 @@ export function MoneySheet({ space, kind, metrics, today, lastCategory, onClose,
   );
 }
 
-/** A metric whose values are numbers, not money: every kind but Wealth's. */
-export type NumberMetric = Metric & { kind: NumberKind };
+export type { NumberMetric } from "./units";
 
 /** What the dialog a number sheet opens in is called: "Log Sleep" / "记录睡眠". */
 export function numberSheetLabel(metric: Pick<Metric, "kind" | "name">, t: Translate): string {
@@ -360,8 +359,10 @@ export function NumberSheet({ space, metric, today, last, yesterday, onClose, on
     }
     if (range.whole && !Number.isInteger(value)) return refuse(t("sheet.needWhole"));
     if (value < range.min || value > range.max) {
-      const [min, max] = [range.min, range.max].map((bound) => formatNumber(values.shown(bound), values.unit, locale));
-      return refuse(t("sheet.outOfRange", { min: min ?? "", max: max ?? "" }));
+      // Rounded inward, so that each number named is one the sheet takes.
+      const min = formatNumber(shownBound(range.min, values.unit, "up"), values.unit, locale);
+      const max = formatNumber(shownBound(range.max, values.unit, "down"), values.unit, locale);
+      return refuse(t("sheet.outOfRange", { min, max }));
     }
     send({ day, value });
   };

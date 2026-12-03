@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { createTranslator } from "../i18n";
-import { formatNumber, formatShown, parseNumber, rangeOf, shownUnitOf, toShown, toStored, typedNumber, unitLabel } from "./units";
+import { formatNumber, formatShown, parseNumber, rangeOf, shownBound, shownUnitOf, toShown, toStored, typedNumber, unitLabel } from "./units";
 
 const metric = { units: "metric", jin: false } as const;
 const us = { units: "us", jin: false } as const;
@@ -60,6 +60,16 @@ describe("converting", () => {
     expect(toStored(999_999_999_999, "own")).toBe(999_999_999_999);
     expect(toStored(-999_999_999_999, "own")).toBe(-999_999_999_999);
     expect(toStored(12_345_678_901.25, "own")).toBe(12_345_678_901.25);
+  });
+
+  it("rounds a bound of a range inward, so that the number shown is taken, and leaves an exact one as it is", () => {
+    expect([shownBound(2, "lb", "up"), shownBound(400, "lb", "down")]).toEqual([4.5, 881.8]);
+    expect(toStored(4.5, "lb")).toBeGreaterThanOrEqual(2);
+    expect(toStored(881.8, "lb")).toBeLessThanOrEqual(400);
+    expect([shownBound(2, "jin", "up"), shownBound(400, "jin", "down")]).toEqual([4, 800]);
+    expect([shownBound(0, "h", "up"), shownBound(1440, "h", "down")]).toEqual([0, 24]);
+    expect(shownBound(1000, "mi", "down")).toBe(621.37);
+    expect([shownBound(-999_999_999_999, "own", "up"), shownBound(999_999_999_999, "own", "down")]).toEqual([-999_999_999_999, 999_999_999_999]);
   });
 });
 

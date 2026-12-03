@@ -375,6 +375,9 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
     const entry = db
       .transaction((): Entry => {
         const entry = changeableEntry(viewer, spaceId, entryId);
+        if (patch.currency !== undefined && !isFlow(entry.kind)) {
+          throw new Refusal(400, "invalid_request", "currency: Only spending and income take a currency of their own.", "currency");
+        }
         if (patch.value !== undefined) checkValue(entry.kind, patch.value);
         if (patch.day !== undefined) {
           // The day is the writer's own, whoever changes it.

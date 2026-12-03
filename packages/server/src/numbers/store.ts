@@ -235,7 +235,7 @@ export function addEntry(db: Db, entry: NewEntry, now: string): Entry {
   return kept;
 }
 
-/** Changes what the patch names in one entry, and nothing else. The caller has checked who may, the day and the value. */
+/** Changes what the patch names in one entry, and nothing else. The caller has checked who may, the day, the value and the currency. */
 export function updateEntry(db: Db, change: { spaceId: string; entryId: string; patch: EntryPatch }, now: string): void {
   const { spaceId, entryId, patch } = change;
   if (Object.keys(patch).length === 0) return;
@@ -244,6 +244,7 @@ export function updateEntry(db: Db, change: { spaceId: string; entryId: string; 
         SET day = coalesce(@day, day),
             at = CASE WHEN @setAt = 1 THEN @at ELSE at END,
             value = coalesce(@value, value),
+            currency = coalesce(@currency, currency),
             tag = CASE WHEN @setTag = 1 THEN @tag ELSE tag END,
             note = CASE WHEN @setNote = 1 THEN @note ELSE note END,
             updated_at = @now
@@ -255,6 +256,7 @@ export function updateEntry(db: Db, change: { spaceId: string; entryId: string; 
     setAt: patch.at === undefined ? 0 : 1,
     at: patch.at ?? null,
     value: patch.value ?? null,
+    currency: patch.currency ?? null,
     setTag: patch.tag === undefined ? 0 : 1,
     tag: patch.tag ?? null,
     setNote: patch.note === undefined ? 0 : 1,

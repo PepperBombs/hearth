@@ -32,7 +32,7 @@ test.describe("service worker", () => {
 
   test("caches the static shell and nothing from /api, and the shell opens offline", async ({ page, api, context }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
 
     // Installed, active and in control of the page.
     await page.evaluate(async () => {
@@ -61,7 +61,7 @@ test.describe("service worker", () => {
     // The API is still asked every time: the worker never answers for it.
     const before = api.sessionRequests;
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
     expect(api.sessionRequests).toBe(before + 1);
     expect(await page.evaluate(() => caches.keys().then((names) => names.length))).toBe(1);
 

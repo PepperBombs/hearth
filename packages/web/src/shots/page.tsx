@@ -1,11 +1,13 @@
 /**
- * The page the screenshots draw step 9's charts and number sheet on
- * (e2e/screenshots.spec.ts), until Today and Trends (step 10 of
- * docs/quantified.md) place them: each chart in a card, as a page would hold
- * it, over made-up numbers of the person's own (`sample.ts`) in their units
- * and language, and a button for each form of the sheet, which opens it as a
- * tile's tap will (`openSheet`). Every word on it is the app's own.
- * Each part the screenshots take on their own is marked `data-shot`.
+ * The page the screenshots draw every form of step 9's charts and number
+ * sheet on (e2e/screenshots.spec.ts), side by side, as no one page of the
+ * app does: each chart in a card, over made-up numbers of the person's own
+ * (`sample.ts`) in their units and language, and a button for each form of
+ * the sheet, which opens it as a tile's tap does (`openSheet`). Today and
+ * Trends (step 10 of docs/quantified.md) place them on the app's pages,
+ * which the screenshots draw too, from the stand-in API. Every word on it
+ * is the app's own. Each part the screenshots take on their own is marked
+ * `data-shot`.
  */
 import { timeZoneOf, type Period } from "@hearth/shared";
 import { useMemo, useState, type ReactNode } from "react";
@@ -137,7 +139,7 @@ function DotsCard({ metric, days, from, to }: { metric: NumberMetric; days: read
   );
 }
 
-/** A tile, as Today will show one: the metric's name, its latest value and its last seven days. */
+/** A tile much as Today shows one (`numbers/today.tsx`): the metric's name, its latest value and its last seven days. */
 function Tile({ metric, points, from, to }: { metric: NumberMetric; points: readonly Value[]; from: string; to: string }) {
   const { t, locale, name, values, target } = useShown(metric);
   const shown = points.map(({ day, value }) => ({ day, value: values.shown(value), met: metOf(values.shown(value), target) }));

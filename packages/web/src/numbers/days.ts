@@ -25,3 +25,19 @@ export function addDays(day: string, count: number): string {
 export function weekdayOf(day: string): number {
   return (new Date(dayNumber(day) * DAY_MS).getUTCDay() + 6) % 7;
 }
+
+/** A day's month, "2026-12". */
+export function monthOf(day: string): string {
+  return day.slice(0, 7);
+}
+
+/** A month's first day, "2026-12-01". */
+export function monthStart(month: string): string {
+  return `${month.slice(0, 7)}-01`;
+}
+
+/** The month `count` months after a month ("2026-12"), before it for a negative count. */
+export function addMonths(month: string, count: number): string {
+  const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + count;
+  return `${String(Math.floor(index / 12)).padStart(4, "0")}-${String((index % 12) + 1).padStart(2, "0")}`;
+}

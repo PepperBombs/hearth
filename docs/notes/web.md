@@ -1,6 +1,6 @@
 # Notes: the web app
 
-The React app in `packages/web`: the session, the dashboard while it is a stub, dialogs, the UI kit it is drawn with, the two languages. The chat is in `docs/notes/chat.md`.
+The React app in `packages/web`: the session, Today, Trends and a metric's page, dialogs, the UI kit it is drawn with, the two languages. The chat is in `docs/notes/chat.md`.
 
 - Every interface string goes in both `packages/web/src/i18n/en.ts` and
   `zh.ts`; a missing key is a type error. Every Chinese string must hold
@@ -17,14 +17,31 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   (`packages/server/src/http/security.ts`) allows no outside host and no
   inline script: scripts, fonts, images and requests come from the server
   itself (images also as `data:` and `blob:`). Inline styles are allowed.
-- Home is a stub until Today takes its place (`pages/dashboard.tsx`,
-  `docs/quantified.md`, "What goes"): the date, the chat, Wealth's card
-  (`wealth/card.tsx`, the person's own net worth with three months' line,
-  in place of Money's note since step 6), and GitHub Trending's card
-  (`github/card.tsx`, since step 8): what it is until the person turns it
-  on, then the first five of their range and when they were fetched, or
-  the failure. It is shown whether on or not, since it is the way to
-  `/github` until the new shell lists it (step 15).
+- Today is `/` (`src/numbers/today.tsx`, step 10, in place of the stub):
+  one answer, `GET /api/today` (`useTodayNumbers`), keyed by the person's
+  today in their own zone (`useToday(timeZoneOf(user))`), so it is read
+  again when their day changes, whatever the device's zone. Its tiles,
+  "Not logged yet" then "Logged today", open the sheet from a button over
+  the whole tile, under the tile's own controls (+1, Undo, the arrow to
+  its page), which lie above it with `pointer-events`; a tile that moves
+  between the two sections is drawn anew, so the page gives the focus back
+  to its button (`refocus`). "Start tracking" stays for the rest of a
+  visit once a kind was picked from it. Then Wealth's card
+  (`wealth/card.tsx`, "Net worth", from the answer's `wealth`), "This
+  week" (`today-text.ts` words it and the tiles) and, in the person's own
+  space alone, GitHub Trending's card (`github/card.tsx`), shown whether on
+  or not, since it is the way to `/github` until the new shell lists it
+  (step 15). The sidebar's "Dashboard" and the tab bar's "Home" name it
+  until then.
+- Trends is `trends.tsx` (`/trends`), a metric's page `metric-page.tsx`
+  (`/trends/:spaceId/:metricId`, `paths.ts`), with `entry-dialog.tsx`
+  (Change) and `metric-form.tsx` (Add a metric, a metric's settings); rest
+  days are `rest-days.tsx`, a card on Me. Their requests are `api.ts` and
+  `queries.ts`: everything of a space's numbers is under `numbersKey`, and
+  a change settles through `useNumbersChange` or `useMetricChange`, which
+  read it all again, Today included. Spending and Income have no line: a
+  month at a time by category (`GET .../wealth?month=`), as Wealth reads
+  them; accounts stay on Wealth.
 - GitHub Trending is `src/github/` (`/github`, the person's own): `page.tsx`
   (the lists by range and language, Hide and "Hid …. Undo" where the
   repository stood, "Hidden (n)", the banner, Refresh now, the settings,
@@ -136,7 +153,9 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
 - The kit's `Button` has a `danger` variant (red, for what cannot be undone: leaving a group that goes with it); `packages/web/tests/contrast.test.ts` holds its colours in light and dark.
 - A new required field in the session must also go into the sessions written
   by hand in `e2e/fixtures.ts`, `packages/web/src/session/api.test.ts`,
-  the dashboard's, sidebar's, groups', chat's and assistant card's tests, and
+  the tests of Today, Trends, a metric's page, rest days, the sheet,
+  Wealth, GitHub Trending, Settings, the sidebar, groups, the chat and the
+  assistant card, and
   `packages/web/src/components/switcher/quick-switcher.test.tsx`. Their
   `timeZone` is UTC, the zone every test's device is in: Playwright's
   `timezoneId` (`playwright.config.ts`), and `TZ`, which
@@ -151,11 +170,20 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   `hearth.keptZones`). Zones are compared with `sameZone`
   (`lib/zone.ts`), since a browser may write one zone under another name
   (Chromium says "America/Buenos_Aires" for
-  "America/Argentina/Buenos_Aires").
+  "America/Argentina/Buenos_Aires"). A page works out the person's today
+  with `useToday(timeZoneOf(user))` (`lib/use-today.ts`), a date such as
+  "2026-12-03" that changes at their midnight, never the device's; a date
+  is written from it with `timeZone: "UTC"`, as `formatToday` does.
 - Preferences that live on the server alone (zone, units, jin, currency)
   are saved with `useSaveMe` (`session/save-me.ts`), which puts the change
   in the session and reads it anew; the theme and language keep their own
   path in `PreferencesProvider`, since the browser keeps them too.
+- The only breakpoint is `md`, 760px (`styles/index.css`): `sm:`, `lg:`
+  and their `max-` forms build nothing, silently. Use `max-md:` for phones,
+  or a container query on the shell's content column, which leaves out the
+  sidebar (`@min-[640px]/main:`, as Today's tiles and a metric's figures
+  do). Two such dead classes are older than step 10, in
+  `wealth/account-dialog.tsx` and `github/page.tsx`.
 - The UI kit is `packages/web/src/ui`. Tailwind finds the classes it builds
   by reading the files of `packages/web`: a class used in a file it does
   not read is silently missing from the stylesheet; unit tests do not

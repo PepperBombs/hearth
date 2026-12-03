@@ -3,6 +3,7 @@ import { LOCALES } from "@hearth/shared";
 import {
   createTranslator,
   dictionaries,
+  joinClauses,
   joinNames,
   joinSentences,
   placeholdersOf,
@@ -113,6 +114,14 @@ describe("joinSentences", () => {
     expect(joinSentences(["Lowest 6.5 h.", "Target: 8 h or more."], "en")).toBe("Lowest 6.5 h. Target: 8 h or more.");
     expect(joinSentences(["最低 6.5 小时。", "目标：不少于 8 小时。"], "zh")).toBe("最低 6.5 小时。目标：不少于 8 小时。");
     expect(joinSentences([], "en")).toBe("");
+  });
+});
+
+describe("joinClauses", () => {
+  it("joins the clauses of one sentence as each language writes them: a comma and a space in English, a full-width comma in Chinese", () => {
+    expect(joinClauses(["Sleep: 6.9 h a night", "0.4 h less than last week"], "en")).toBe("Sleep: 6.9 h a night, 0.4 h less than last week");
+    expect(joinClauses(["睡眠：每晚 6.9 小时", "比上周少 0.4 小时"], "zh")).toBe("睡眠：每晚 6.9 小时，比上周少 0.4 小时");
+    expect(joinClauses(["Sleep: 6.9 h a night"], "en")).toBe("Sleep: 6.9 h a night");
   });
 });
 

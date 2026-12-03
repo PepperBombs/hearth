@@ -375,6 +375,25 @@ describe("what cannot be kept", () => {
     }
   });
 
+  it("names the bounds in the person's units rounded inward, so that each is one the sheet takes", async () => {
+    // 2 kg is 4.409 lb and 400 kg 881.85 lb: 4.4 lb would be refused, and 881.9 lb too.
+    const { server } = start({ metric: metricOf("weight", { daily: "last", better: "neither" }), last: 70, person: { units: "us" } });
+    tapTile();
+    const form = sheet("Log Weight");
+    const field = within(form).getByLabelText("Pounds");
+    fireEvent.change(field, { target: { value: "4.4" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Log" }));
+    expect(within(form).getByRole("status").textContent).toBe("Enter a number from 4.5 to 881.8.");
+    for (const bound of ["4.5", "881.8"]) {
+      if (bound !== "4.5") tapTile();
+      const opened = sheet("Log Weight");
+      fireEvent.change(within(opened).getByLabelText("Pounds"), { target: { value: bound } });
+      fireEvent.click(within(opened).getByRole("button", { name: "Log" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+    expect(server.logs()).toEqual([`${entries}/k-weight/entries ${TODAY} 2.041166`, `${entries}/k-weight/entries ${TODAY} 399.977752`]);
+  });
+
   it("is not offered as yesterday's value when one entry could not hold it", async () => {
     // Yesterday's entries come to 25 hours, more than one entry of sleep may hold.
     const { server } = start({ metric: metricOf("sleep"), last: 450, yesterday: 1500 });

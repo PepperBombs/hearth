@@ -18,6 +18,13 @@ export function isNumberKind(kind: MetricKind): kind is NumberKind {
   return !(WEALTH_KINDS as readonly MetricKind[]).includes(kind);
 }
 
+/** A metric whose values are numbers, not money: every kind but Wealth's. */
+export type NumberMetric = Metric & { kind: NumberKind };
+
+export function isNumberMetric(metric: Metric): metric is NumberMetric {
+  return isNumberKind(metric.kind);
+}
+
 /** The units values are shown and typed in. "score" is a mood's 1 to 5; "own" a metric of one's own, as typed. */
 export type ShownUnit = "h" | "min" | "steps" | "kg" | "lb" | "jin" | "score" | "kcal" | "km" | "mi" | "bpm" | "ms" | "own";
 
@@ -181,6 +188,19 @@ export function parseNumber(text: string, signed: boolean): number | null {
   if (!(signed ? /^-?(\d+(\.\d*)?|\.\d+)$/ : /^(\d+(\.\d*)?|\.\d+)$/).test(plain)) return null;
   const value = Number(plain);
   return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * A bound of a kind's range as a person reads it, rounded inward to the
+ * decimals shown, so that the number named is itself taken: 2 kg is
+ * 4.409 lb, named as 4.5 lb at the least, never as 4.4 lb, which is refused;
+ * 400 kg, 881.8 lb at the most.
+ */
+export function shownBound(stored: number, unit: ShownUnit, way: "up" | "down"): number {
+  const scale = 10 ** DECIMALS[unit];
+  // To a millionth first, so that a bound that is exact (24 hours) is not moved by a binary fraction.
+  const scaled = Number((toShown(stored, unit) * scale).toFixed(6));
+  return (way === "up" ? Math.ceil(scaled) : Math.floor(scaled)) / scale;
 }
 
 /** The lowest and highest one entry of a kind may hold, in the stored unit (`KINDS`). */

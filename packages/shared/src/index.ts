@@ -901,16 +901,20 @@ export type NewEntryRequest = z.infer<typeof newEntryRequestSchema>;
 /**
  * PATCH /api/spaces/:spaceId/entries/:entryId: any of these, and what is
  * left out stays; null takes away a time, a tag or a note (an empty note
- * too). Checked as a new entry is, the day against its writer's today.
- * Answers with the entry as it now is. DELETE on the same address deletes
- * it, answering 204. Either is for its writer, or an owner of a group;
- * anyone else's entry is 404, as one that is not there.
+ * too). Checked as a new entry is, the day against its writer's today, and
+ * `currency` for Spending and Income alone (400 at `currency` for any other
+ * kind: a balance's is its account's), from step 10, whose metric page
+ * changes an amount and its currency together. Answers with the entry as it
+ * now is. DELETE on the same address deletes it, answering 204. Either is
+ * for its writer, or an owner of a group; anyone else's entry is 404, as
+ * one that is not there.
  */
 export const entryPatchSchema = z
   .strictObject({
     day: daySchema,
     at: z.iso.datetime({ offset: true }).max(40).nullable(),
     value: z.number(),
+    currency: currencySchema,
     tag: tagSchema.nullable(),
     note: noteSchema.nullable(),
   })
@@ -1028,8 +1032,16 @@ export const WEALTH_RANGES = ["3m", "1y", "all"] as const;
 export const wealthRangeSchema = z.enum(WEALTH_RANGES);
 export type WealthRange = z.infer<typeof wealthRangeSchema>;
 
-/** GET /api/spaces/:spaceId/wealth?range=: the line over `range`, "1y" when left out. */
-export const wealthQuerySchema = z.strictObject({ range: wealthRangeSchema.optional() });
+/** A month, "2026-11": its days are its own, by the person's dates. */
+export const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "A month is written 2026-11.");
+
+/**
+ * GET /api/spaces/:spaceId/wealth?range=&month=: the line over `range`, "1y"
+ * when left out, and Spending and Income over `month`, the one the person's
+ * today is in when left out (step 10: a Spending's page reads earlier
+ * months' categories against its budgets).
+ */
+export const wealthQuerySchema = z.strictObject({ range: wealthRangeSchema.optional(), month: monthSchema.optional() });
 export type WealthQuery = z.infer<typeof wealthQuerySchema>;
 
 /** One account with what it held at the end of the viewer's today. */
@@ -1147,7 +1159,7 @@ export const monthFlowSchema = z.object({
 });
 export type MonthFlow = z.infer<typeof monthFlowSchema>;
 
-/** A space's spending and income over the person's month, the one their today is in. */
+/** A space's spending and income over the month asked, else the person's month, the one their today is in. */
 export const wealthMonthSchema = z.object({
   /** The month's first and last days. */
   from: z.string(),
@@ -1180,8 +1192,8 @@ export type WealthMonth = z.infer<typeof wealthMonthSchema>;
  *   `worth`.
  * - `notices`: for the space's owners, what each move of Money's data did,
  *   until one of them closes them; empty for anyone else.
- * - `month`: its Spending and Income over the person's month, with
- *   Spending's budgets and what was spent outside them.
+ * - `month`: its Spending and Income over the person's month, or the one
+ *   asked, with Spending's budgets and what was spent outside them.
  */
 export const wealthSchema = z.object({
   /** The person's today, which balances are read up to. */

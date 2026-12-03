@@ -31,6 +31,21 @@ export function useWealth(spaceId: string, range: WealthRange) {
   });
 }
 
+/**
+ * A space's Spending and Income over a month ("2026-11"), the person's own when null: a Spending's or an
+ * Income's page reads earlier months by category. The line it comes with is the shortest; what was shown stays
+ * while another month loads.
+ */
+export function useWealthMonth(spaceId: string, month: string | null) {
+  return useQuery({
+    queryKey: [...wealthKey(spaceId), "month", month],
+    queryFn: ({ signal }) => fetchWealth(spaceId, "3m", signal, month),
+    placeholderData: keepPreviousData,
+    retry: worthRetrying,
+    retryDelay: 600,
+  });
+}
+
 /** What each account held at the end of `day`, for "Update balances". */
 export function useBalancesOn(spaceId: string, day: string | null) {
   return useQuery({

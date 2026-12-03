@@ -4,14 +4,16 @@
  *   HEARTH_SHOTS_DIR=/tmp/hearth-shots pnpm e2e screenshots
  * Each is taken on a desktop and on Playwright's iPhone 13, in light and
  * dark, in English and Chinese, at two device pixels to a CSS pixel; set
- * HEARTH_SHOTS_SCALE=1 for smaller files. What no page shows yet, the charts
- * and the number sheet of step 9 of docs/quantified.md until Today and Trends
- * draw them, is drawn on a page built for the screenshots alone
+ * HEARTH_SHOTS_SCALE=1 for smaller files. Today, Trends, a metric's page and
+ * rest days (step 10 of docs/quantified.md) are drawn with two months of
+ * sample numbers; the charts and every form of the number sheet of step 9
+ * are drawn side by side too, on a page built for the screenshots alone
  * (packages/web/shots.html, built only while HEARTH_SHOTS_DIR is set).
  */
 import { join } from "node:path";
 import { devices, type Page } from "@playwright/test";
 import { FAMILY_SPACE, PERSONAL_SPACE, ownAFamily, sampleGithub, sampleWealth, sessionWithFamily, test } from "./fixtures.ts";
+import { entryOf } from "./numbers-stand-in.ts";
 
 /** Animations are run to their end first, so a dialog is never caught half faded in. */
 const shot = (page: Page, path: string) => page.screenshot({ path, animations: "disabled" });
@@ -59,9 +61,10 @@ test.describe("screenshots", () => {
 
           test("empty shell", async ({ page, api }) => {
             api.setSession({ ...api.session, user: { ...api.session.user, theme, locale } });
+            // Today on a first visit: "Start tracking".
             await page.goto("/");
-            await page.getByRole("heading", { level: 1 }).waitFor();
-            await shot(page, file("dashboard"));
+            await page.getByTestId("start-card").waitFor();
+            await shot(page, file("today-first"));
             await page.goto("/settings");
             await page.getByRole("heading", { level: 1 }).waitFor();
             await shot(page, file("settings"));
@@ -82,7 +85,7 @@ test.describe("screenshots", () => {
             await page.goto("/");
             await page.getByTestId("github-card").getByRole("list").waitFor();
             await page.getByTestId("wealth-card").getByRole("img").waitFor();
-            await shot(page, file("dashboard-cards"));
+            await shot(page, file("today-cards"));
             await page.goto("/wealth");
             await page.getByTestId("worth-total").waitFor();
             await shot(page, file("wealth"));
@@ -98,6 +101,45 @@ test.describe("screenshots", () => {
             await page.goto("/github");
             await page.getByTestId("github-lists").getByRole("list").waitFor();
             await shot(page, file("github"));
+          });
+
+          test("Today, Trends, a metric's page and rest days, with numbers", async ({ page, api }) => {
+            // Two months of the person's own numbers with their rest days, two accounts and GitHub Trending.
+            api.setSession(sessionWithFamily({ theme, locale }));
+            api.wealth[PERSONAL_SPACE] = sampleWealth();
+            api.github[PERSONAL_SPACE] = sampleGithub();
+            const sleep = api.giveSampleNumbers().metrics.find((metric) => metric.kind === "sleep");
+            const spending = api.wealth[PERSONAL_SPACE].month.flows[0]?.metric;
+            if (!sleep || !spending) throw new Error("The sample has no Sleep or no Spending");
+            // Spending's entries, as its month adds them up: lunch, and shopping outside budgets.
+            const day = api.wealth[PERSONAL_SPACE].today;
+            api.entries[spending.id] = [
+              { ...entryOf("e-sample0032", spending.id, day, 12000, "user-1", 1), currency: "CNY", tag: "shopping" },
+              { ...entryOf("e-sample0031", spending.id, day, 3500, "user-1"), currency: "CNY", tag: "food", note: "Lunch" },
+            ];
+            await page.goto("/");
+            await page.getByTestId("tile").first().waitFor();
+            await page.getByTestId("github-card").getByRole("list").waitFor();
+            await whole(page, () => shot(page, file("today")));
+            // A tile's sheet, opened by a tap with its field focused.
+            await page.getByTestId("tile").first().locator("[data-log]").click();
+            await page.getByRole("dialog").locator("[data-sheet-focus]").first().waitFor();
+            await shot(page, file("today-sheet"));
+            await page.keyboard.press("Escape");
+            await page.goto("/trends");
+            await page.getByTestId("trends").getByRole("listitem").first().waitFor();
+            await whole(page, () => shot(page, file("trends")));
+            await page.goto(`/trends/${PERSONAL_SPACE}/${sleep.id}`);
+            await page.getByTestId("metric-chart").getByRole("img").waitFor();
+            await page.getByTestId("metric-year").getByRole("img").waitFor();
+            await whole(page, () => shot(page, file("metric")));
+            await page.goto(`/trends/${PERSONAL_SPACE}/${spending.id}`);
+            await page.getByTestId("by-category").waitFor();
+            await whole(page, () => shot(page, file("metric-spending")));
+            await page.goto("/settings");
+            const rest = page.getByTestId("rest-days");
+            await rest.locator("li[data-rest]").first().waitFor();
+            await rest.screenshot({ path: file("rest-days"), animations: "disabled" });
           });
 
           test("charts and the number sheet", async ({ page, api }) => {

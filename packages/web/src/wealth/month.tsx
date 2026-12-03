@@ -9,13 +9,17 @@
  * group's owner. Money in both currencies shows each one's own, then ≈ in
  * the person's at the space's rate. In a group, its owners add Spending and
  * Income, saying who sees and logs each. A closed one is out of the month,
- * and listed as closed for whoever may open it again.
+ * and listed as closed for whoever may open it again. Each one's name opens
+ * its page on Trends (step 10): earlier months by category, and its entries
+ * to change.
  */
 import { FLOW_KINDS, SPENDING_CATEGORIES, type Budget, type Entry, type FlowKind, type Metric, type Money, type MonthFlow, type Space, type Wealth } from "@hearth/shared";
 import { Pencil, Plus, ReceiptText, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 import { Card, CardHeader } from "../components/card";
 import { cx } from "../lib/cx";
+import { metricPath } from "../numbers/paths";
 import { MoneySheet, openSheet } from "../numbers/sheet";
 import { usePreferences } from "../session/preferences";
 import { useSession } from "../session/session";
@@ -185,7 +189,7 @@ function LogSheet(props: {
 }
 
 /** Money as the page shows it: its sum, ≈ at the rate where converted, after each currency's own where there are two; else each currency's own. */
-function MoneyText({ money, rate, className }: { money: Money; rate: number | null; className?: string }) {
+export function MoneyText({ money, rate, className }: { money: Money; rate: number | null; className?: string }) {
   const { t, locale } = usePreferences();
   const parts = money.byCurrency.map((part) => formatMoney(part.amount, part.currency, locale)).join(" + ");
   if (money.sum === null) return <span className={cx("num", className)}>{parts}</span>;
@@ -223,7 +227,12 @@ function FlowSection({
     <section aria-label={name} data-flow={flow.metric.kind} className="flex flex-col gap-2 border-t border-line pt-3 first:border-t-0 first:pt-0">
       <div className="flex min-w-0 items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col">
-          <h3 className="font-medium [overflow-wrap:anywhere]">{name}</h3>
+          <h3 className="font-medium [overflow-wrap:anywhere]">
+            {/* Its page on Trends: by category against budget, month by month, and its entries to change. */}
+            <Link to={metricPath(space.id, flow.metric.id)} className="hover:underline">
+              {name}
+            </Link>
+          </h3>
           <dl className="flex flex-wrap items-baseline gap-x-2">
             <dt className="text-fg-3">{spending ? t("wealth.monthOut") : t("wealth.monthIn")}</dt>
             <dd>
@@ -255,7 +264,7 @@ function Bar({ spent, limit }: { spent: number; limit: number }) {
 }
 
 /** "{spent} of {limit} · {amount} left" for one budget, or all of them, when the two are in one currency. */
-function BudgetLine({ title, spent, limit, approximate }: { title: string; spent: Money; limit: Money; approximate: boolean }) {
+export function BudgetLine({ title, spent, limit, approximate }: { title: string; spent: Money; limit: Money; approximate: boolean }) {
   const { t, locale } = usePreferences();
   const both = spent.sum !== null && limit.sum !== null && spent.sum.currency === limit.sum.currency ? { spent: spent.sum, limit: limit.sum } : null;
   const over = both !== null && both.spent.amount > both.limit.amount;

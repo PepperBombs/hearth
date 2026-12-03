@@ -73,3 +73,11 @@ const SENTENCE_SEPARATOR: Readonly<Record<Locale, string>> = { en: " ", zh: "" }
 export function joinSentences(sentences: readonly string[], locale: Locale): string {
   return sentences.join(SENTENCE_SEPARATOR[locale]);
 }
+
+/** What separates two clauses of one sentence: a comma and a space in English, a full-width comma in Chinese. */
+const CLAUSE_SEPARATOR: Readonly<Record<Locale, string>> = { en: ", ", zh: "，" };
+
+/** Clauses of one sentence, each from the dictionaries, as one text: "Sleep: 6.9 h a night, 0.4 h less than last week" and "睡眠：每晚 6.9 小时，比上周少 0.4 小时". */
+export function joinClauses(clauses: readonly string[], locale: Locale): string {
+  return clauses.join(CLAUSE_SEPARATOR[locale]);
+}

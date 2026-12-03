@@ -25,9 +25,14 @@ export type FlowDialogProps = {
   onClose: () => void;
   /** Says what was saved, for the page's status line. */
   onSaved: (message: string) => void;
+  /**
+   * Once it is deleted with its history, before the space is read again: its own page (on Trends, step 10)
+   * goes with it, and leaves.
+   */
+  onDeleted?: () => void;
 };
 
-export function FlowDialog({ space, kind, metric, onClose, onSaved }: FlowDialogProps) {
+export function FlowDialog({ space, kind, metric, onClose, onSaved, onDeleted }: FlowDialogProps) {
   const { t } = usePreferences();
   const titleId = useId();
   const [name, setName] = useState(metric?.name ?? "");
@@ -96,17 +101,32 @@ export function FlowDialog({ space, kind, metric, onClose, onSaved }: FlowDialog
             </Button>
           </div>
         </form>
-        {metric !== null ? <DeleteFlow space={space} metric={metric} onClose={onClose} onSaved={onSaved} /> : null}
+        {metric !== null ? <DeleteFlow space={space} metric={metric} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted} /> : null}
       </DialogBody>
     </div>
   );
 }
 
 /** Deleting a Spending or Income with its history, after a second "Delete". */
-function DeleteFlow({ space, metric, onClose, onSaved }: { space: Space; metric: Metric; onClose: () => void; onSaved: (message: string) => void }) {
+function DeleteFlow({
+  space,
+  metric,
+  onClose,
+  onSaved,
+  onDeleted,
+}: {
+  space: Space;
+  metric: Metric;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+  onDeleted?: () => void;
+}) {
   const { t } = usePreferences();
   const [asking, setAsking] = useState(false);
-  const remove = useWealthChange(space.id, () => deleteMetric(space.id, metric));
+  const remove = useWealthChange(space.id, async () => {
+    await deleteMetric(space.id, metric);
+    onDeleted?.();
+  });
   const name = flowName(metric, t);
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-3">

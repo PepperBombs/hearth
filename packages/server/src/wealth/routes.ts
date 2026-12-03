@@ -80,13 +80,15 @@ export function registerWealthRoutes(app: Hono<Env>, options: WealthRoutesOption
   const accountsOf = (viewer: string, spaceId: string) =>
     seenMetrics(db, { viewer, spaceId }).filter((metric) => metric.kind === "balance");
 
-  // A space's accounts, today's net worth and its line, and the month's spending and income, as the person sees them.
+  // A space's accounts, today's net worth and its line, and a month's spending and income, as the person sees them.
   app.get("/api/spaces/:spaceId/wealth", requireMember, (c) => {
-    const { range = "1y" } = readQuery(c, wealthQuerySchema);
+    const { range = "1y", month: asked } = readQuery(c, wealthQuerySchema);
     const user = c.get("user");
     const spaceId = c.req.param("spaceId");
     const today = localTime(timeZoneOf(user), now()).day;
-    const month = { from: monthStart(today), to: monthEnd(today) };
+    // The month asked, else the one the person's today is in.
+    const first = asked === undefined ? monthStart(today) : `${asked}-01`;
+    const month = { from: first, to: monthEnd(first) };
     const body: Wealth = db
       .transaction((): Wealth => {
         const membership = memberOf(user.id, spaceId);

@@ -228,7 +228,7 @@ describe("the Assistant card", () => {
     // And coming back to Settings from another page reads it again too.
     server.levels[FAMILY] = "view";
     fireEvent.click(screen.getAllByRole("link", { name: "Dashboard" })[0]!);
-    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await screen.findByRole("heading", { level: 1, name: "Today" });
     ageSession(client);
     fireEvent.click(screen.getAllByRole("link", { name: "Settings" })[0]!);
     const again = spaceRow(await assistantCard(), FAMILY);

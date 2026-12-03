@@ -634,6 +634,28 @@ describe("logging spending and income", () => {
     expect(rows("SELECT count(*) AS n FROM entries")).toEqual([{ n: 2 }]);
   });
 
+  it("has an entry's amount and currency changed together, and no other kind's currency", async () => {
+    const lunch = (await (await post({ key: "lunch", day: "2026-12-01", value: 3500, currency: "CNY", tag: "food" })).json()) as { id: string };
+    const changed = await w.call(LIN, "PATCH", entryPath(w.linsSpace, lunch.id), { value: 550, currency: "USD" });
+    expect(changed.status).toBe(200);
+    expect(entrySchema.strict().parse(await changed.json())).toMatchObject({ value: 550, currency: "USD", tag: "food" });
+    // Left out, it stays; one Hearth does not keep is refused.
+    expect(await (await w.call(LIN, "PATCH", entryPath(w.linsSpace, lunch.id), { value: 600 })).json()).toMatchObject({ value: 600, currency: "USD" });
+    await expectRefusal(await w.call(LIN, "PATCH", entryPath(w.linsSpace, lunch.id), { currency: "EUR" }), 400, "invalid_request", "currency");
+    // An account's entries keep its currency, and any other kind has none.
+    const wallet = await w.define(LIN, w.linsSpace, { kind: "balance", name: "Wallet", currency: "USD" });
+    const balance = await w.log(LIN, w.linsSpace, wallet, { key: "w", day: "2026-12-01", value: 10_000 });
+    await expectRefusal(await w.call(LIN, "PATCH", entryPath(w.linsSpace, balance.id), { currency: "CNY" }), 400, "invalid_request", "currency");
+    const sleep = await w.define(LIN, w.linsSpace, { kind: "sleep" });
+    const night = await w.log(LIN, w.linsSpace, sleep, { key: "s", day: "2026-12-01", value: 420 });
+    await expectRefusal(await w.call(LIN, "PATCH", entryPath(w.linsSpace, night.id), { currency: "USD", value: 400 }), 400, "invalid_request", "currency");
+    expect(rows("SELECT value, currency FROM entries ORDER BY value")).toEqual([
+      { value: 420, currency: null },
+      { value: 600, currency: "USD" },
+      { value: 10_000, currency: "USD" },
+    ]);
+  });
+
   it("is logged to a group's Spending by whoever may log it, each entry by its writer", async () => {
     const household = await w.define(SAM, w.family, { kind: "spending", name: "Household", loggers: "owners", people: [{ userId: w.lin.id, mayLog: true }] });
     expect((await post({ key: "lin-1", day: "2026-12-01", value: 4200, currency: "CNY", tag: "groceries" }, household, LIN, w.family)).status).toBe(201);
