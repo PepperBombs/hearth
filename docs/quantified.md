@@ -694,14 +694,19 @@ colour marks its line and icon.
   and comes with Today in step 10.
 - Sleep's chip for a night missed is "The night before last" / "前晚",
   since its today is "Last night"; every other kind's is "Yesterday" /
-  "昨天". "Same as yesterday" logs for today alone, and a mood has none:
-  each face is one tap already, and the face of the last mood is the one
-  focused. Left as it was, the last value is sent exactly as it was kept,
-  not as rounded for the field. What is typed is read in the person's
-  units, with a decimal comma, full-width digits or grouping, and refused
-  before it is sent when it is not a number, not whole where the kind
-  wants one, or outside the kind's range. The sheet sends the day alone,
-  no `at`.
+  "昨天". "Same as yesterday" logs for today alone, and is offered only
+  where one entry may hold yesterday's value (a day's entries can come to
+  more); a mood has none: each face is one tap already, and the face of
+  the last mood is the one focused. Left as it was, the last value the
+  sheet opened with is sent exactly as it was kept, not as rounded for
+  the field, nor a newer one the page read while it was open. The line
+  that names the day describes the field and the faces, so the field says
+  its day when "Yesterday" gives it the focus back. What is typed is read
+  in the person's units, with a decimal comma, full-width digits or
+  grouping, and refused before it is sent when it is not a number, not
+  whole where the kind wants one, or outside the kind's range; a value
+  nothing converts keeps every digit, up to 999,999,999,999 of one's own.
+  The sheet sends the day alone, no `at`.
 
 **Where each part runs.** Hearth's own server code:
 `packages/server/src/numbers/` (`store.ts`, `seen.ts`, `leaderboard.ts`,

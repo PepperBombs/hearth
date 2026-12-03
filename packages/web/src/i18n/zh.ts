@@ -446,9 +446,9 @@ export const zh: Dictionary = {
   "sheet.yesterday": "昨天",
   "sheet.nightBefore": "前晚",
   "sheet.sameAsYesterday": "和昨天一样（{value}）",
-  "sheet.needNumber": "请输入一个数。",
+  "sheet.needNumber": "请输入数字。",
   "sheet.needWhole": "请输入整数。",
-  "sheet.outOfRange": "请输入 {min} 到 {max} 之间的数。",
+  "sheet.outOfRange": "请输入 {min} 到 {max} 之间的数字。",
 
   // 指标的种类，由 Hearth 命名（docs/quantified.md，“Concepts”）。
   "kind.sleep": "睡眠",

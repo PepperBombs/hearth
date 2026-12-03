@@ -131,16 +131,20 @@ function start({ metric, last = null, yesterday = null, locale = "en", person = 
     version: "test",
   };
   const logged: string[] = [];
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+  const client = new QueryClient();
+  const page = (values: { last: number | null; yesterday: number | null }) => (
+    <QueryClientProvider client={client}>
       <PreferencesProvider>
         <SessionContext value={session}>
-          <Page metric={metric} last={last} yesterday={yesterday} onLogged={(message) => logged.push(message)} />
+          <Page metric={metric} {...values} onLogged={(message) => logged.push(message)} />
         </SessionContext>
       </PreferencesProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { server, logged };
+  const { rerender } = render(page({ last, yesterday }));
+  /** The page reads the values again, as it does when it is focused or something was logged, the sheet open or not. */
+  const update = (values: { last: number | null; yesterday: number | null }) => rerender(page(values));
+  return { server, logged, update };
 }
 
 /**
@@ -184,7 +188,7 @@ describe("the number sheet", () => {
     expect(field.value).toBe("7.5");
     expect(field.inputMode).toBe("decimal");
     expect(within(form).getByRole("heading", { name: "Sleep" })).toBeTruthy();
-    expect(within(form).getByTestId("sheet-day").textContent).toBe("Last nightDec 3, 2026");
+    expect(within(form).getByTestId("sheet-day").textContent).toBe("Last night Dec 3, 2026");
 
     // Typed over the selection, in hours; kept in minutes, for today.
     fireEvent.change(field, { target: { value: "8" } });
@@ -204,17 +208,34 @@ describe("the number sheet", () => {
     // Again, for a night missed: the chip moves the day, gives the field its focus back, and hides "Same as yesterday".
     tapTile();
     const form = sheet("Log Sleep");
+    // The field says which day it is for, as the line under the title does.
+    const field = within(form).getByRole("textbox", { name: "Hours", description: "Last night Dec 3, 2026" });
     const night = within(form).getByRole("button", { name: "The night before last" });
     expect(night.getAttribute("aria-pressed")).toBe("false");
+    // A tap or a key gives the chip the focus first.
+    night.focus();
     fireEvent.click(night);
     expect(night.getAttribute("aria-pressed")).toBe("true");
-    expect(document.activeElement).toBe(within(form).getByLabelText("Hours"));
-    expect(within(form).getByTestId("sheet-day").textContent).toBe("The night before lastDec 2, 2026");
+    expect(document.activeElement).toBe(field);
+    expect(within(form).getByRole("textbox", { name: "Hours", description: "The night before last Dec 2, 2026" })).toBe(field);
+    expect(within(form).getByTestId("sheet-day").textContent).toBe("The night before last Dec 2, 2026");
     expect(within(form).queryByRole("button", { name: /Same as yesterday/ })).toBeNull();
     // Left as it was, the last value is sent exactly as it was kept.
     fireEvent.click(within(form).getByRole("button", { name: "Log" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.logs()[1]).toBe(`${entries}/k-sleep/entries 2026-12-02 450`);
+  });
+
+  it("logs the value it shows when left as it is, though the page read a newer one while it was open", async () => {
+    const { server, update } = start({ metric: metricOf("sleep"), last: 450, yesterday: 420 });
+    tapTile();
+    const form = sheet("Log Sleep");
+    // 8 h was logged on another device and the page read it again: the field still says 7.5 h, and 7.5 h is logged.
+    update({ last: 480, yesterday: 420 });
+    expect((within(form).getByLabelText("Hours") as HTMLInputElement).value).toBe("7.5");
+    fireEvent.click(within(form).getByRole("button", { name: "Log" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(server.logs()).toEqual([`${entries}/k-sleep/entries ${TODAY} 450`]);
   });
 
   it("says the same in Chinese", async () => {
@@ -223,7 +244,8 @@ describe("the number sheet", () => {
     expect(selected).toBe("7.5");
     const form = sheet("记录睡眠");
     expect(within(form).getByLabelText("小时")).toBeTruthy();
-    expect(within(form).getByTestId("sheet-day").textContent).toBe("昨晚2026年12月3日");
+    expect(within(form).getByTestId("sheet-day").textContent).toBe("昨晚 2026年12月3日");
+    expect(within(form).getByRole("textbox", { name: "小时", description: "昨晚 2026年12月3日" })).toBeTruthy();
     expect(within(form).getByRole("button", { name: "前晚" })).toBeTruthy();
     expect(within(form).getByRole("button", { name: "取消" })).toBeTruthy();
     fireEvent.click(within(form).getByRole("button", { name: "和昨天一样（7 小时）" }));
@@ -239,10 +261,10 @@ describe("the number sheet", () => {
     // The field is named by its unit, which for steps is the metric's name too.
     expect(focused).toBe(within(form).getByLabelText("Steps", { selector: "input" }));
     expect(selected).toBe("8000");
-    expect(within(form).getByTestId("sheet-day").textContent).toBe("TodayDec 3, 2026");
+    expect(within(form).getByTestId("sheet-day").textContent).toBe("Today Dec 3, 2026");
     expect(within(form).queryByRole("button", { name: /Same as yesterday/ })).toBeNull();
     fireEvent.click(within(form).getByRole("button", { name: "Yesterday" }));
-    expect(within(form).getByTestId("sheet-day").textContent).toBe("YesterdayDec 2, 2026");
+    expect(within(form).getByTestId("sheet-day").textContent).toBe("Yesterday Dec 2, 2026");
   });
 
   it("starts empty with nothing logged yet, and names a metric of one's own by its own words", async () => {
@@ -253,6 +275,22 @@ describe("the number sheet", () => {
     expect(focused).toBe(field);
     expect(field.value).toBe("");
     expect(within(form).getByRole("button", { name: "Same as yesterday (12 pages)" })).toBeTruthy();
+  });
+
+  it("logs a value of one's own exactly as typed, up to the largest an entry may hold", async () => {
+    const { server } = start({ metric: metricOf("own", { name: "Village fund", unit: "VND" }) });
+    for (const typed of ["614178782117", "999,999,999,999", "−999999999999"]) {
+      tapTile();
+      const form = sheet("Log Village fund");
+      fireEvent.change(within(form).getByLabelText("VND"), { target: { value: typed } });
+      fireEvent.click(within(form).getByRole("button", { name: "Log" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
+    expect(server.logs()).toEqual([
+      `${entries}/k-own/entries ${TODAY} 614178782117`,
+      `${entries}/k-own/entries ${TODAY} 999999999999`,
+      `${entries}/k-own/entries ${TODAY} -999999999999`,
+    ]);
   });
 });
 
@@ -279,7 +317,7 @@ describe("the person's units", () => {
     const { selected } = tapTile();
     expect(selected).toBe("140");
     const form = sheet("记录体重");
-    expect(within(form).getByTestId("sheet-day").textContent).toBe("今天2026年12月3日");
+    expect(within(form).getByTestId("sheet-day").textContent).toBe("今天 2026年12月3日");
     fireEvent.change(within(form).getByLabelText("斤"), { target: { value: "１３９．５" } });
     fireEvent.click(within(form).getByRole("button", { name: "记录" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -313,9 +351,22 @@ describe("what cannot be kept", () => {
     start({ metric: metricOf("sleep"), last: 450, locale: "zh" });
     tapTile();
     const zh = sheet("记录睡眠");
-    fireEvent.change(within(zh).getByLabelText("小时"), { target: { value: "25" } });
-    fireEvent.click(within(zh).getByRole("button", { name: "记录" }));
-    expect(within(zh).getByRole("status").textContent).toBe("请输入 0 到 24 之间的数。");
+    for (const [typed, problem] of [
+      ["25", "请输入 0 到 24 之间的数字。"],
+      ["很多", "请输入数字。"],
+    ] as const) {
+      fireEvent.change(within(zh).getByLabelText("小时"), { target: { value: typed } });
+      fireEvent.click(within(zh).getByRole("button", { name: "记录" }));
+      expect(within(zh).getByRole("status").textContent).toBe(problem);
+    }
+  });
+
+  it("is not offered as yesterday's value when one entry could not hold it", async () => {
+    // Yesterday's entries come to 25 hours, more than one entry of sleep may hold.
+    const { server } = start({ metric: metricOf("sleep"), last: 450, yesterday: 1500 });
+    tapTile();
+    expect(within(sheet("Log Sleep")).queryByRole("button", { name: /Same as yesterday/ })).toBeNull();
+    expect(server.sent).toEqual([]);
   });
 
   it("is sent again with the same key when the connection dropped", async () => {
@@ -323,9 +374,15 @@ describe("what cannot be kept", () => {
     server.drop = 1;
     tapTile();
     const form = sheet("Log Sleep");
-    fireEvent.change(within(form).getByLabelText("Hours"), { target: { value: "6,5" } });
+    const field = within(form).getByLabelText("Hours");
+    fireEvent.change(field, { target: { value: "25" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Log" }));
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.change(field, { target: { value: "6,5" } });
     fireEvent.click(within(form).getByRole("button", { name: "Log" }));
     await waitFor(() => expect(within(form).getByRole("status").textContent).toBe("That could not be logged. Try again."));
+    // What was typed now is right: the field is not marked wrong for a connection that dropped.
+    expect(field.getAttribute("aria-invalid")).toBeNull();
     fireEvent.click(within(form).getByRole("button", { name: "Log" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.logs()).toEqual([`${entries}/k-sleep/entries ${TODAY} 390`, `${entries}/k-sleep/entries ${TODAY} 390`]);
@@ -339,7 +396,7 @@ describe("a mood", () => {
     const { server, logged } = start({ metric: metricOf("mood", { daily: "mean" }), last: 4, yesterday: 3 });
     const { focused } = tapTile();
     const form = sheet("Log Mood");
-    const faces = within(within(form).getByRole("group", { name: "Mood" })).getAllByRole("button");
+    const faces = within(within(form).getByRole("group", { name: "Mood", description: "Today Dec 3, 2026" })).getAllByRole("button");
     expect(faces.map((face) => face.textContent)).toEqual(["Awful", "Low", "Okay", "Good", "Great"]);
     expect(focused).toBe(faces[3]);
     // No number to type, so no "Log", and no "Same as yesterday": a face is one tap already.
@@ -358,6 +415,7 @@ describe("a mood", () => {
     const faces = within(within(form).getByRole("group", { name: "心情" })).getAllByRole("button");
     expect(faces.map((face) => face.textContent)).toEqual(["很差", "低落", "一般", "不错", "很好"]);
     fireEvent.click(within(form).getByRole("button", { name: "昨天" }));
+    expect(within(form).getByRole("group", { name: "心情", description: "昨天 2026年12月2日" })).toBeTruthy();
     fireEvent.click(within(form).getByRole("button", { name: "低落" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.logs()).toEqual([`${entries}/k-mood/entries 2026-12-02 2`]);

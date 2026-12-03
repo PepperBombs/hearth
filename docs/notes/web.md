@@ -60,10 +60,12 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
 - The sheet a number is logged on is `src/numbers/sheet.tsx`, opened by a
   tap through `openSheet`, which draws its dialog with `flushSync` and
   focuses and selects the `[data-sheet-focus]` in it inside the tap's own
-  handler: iOS raises its keypad from nowhere else, so a sheet's own focus
-  effect only serves a sheet opened another way. A test of that taps
-  outside `act()`, which would run the effect first, and reads
-  `document.activeElement` as `click()` returns (`sheet.test.tsx`). Its
+  handler: iOS raises its keypad from nowhere else. A sheet's own focus
+  effect runs there too, since a render in `flushSync` flushes its effects
+  as it commits, so no test tells the two apart; `openSheet` focuses it
+  itself so as not to rest on that. A test of it taps outside `act()`,
+  which would run everything first, and reads `document.activeElement` as
+  `click()` returns (`sheet.test.tsx`): a focus given later fails it. Its
   money form (`MoneySheet`, step 7) is opened by "Log spending" and "Log
   income" on Wealth's page, in the person's own currency at the category
   they chose last this month (that of the entry they logged last, whatever
@@ -72,14 +74,20 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   defined, or the one the page has loaded since, should the answer to
   defining it be lost). Every other kind's (`NumberSheet`, step 9; its
   dialog's name is `numberSheetLabel`, "Log Sleep") holds the last value
-  in the person's units (`units.ts`), selected, and logs that exact value
-  when it is left as it is, so 70 kg shown as 154.3 lb stays 70; "Same as
-  yesterday (7 h)" logs yesterday's value for today, "Yesterday" ("The
-  night before last" for sleep) moves the day, and a mood is five faces,
-  the last one focused. A change settles through `useNumbersChange`
-  (`queries.ts`), which reads everything under the space's `numbersKey`
-  again, made or refused. Each log's key is made once per what it says, so
-  a log sent again after a dropped connection is the same entry; the money
+  it opened with in the person's units (`units.ts`), selected, and logs
+  that exact value when it is left as it is, so 70 kg shown as 154.3 lb
+  stays 70, though the page read a newer one meanwhile; "Same as
+  yesterday (7 h)" logs yesterday's value for today where one entry may
+  hold it, "Yesterday" ("The night before last" for sleep) moves the day
+  and gives the field the focus back, which the day's line describes, and
+  a mood is five faces, the last one focused. The field is marked invalid
+  for what was typed alone, not for a connection that dropped. `toStored`
+  rounds to a millionth as a decimal (`toFixed`): multiplying by a million
+  to round changed values of one's own past nine billion. A change
+  settles through `useNumbersChange` (`queries.ts`), which reads
+  everything under the space's `numbersKey` again, made or refused. Each
+  log's key is made once per what it says, so a log sent again after a
+  dropped connection is the same entry; the money
   form stays drawn when the page loads the metric its first log defined,
   since drawing it afresh would make a new key. The money dialog's name is
   the button's ("Log spending"), its heading the metric's. The forms are

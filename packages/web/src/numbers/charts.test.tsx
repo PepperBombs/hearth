@@ -233,8 +233,15 @@ describe("bars", () => {
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThanOrEqual(160);
     expect(Number(band?.getAttribute("height"))).toBeCloseTo(at, 6);
-    // Each bar hangs from zero down to its value, above the target.
-    for (const bar of image.querySelectorAll("rect[data-bar]")) expect(Number(bar.getAttribute("y")) + Number(bar.getAttribute("height"))).toBeLessThan(at);
+    // Each bar hangs from zero down to its value, above the target: from the zero line, and as long as its value.
+    const zero = Number(image.querySelector("line.stroke-line")?.getAttribute("y1"));
+    const bars = [...image.querySelectorAll("rect[data-bar]")];
+    for (const bar of bars) {
+      expect(Number(bar.getAttribute("y"))).toBeCloseTo(zero, 0);
+      expect(Number(bar.getAttribute("y")) + Number(bar.getAttribute("height"))).toBeLessThan(at);
+    }
+    const [three, five] = bars.map((bar) => Number(bar.getAttribute("height")));
+    expect((five ?? 0) / (three ?? 1)).toBeCloseTo(5 / 3, 1);
   });
 
   it("say the same in Chinese", () => {
@@ -351,6 +358,29 @@ describe("a sparkline", () => {
     const zh = drawSparkline("zh");
     expect(zh).toBe("2026年11月27日 至 2026年12月3日 的体重");
     expect(readChart(zh).summary).toBe("最低 69.8 千克，最高 70.4 千克，最近一次 69.8 千克。");
+  });
+
+  it("puts each point at its day, so that days with none keep their room", () => {
+    render(
+      <Sparkline
+        points={[
+          { day: "2026-11-27", value: 70.4 },
+          { day: "2026-12-02", value: 70.1 },
+          { day: "2026-12-03", value: 69.8 },
+        ]}
+        from="2026-11-27"
+        to="2026-12-03"
+        color="purple"
+        title="Weight"
+        summary=""
+        formatValue={String}
+        formatDay={(day) => day}
+        labels={chartLabels("day", "Weight", createTranslator("en"))}
+      />,
+    );
+    // Six days wide: Nov 27 at the left end, Dec 2 five sixths along, Dec 3 at the right end.
+    const line = screen.getByRole("img", { name: "Weight" }).querySelector('path[stroke-width="1.5"]');
+    expect(line?.getAttribute("d")?.match(/[ML][\d.]+ /g)?.map((move) => Number(move.slice(1)))).toEqual([0, 100, 120]);
   });
 });
 

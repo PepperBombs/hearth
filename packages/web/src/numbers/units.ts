@@ -127,9 +127,13 @@ export function toShown(stored: number, unit: ShownUnit): number {
   return stored / STORED_PER[unit];
 }
 
-/** A shown value in the stored unit, to a millionth: 154.8 lb is 70.216099 kg. */
+/**
+ * A shown value in the stored unit, to a millionth: 154.8 lb is 70.216099 kg. Rounded as a decimal, so that a
+ * value nothing converts keeps every digit however large: 999,999,999,999 of one's own stays that, where
+ * multiplying by a million to round gave 999,999,999,999.0001, past the kind's range.
+ */
 export function toStored(shown: number, unit: ShownUnit): number {
-  return Math.round(shown * STORED_PER[unit] * 1e6) / 1e6;
+  return Number((shown * STORED_PER[unit]).toFixed(6));
 }
 
 const formats = new Map<string, Intl.NumberFormat>();

@@ -260,9 +260,15 @@ export type NumberSheetProps = {
   metric: NumberMetric;
   /** The person's today, the day logged unless they choose yesterday. */
   today: string;
-  /** The last value logged, in the stored unit, which the field starts at, selected; null for none. */
+  /**
+   * The last value logged, in the stored unit, which the field starts at, selected; null for none. Read as the
+   * sheet opens: one the page reads while it is open changes neither the field nor what leaving it as it is logs.
+   */
   last: number | null;
-  /** Yesterday's value, in the stored unit, offered as "Same as yesterday" for today; null where it should not be. */
+  /**
+   * Yesterday's value, in the stored unit, offered as "Same as yesterday" for today where one entry may hold it
+   * (a day's entries can come to more); null where it should not be.
+   */
   yesterday: number | null;
   onClose: () => void;
   /** Says what was logged, for the page's status line. */
@@ -281,28 +287,40 @@ const FACES: ReadonlyArray<{ score: number; Face: LucideIcon; name: PlainMessage
 /** What a log says, by which its key is kept: the same log sent again is the same entry. */
 type NumberLog = { day: string; value: number };
 
+/** Whether one entry of a kind may hold a value, in the stored unit, as the server checks it. */
+function holds(range: ReturnType<typeof rangeOf>, value: number): boolean {
+  return value >= range.min && value <= range.max && (!range.whole || Number.isInteger(value));
+}
+
 /** The sheet of every kind but money's: a number in the person's units, or a mood's faces. */
 export function NumberSheet({ space, metric, today, last, yesterday, onClose, onLogged }: NumberSheetProps) {
   const { t, locale } = usePreferences();
   const { user } = useSession();
   const titleId = useId();
+  const dayId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
   const values = shownValues(metric, user, t, locale);
   const range = rangeOf(metric.kind);
   const mood = metric.kind === "mood";
   const sleep = metric.kind === "sleep";
-  // The last value as it is typed in the person's units; logged as it was when left as it is.
-  const [prefill] = useState(() => (last === null || mood ? "" : typedNumber(values.shown(last), values.unit)));
-  const [text, setText] = useState(prefill);
+  // The last value the sheet opened with, and as it is typed in the person's units: left as it is, the field
+  // logs that value exactly, never one the page has read since, which the field does not show.
+  const [start] = useState(() => ({ value: last, text: last === null || mood ? "" : typedNumber(values.shown(last), values.unit) }));
+  const [text, setText] = useState(start.text);
   const [onYesterday, setOnYesterday] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // Whether the problem is what was typed, not the connection or the server: only then is the field marked wrong.
+  const [invalid, setInvalid] = useState(false);
   const keys = useRef(new Map<string, string>());
   const day = onYesterday ? addDays(today, -1) : today;
   const dayName: PlainMessageKey = sleep ? (onYesterday ? "sheet.nightBefore" : "sheet.lastNight") : onYesterday ? "sheet.yesterday" : "sheet.today";
-  const lastFace = mood && last !== null ? Math.min(5, Math.max(1, Math.round(last))) : null;
+  const lastFace = mood && start.value !== null ? Math.min(5, Math.max(1, Math.round(start.value))) : null;
+  // Offered only where one entry may hold it: the entries of a day can come to more.
+  const sameAsYesterday = !mood && !onYesterday && yesterday !== null && holds(range, yesterday) ? yesterday : null;
 
-  // Opened by a tap, `openSheet` focused it already; opened any other way, it is focused here.
+  // Focused here however it opened. Opened by a tap, this runs inside `openSheet`'s `flushSync` too, whose render
+  // flushes its effects as it commits; `openSheet` focuses it again itself, so as not to rest on that.
   useEffect(() => focusSheet(formRef.current), []);
 
   const save = useNumbersChange(space.id, async (log: NumberLog): Promise<void> => {
@@ -314,6 +332,7 @@ export function NumberSheet({ space, metric, today, last, yesterday, onClose, on
 
   const send = (log: NumberLog) => {
     setProblem(null);
+    setInvalid(false);
     save.mutate(log, {
       onSuccess: () => {
         onLogged(t("sheet.logged"));
@@ -325,6 +344,7 @@ export function NumberSheet({ space, metric, today, last, yesterday, onClose, on
 
   const refuse = (message: string) => {
     setProblem(message);
+    setInvalid(true);
     fieldRef.current?.focus();
   };
 
@@ -332,7 +352,7 @@ export function NumberSheet({ space, metric, today, last, yesterday, onClose, on
     event.preventDefault();
     if (mood || save.isPending) return;
     const typed = text.trim();
-    let value = last !== null && typed === prefill ? last : null;
+    let value = start.value !== null && typed === start.text ? start.value : null;
     if (value === null) {
       const shown = parseNumber(typed, range.min < 0);
       if (shown === null) return refuse(t("sheet.needNumber"));
@@ -359,13 +379,14 @@ export function NumberSheet({ space, metric, today, last, yesterday, onClose, on
           <h2 id={titleId} className="text-md font-semibold [overflow-wrap:anywhere]">
             {metricName(metric, t)}
           </h2>
-          <p className="flex flex-wrap items-baseline gap-x-2 text-fg-2" data-testid="sheet-day">
-            <span>{t(dayName)}</span>
+          {/* It describes the field and the faces too: the day chip gives the field the focus, which then says the day. */}
+          <p id={dayId} className="flex flex-wrap items-baseline gap-x-2 text-fg-2" data-testid="sheet-day">
+            <span>{t(dayName)}</span>{" "}
             <span className="num text-xs text-fg-3">{formatDayOf(day, locale)}</span>
           </p>
         </div>
         {mood ? (
-          <div role="group" aria-labelledby={titleId} className="grid grid-cols-5 gap-1.5">
+          <div role="group" aria-labelledby={titleId} aria-describedby={dayId} className="grid grid-cols-5 gap-1.5">
             {FACES.map(({ score, Face, name }) => (
               <button
                 key={score}
@@ -393,16 +414,17 @@ export function NumberSheet({ space, metric, today, last, yesterday, onClose, on
                 enterKeyHint="done"
                 autoComplete="off"
                 className="num text-lg"
-                aria-invalid={problem !== null || undefined}
+                aria-describedby={dayId}
+                aria-invalid={invalid || undefined}
                 onChange={(event) => setText(event.target.value)}
               />
             )}
           </Field>
         )}
         <div className="flex flex-wrap gap-2">
-          {!mood && !onYesterday && yesterday !== null ? (
-            <button type="button" className={chipClass()} disabled={save.isPending} onClick={() => send({ day: today, value: yesterday })}>
-              {t("sheet.sameAsYesterday", { value: values.format(values.shown(yesterday)) })}
+          {sameAsYesterday !== null ? (
+            <button type="button" className={chipClass()} disabled={save.isPending} onClick={() => send({ day: today, value: sameAsYesterday })}>
+              {t("sheet.sameAsYesterday", { value: values.format(values.shown(sameAsYesterday)) })}
             </button>
           ) : null}
           <Chip pressed={onYesterday} disabled={save.isPending} onClick={chooseDay}>

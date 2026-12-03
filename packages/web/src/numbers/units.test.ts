@@ -54,6 +54,13 @@ describe("converting", () => {
     expect(toShown(16.09344, "mi")).toBeCloseTo(10, 12);
     expect(toShown(12345, "steps")).toBe(12345);
   });
+
+  it("keeps what nothing converts as it was typed, however large", () => {
+    expect(toStored(614_178_782_117, "own")).toBe(614_178_782_117);
+    expect(toStored(999_999_999_999, "own")).toBe(999_999_999_999);
+    expect(toStored(-999_999_999_999, "own")).toBe(-999_999_999_999);
+    expect(toStored(12_345_678_901.25, "own")).toBe(12_345_678_901.25);
+  });
 });
 
 describe("writing a value", () => {
