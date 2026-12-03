@@ -6,6 +6,7 @@
  */
 import { apiErrorSchema, type ApiError, type ApiErrorCode } from "@hearth/shared";
 import { expect } from "vitest";
+import type { Db } from "../db/database";
 import { family } from "../test-world";
 import { as, testApp } from "../testing";
 
@@ -13,10 +14,11 @@ const BASE = "http://hearth.example.com";
 
 /**
  * Sam owns the server and Family, Lin and Kim are in Family, Noa is on the
- * server alone. The clock reads `start` until told otherwise.
+ * server alone. The clock reads `start` until told otherwise. The database
+ * is a new one in memory, unless a test gives its own, migrated.
  */
-export function numbersWorld(start = "2026-12-01T04:00:00.000Z") {
-  const world = family();
+export function numbersWorld(start = "2026-12-01T04:00:00.000Z", db?: Db) {
+  const world = family(db);
   let instant = new Date(start);
   const { app, errors } = testApp({ db: world.db, now: () => new Date(instant) });
 

@@ -194,9 +194,10 @@ export const API_ERROR_CODES = [
   /** The request is well formed but cannot be carried out as things stand, for example adding someone who is in the group already. */
   "conflict",
   /**
-   * The request deletes something for good and did not carry its name to
-   * confirm that: leaving a group whose only member is the person leaving,
-   * which deletes the group, or deleting a metric with its history.
+   * The request deletes something for good and did not confirm it: leaving
+   * a group whose only member is the person leaving, which deletes the
+   * group, or deleting a metric with its history, without their names; or
+   * "Delete all my numbers" without `confirm: true`.
    */
   "confirm_required",
   "internal",
@@ -1445,6 +1446,71 @@ export const todaySchema = z.object({
   thisWeek: z.array(weekLineSchema).max(MAX_WEEK_LINES),
 });
 export type Today = z.infer<typeof todaySchema>;
+
+// ---------------------------------------------------------------------------
+// Your data (docs/quantified.md, "Pages" and "Privacy and safety", step 12):
+// on Me, the person's own numbers downloaded, or all deleted. Neither
+// reaches what they logged in a group's Wealth, which stays with the group.
+// ---------------------------------------------------------------------------
+
+/**
+ * GET /api/me/numbers.csv, "Download my numbers": every entry of the
+ * person's own space, one line each, as CSV (RFC 4180: lines end with
+ * CRLF, and a field that holds a comma, a double quote or a line break is
+ * put between double quotes, each quote in it doubled), in UTF-8 after a
+ * byte order mark, so that a spreadsheet reads Chinese as written. The
+ * oldest day comes first, and a day's entries as they were written. It is
+ * sent as it is read, as an attachment named by `numbersCsvName`.
+ *
+ * Its first line names its columns, these, in this order: a format, the
+ * same in every language, as this contract's names are.
+ * - `day`: the entry's day, the person's own date; `time`: when on it, with
+ *   its offset, as the device said, or empty.
+ * - `metric`: the metric's name in the person's own words, or empty for
+ *   one called by its kind; `kind`: its kind (`METRIC_KINDS`).
+ * - `value` in `unit`: the kind's stored unit (`StoredUnit`), but money,
+ *   whose value is in its currency, with two decimals, and whose unit is
+ *   that currency (12.50 and USD for $12.50, never cents); a metric of
+ *   one's own has its label, or none.
+ * - `category`: a spending's or an income's category, or a workout's name;
+ *   `note`; `source`, where it came from (`Entry.source`).
+ * - `created_at`, `updated_at`: when it was written and last changed, in
+ *   UTC; `entry_id`, `metric_id`.
+ */
+export const NUMBERS_CSV_COLUMNS = [
+  "day",
+  "time",
+  "metric",
+  "kind",
+  "value",
+  "unit",
+  "category",
+  "note",
+  "source",
+  "created_at",
+  "updated_at",
+  "entry_id",
+  "metric_id",
+] as const;
+
+/** The name "Download my numbers" gives its file: the person's today, in their own zone, in it. */
+export function numbersCsvName(today: string): string {
+  return `hearth-numbers-${today}.csv`;
+}
+
+/**
+ * DELETE /api/me/numbers, "Delete all my numbers": every metric of the
+ * person's own space, archived ones and Wealth's accounts, Spending and
+ * Income among them, with its history (entries, budgets, rest days for it,
+ * and from step 14 its places on leaderboards), every run of their rest
+ * days, and Wealth's notices of what Money's move into that space counted.
+ * `confirm` must be true: without it the answer is 409 `confirm_required`
+ * at `confirm`, and nothing changes. Answers 204. What they logged in a
+ * group's Wealth stays with the group (decision 9), and their conversations
+ * with their model, and what those quote, stay until they delete them.
+ */
+export const deleteNumbersRequestSchema = z.strictObject({ confirm: z.boolean().optional() });
+export type DeleteNumbersRequest = z.infer<typeof deleteNumbersRequestSchema>;
 
 // ---------------------------------------------------------------------------
 // GitHub Trending, as Hearth's own (docs/quantified.md, "GitHub Trending, as

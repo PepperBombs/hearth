@@ -13,6 +13,7 @@ import { Queue, type QueueState, type Send } from "../numbers/queue";
 import { wealthKey } from "../wealth/queries";
 import { onAnswer } from "./api";
 import { deviceStore, type DeviceStore, type KeptCopy } from "./device-store";
+import { followDeletedNumbers } from "./numbers-deleted";
 import { followSignOuts } from "./sign-out";
 
 export class Device {
@@ -92,6 +93,16 @@ export class Device {
     return this.write((copy) => (copy?.userId === userId ? { ...copy, metrics: [...metrics] } : null));
   }
 
+  /**
+   * Forgets what the device keeps of a person's own numbers once all of them
+   * were deleted ("Delete all my numbers", step 12): their logs for their own
+   * space, waiting or turned down, and the metrics of their Today beside
+   * their session. What they logged for a group stays, and is sent.
+   */
+  async forgetNumbers(userId: string, ownId: string): Promise<void> {
+    await Promise.all([this.queue.forgetSpace(userId, ownId), this.keepMetrics(userId, [])]);
+  }
+
   /** Whether the last answer to a request was 401: the person's sign-in has ended. */
   signInEnded = (): boolean => this.ended;
 
@@ -160,7 +171,8 @@ export function useSignInEnded(): boolean {
  * Provides the device, and keeps it in step with the page: every answer's
  * status, the queue tried again when the device is back online or shown
  * again, what the queue sends read again once the server took it, and the
- * person's sign-out in another of Hearth's pages in this browser.
+ * person's sign-out, or all their numbers deleted, in another of Hearth's
+ * pages in this browser.
  */
 export function DeviceProvider({ device, children }: { device: Device; children: ReactNode }) {
   const client = useQueryClient();
@@ -168,6 +180,8 @@ export function DeviceProvider({ device, children }: { device: Device; children:
   useEffect(() => onAnswer((status) => device.noteAnswer(status)), [device]);
 
   useEffect(() => followSignOuts(device), [device]);
+
+  useEffect(() => followDeletedNumbers(device, client), [device, client]);
 
   useEffect(() => {
     const again = () => void device.queue.flush();

@@ -22,6 +22,7 @@ import {
   dayValuesQuerySchema,
   dayValuesSchema,
   deleteMetricRequestSchema,
+  deleteNumbersRequestSchema,
   entryListQuerySchema,
   entryPatchSchema,
   entrySchema,
@@ -43,6 +44,8 @@ import {
   MAX_REST_RUNS,
   myEntriesSchema,
   newRestDaysRequestSchema,
+  NUMBERS_CSV_COLUMNS,
+  numbersCsvName,
   REST_REASONS,
   restDayListSchema,
   todaySchema,
@@ -671,6 +674,37 @@ describe("today and rest days", () => {
     expect(restDayListSchema.parse({ restDays: [kept] })).toEqual({ restDays: [kept] });
     expect(accepts(restDayListSchema, { restDays: [{ ...kept, reason: "holiday" }] })).toBe(false);
     expect([MAX_REST_RUNS, MAX_REST_DAYS]).toEqual([50, 366]);
+  });
+});
+
+describe("your data", () => {
+  it("names the columns of the file of one's numbers, and the file by the person's today", () => {
+    expect(NUMBERS_CSV_COLUMNS).toEqual([
+      "day",
+      "time",
+      "metric",
+      "kind",
+      "value",
+      "unit",
+      "category",
+      "note",
+      "source",
+      "created_at",
+      "updated_at",
+      "entry_id",
+      "metric_id",
+    ]);
+    expect(numbersCsvName("2026-12-03")).toBe("hearth-numbers-2026-12-03.csv");
+  });
+
+  it("deletes all of a person's numbers only when told so, and asks for nothing else", () => {
+    expect(deleteNumbersRequestSchema.parse({ confirm: true })).toEqual({ confirm: true });
+    // Left out or false, the route answers 409 confirm_required, which the schema leaves to it.
+    expect(deleteNumbersRequestSchema.parse({})).toEqual({});
+    expect(deleteNumbersRequestSchema.parse({ confirm: false })).toEqual({ confirm: false });
+    for (const body of [{ confirm: "true" }, { confirm: 1 }, { confirm: null }, { confirm: true, also: 1 }, { confirm: true, spaceId: "space-1" }]) {
+      expect(accepts(deleteNumbersRequestSchema, body), JSON.stringify(body)).toBe(false);
+    }
   });
 });
 

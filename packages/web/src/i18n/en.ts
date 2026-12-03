@@ -763,6 +763,27 @@ export const en = {
   "rest.loading": "Loading…",
   "rest.loadFailed": "Rest days could not be loaded.",
 
+  // Your data, on Me (docs/quantified.md, "Pages", and "Privacy and safety").
+  "data.title": "Your data",
+  "data.kept": "Kept on this Hearth server. Whoever runs it can read its database and its backups.",
+  "data.download": "Download my numbers",
+  "data.downloadHint": "Everything logged in your own space, as one CSV file.",
+  "data.downloading": "Downloading…",
+  "data.downloadFailed": "Your numbers could not be downloaded. Try again.",
+  "data.delete": "Delete all my numbers",
+  "data.deleteTitle": "Delete all your numbers?",
+  "data.deleteWhat": "Every metric of your own space is deleted, with everything logged in it, and so are your rest days.",
+  "data.deleteNot": "It does not reach:",
+  "data.notGroups": "what you logged in a group's Wealth, which stays with the group: delete it there, or as you leave the group",
+  "data.notChats": "your conversations with your model, which may repeat your numbers: delete them in the chat",
+  "data.notSeen": "what people saw, and what your model's service was sent",
+  "data.notCopies": "the copies this server keeps beside its database for a while, and its backups",
+  "data.understand": "I understand this cannot be undone",
+  "data.cancel": "Cancel",
+  "data.deleting": "Deleting…",
+  "data.deleteFailed": "Your numbers were not deleted. Try again.",
+  "data.deleted": "All your numbers were deleted.",
+
   // GitHub Trending, in the person's own space (docs/quantified.md, "GitHub Trending, as Hearth's own").
   "github.title": "GitHub Trending",
   "github.description": "New repositories on GitHub with the most stars, by day, week and month.",

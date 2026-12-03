@@ -11,8 +11,9 @@
  * (step 14) is read with `detail = 'all'`, so that the second part of SEEN,
  * which gives a leaderboard's totals alone, reaches no earlier reader.
  * Step 6 added who sees a group's money (`seen_by`, `metric_people`), step
- * 10 Today and rest days to the routes the marker is looked for in; step 14
- * adds the leaderboard's places here.
+ * 10 Today and rest days to the routes the marker is looked for in, step 12
+ * the file of one's numbers (`/api/me/numbers.csv`); step 14 adds the
+ * leaderboard's places here.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -84,12 +85,14 @@ describe("SEEN's first part", () => {
     const restDay = ((await rested.json()) as { id: string }).id;
     expect((await w.call(SAM, "POST", "/api/me/rest-days", { from: "2026-11-28", to: "2026-11-28" })).status).toBe(201);
 
-    const secrets = [MARKER, metricId, account, spending, entry.id, restDay, "07:05:00+08:00", "1234.5", "7300123", "4300457", "5100789"];
+    // Money as the file of one's numbers writes it too: in yuan, not fen.
+    const secrets = [MARKER, metricId, account, spending, entry.id, restDay, "07:05:00+08:00", "1234.5", "7300123", "4300457", "5100789", "73001.23", "43004.57"];
     const answers: { asked: string; body: string }[] = [];
     for (const path of [
       "/api/session",
       "/api/today",
       "/api/me/rest-days",
+      "/api/me/numbers.csv",
       `/api/spaces/${w.samsSpace}/metrics`,
       `/api/spaces/${w.samsSpace}/metrics/${samsSleep}/entries`,
       `/api/spaces/${w.samsSpace}/metrics/${samsSleep}/days?from=2026-11-01&to=2026-12-31`,
@@ -124,6 +127,8 @@ describe("SEEN's first part", () => {
     const linsToday = await (await w.call(LIN, "GET", "/api/today")).text();
     for (const secret of [MARKER, metricId, "1234.5", "7300123"]) expect(linsToday).toContain(secret);
     expect(await (await w.call(LIN, "GET", "/api/me/rest-days")).text()).toContain(restDay);
+    const linsFile = await (await w.call(LIN, "GET", "/api/me/numbers.csv")).text();
+    for (const secret of [MARKER, metricId, account, spending, entry.id, "07:05:00+08:00", "1234.5", "73001.23", "43004.57"]) expect(linsFile).toContain(secret);
     await expectRefusal(await w.call(SAM, "DELETE", `/api/me/rest-days/${restDay}`), 404, "not_found");
     expect(await (await w.call(LIN, "GET", "/api/me/rest-days")).text()).toContain(restDay);
     for (const who of [SAM, KIM, NOA]) {

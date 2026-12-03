@@ -34,13 +34,14 @@ of Hearth: public, MIT. The database file and secrets live outside it.
 ## Where it stands
 
 `docs/quantified.md` is the plan the owner approved: Hearth becomes a
-family's numbers over time, in the build steps it lists. Steps 1 to 11 are
+family's numbers over time, in the build steps it lists. Steps 1 to 12 are
 built, `/` being Today (`packages/web/src/numbers`), which starts and logs
-offline (`src/session/device.tsx`); step 12, Your data, is next. Money's
-data was moved into Wealth by migration 15, each personal space's GitHub
-Trending into its own page by 17, and 18 dropped the platform's last
-tables; the chat only talks until step 13 gives it tools. The history is
-in git.
+offline (`src/session/device.tsx`), and Me's "Your data" downloading or
+deleting all of one's own numbers; step 13, the chat for numbers, is next.
+Money's data was moved into Wealth by migration 15, each personal space's
+GitHub Trending into its own page by 17, and 18 dropped the platform's
+last tables; the chat only talks until step 13 gives it tools. The history
+is in git.
 
 ## Layout, and the notes to read before you touch it
 
@@ -48,7 +49,7 @@ in git.
 |---|---|---|
 | `packages/shared` | The API contract: types and schemas for server and web. Change it first. | `docs/notes/server.md` |
 | `packages/server` | The Hono server: database, identity, `/api`, the chat (`src/model`), groups and their people (`src/groups`), numbers (`src/numbers`), Wealth (`src/wealth`), GitHub Trending (`src/github`), the assistant's switches, the way out to other hosts (`src/outbound.ts`). | `docs/notes/server.md`; the chat, `docs/notes/chat.md`; numbers, `docs/notes/numbers.md`; GitHub Trending, `docs/notes/github.md` |
-| `packages/web` | The React app: shell, pages, the chat, Today, Trends, a metric's page, rest days, charts and the sheet (`src/numbers`), Wealth (`src/wealth`), GitHub Trending (`src/github`), the UI kit (`src/ui`), `src/i18n` (English and Chinese). | `docs/notes/web.md`; the chat, `docs/notes/chat.md` |
+| `packages/web` | The React app: shell, pages, the chat, Today, Trends, a metric's page, rest days, Your data, charts and the sheet (`src/numbers`), Wealth (`src/wealth`), GitHub Trending (`src/github`), the UI kit (`src/ui`), `src/i18n` (English and Chinese). | `docs/notes/web.md`; the chat, `docs/notes/chat.md` |
 | `e2e` | Playwright end-to-end tests. | `docs/notes/e2e.md` |
 | `deploy` | The deploy script, its tests, systemd units. | `docs/notes/deploy.md`: all of it before changing one line |
 | `docs` | `quantified.md` (the plan), `architecture.md`, `chat.md`, `self-hosting.md`, `notes/`. | |

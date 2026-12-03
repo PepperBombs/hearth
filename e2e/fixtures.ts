@@ -24,8 +24,10 @@
  * archived and deleted, an entry logged (once for a key sent twice; the
  * answer lost after it was kept, as `loseEntryAnswers` says), changed and
  * deleted, and rest days added and taken away, worked out as
- * ./numbers-stand-in.ts says; `numberChanges` holds what was asked of
- * them. It answers for the chat too: the person's model (`model`), their
+ * ./numbers-stand-in.ts says; and "Your data" (step 12): the file of the
+ * entries of their own space, and all of their numbers there deleted, with
+ * their rest days, once `confirm` is true. `numberChanges` holds what was
+ * asked of them. It answers for the chat too: the person's model (`model`), their
  * conversations in each space (`chats`), read, listed and deleted, and a
  * message, which its own made-up model answers with "Noted: " and the
  * message. All names and addresses are made up.
@@ -48,6 +50,7 @@ import {
   dayValuesQuerySchema,
   dayValuesSchema,
   deleteMetricRequestSchema,
+  deleteNumbersRequestSchema,
   entryListQuerySchema,
   entryListSchema,
   entryPatchSchema,
@@ -61,6 +64,7 @@ import {
   modelSettingsSchema,
   newEntryRequestSchema,
   newRestDaysRequestSchema,
+  numbersCsvName,
   preferencesPatchSchema,
   restDayListSchema,
   restDaySchema,
@@ -88,7 +92,7 @@ import {
   type Wealth,
   type WealthMonth,
 } from "../packages/shared/src/index.ts";
-import { addDays, dayIn, dayValuesOf, freeColor, sampleNumbers, todayOf, type SampleNumbers } from "./numbers-stand-in.ts";
+import { addDays, dayIn, dayValuesOf, freeColor, numbersFileOf, sampleNumbers, todayOf, type SampleNumbers } from "./numbers-stand-in.ts";
 
 export const PERSONAL_SPACE = "space-personal";
 export const FAMILY_SPACE = "space-family";
@@ -199,7 +203,7 @@ export class FakeApi {
   numbers: Record<string, Metric[]> = {};
   /** The person's rest days, as GET /api/me/rest-days answers them, the latest first. Checked against the contract. */
   restDays: RestDay[] = [];
-  /** Every change asked of the routes of metrics, entries and rest days, as "METHOD path body". */
+  /** Every change asked of the routes of metrics, entries and rest days, and "Delete all my numbers", as "METHOD path body". */
   readonly numberChanges: string[] = [];
   /** How many answers to an entry logged are lost once it was kept, as a connection that drops on the way back. */
   loseEntryAnswers = 0;
@@ -301,6 +305,17 @@ export class FakeApi {
     }
     const forRest = /^\/api\/me\/rest-days(?:\/([^/]+))?$/.exec(path);
     if (forRest) return answer(this.answerForRestDays(forRest[1], method, body));
+    // "Your data" (step 12): the file of the person's own numbers, named by their today, and all of them deleted.
+    if (path === "/api/me/numbers.csv" && method === "GET") {
+      const own = this.current.spaces.find((space) => space.kind === "personal");
+      if (!own) return fail(refused(404, "not_found"));
+      return route.fulfill({
+        status: 200,
+        headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${numbersCsvName(this.today())}"` },
+        body: numbersFileOf(this.metricsIn(own.id), this.entries),
+      });
+    }
+    if (path === "/api/me/numbers" && method === "DELETE") return answer(this.deleteAllNumbers(body));
     const forNumbers = this.answerForNumbers(path, url.searchParams, method, body);
     if (forNumbers && method === "POST" && path.endsWith("/entries") && this.loseEntryAnswers > 0) {
       this.loseEntryAnswers -= 1;
@@ -598,6 +613,31 @@ export class FakeApi {
     const run = restDaySchema.parse({ id: this.newId("r"), from, to, metricId: metricId ?? null, reason: reason ?? null, createdAt: new Date().toISOString() });
     this.restDays = [...this.restDays, run];
     return { status: 201, json: run };
+  }
+
+  /**
+   * "Delete all my numbers", as the server does it once `confirm` is true
+   * (409 `confirm_required` without it): every metric of the person's own
+   * space, Wealth's among them, with its entries and the rest days for it,
+   * and Wealth's notices there; every run of their rest days. The space's
+   * rate stays, and so does all they logged in a group.
+   */
+  private deleteAllNumbers(body: unknown): Answer {
+    this.numberChanges.push(`DELETE /api/me/numbers ${JSON.stringify(body ?? null)}`);
+    const parsed = deleteNumbersRequestSchema.safeParse(body ?? {});
+    if (!parsed.success) return refused(400, "invalid_request");
+    if (parsed.data.confirm !== true) return refused(409, "confirm_required");
+    const own = this.current.spaces.find((space) => space.kind === "personal");
+    if (!own) return refused(404, "not_found");
+    for (const metric of this.metricsIn(own.id)) delete this.entries[metric.id];
+    delete this.numbers[own.id];
+    delete this.wealthMonths[own.id];
+    const wealth = this.wealth[own.id];
+    if (wealth) {
+      this.wealth[own.id] = { ...wealth, accounts: [], byCurrency: [], worth: null, line: null, notices: [], month: { ...wealth.month, flows: [] } };
+    }
+    this.restDays = [];
+    return { status: 204 };
   }
 
   /**
@@ -1046,6 +1086,28 @@ export const test = base.extend<{ api: FakeApi }>({
 });
 
 export { expect };
+
+/** What this browser keeps of Hearth in IndexedDB: its waiting entries' keys, and whose copy it holds with how many metrics. */
+export async function onDevice(page: Page): Promise<{ waiting: string[]; kept: { userId: string; metrics: number } | null }> {
+  return page.evaluate(async () => {
+    if (!(await indexedDB.databases()).some((database) => database.name === "hearth")) return { waiting: [], kept: null };
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open("hearth");
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error ?? new Error("IndexedDB could not be opened."));
+    });
+    const all = <T>(store: string) =>
+      new Promise<T[]>((resolve, reject) => {
+        const request = db.transaction(store).objectStore(store).getAll();
+        request.onsuccess = () => resolve(request.result as T[]);
+        request.onerror = () => reject(request.error ?? new Error("IndexedDB could not be read."));
+      });
+    const waiting = await all<{ id: string }>("waiting");
+    const [kept] = await all<{ userId: string; metrics: unknown[] }>("kept");
+    db.close();
+    return { waiting: waiting.map((item) => item.id), kept: kept ? { userId: kept.userId, metrics: kept.metrics.length } : null };
+  });
+}
 
 export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 

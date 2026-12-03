@@ -11,33 +11,11 @@
  */
 import type { BrowserContext, Page } from "@playwright/test";
 import { dayIn, metricOf } from "./numbers-stand-in.ts";
-import { PERSONAL_SPACE, expect, test, type FakeApi } from "./fixtures.ts";
+import { PERSONAL_SPACE, expect, onDevice, test, type FakeApi } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "allow" });
 
 const SLEEP = metricOf("k-sleep001", "sleep", { color: "purple", target: 480 });
-
-/** What this browser keeps of Hearth in IndexedDB: its waiting entries' keys, and whose copy it holds with how many metrics. */
-async function onDevice(page: Page): Promise<{ waiting: string[]; kept: { userId: string; metrics: number } | null }> {
-  return page.evaluate(async () => {
-    if (!(await indexedDB.databases()).some((database) => database.name === "hearth")) return { waiting: [], kept: null };
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const opening = indexedDB.open("hearth");
-      opening.onsuccess = () => resolve(opening.result);
-      opening.onerror = () => reject(opening.error ?? new Error("IndexedDB could not be opened."));
-    });
-    const all = <T>(store: string) =>
-      new Promise<T[]>((resolve, reject) => {
-        const request = db.transaction(store).objectStore(store).getAll();
-        request.onsuccess = () => resolve(request.result as T[]);
-        request.onerror = () => reject(request.error ?? new Error("IndexedDB could not be read."));
-      });
-    const waiting = await all<{ id: string }>("waiting");
-    const [kept] = await all<{ userId: string; metrics: unknown[] }>("kept");
-    db.close();
-    return { waiting: waiting.map((item) => item.id), kept: kept ? { userId: kept.userId, metrics: kept.metrics.length } : null };
-  });
-}
 
 /** Loads Today once, online, and waits for the service worker to take the page and for the copy of the session and its metrics. */
 async function loadOnce(page: Page) {

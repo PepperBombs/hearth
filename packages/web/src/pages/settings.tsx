@@ -20,6 +20,7 @@ import { AssistantCard } from "../assistant/assistant-card";
 import { ModelCard } from "../chat/model-card";
 import { GroupsSection } from "../groups/groups";
 import { RestDaysCard } from "../numbers/rest-days";
+import { YourDataCard } from "../numbers/your-data";
 import type { PlainMessageKey } from "../i18n";
 import { HTML_LANG, LOCALE_NAMES } from "../i18n/locale";
 import { sameZone, useDeviceZone } from "../lib/zone";
@@ -59,6 +60,8 @@ export function Settings() {
         <AppearanceCard />
         {/* The days the person's streaks skip (step 10), theirs whatever space is read. */}
         {own ? <RestDaysCard own={own} /> : null}
+        {/* The person's own numbers as a file, or all of them deleted (step 12). */}
+        {own ? <YourDataCard own={own} /> : null}
         <AccountCard />
         <ModelCard />
         <AssistantCard />

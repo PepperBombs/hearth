@@ -7,10 +7,13 @@
  * as the same entry; a sign-in that has ended (Cloudflare Access's 401)
  * holds every entry until the person is signed in again; another person's
  * entries are never sent; what Hearth turns down is said until dismissed;
- * and signing out forgets the person's entries, and sends no more.
+ * signing out forgets the person's entries, and sends no more; and once all
+ * of a person's numbers were deleted, their entries for their own space are
+ * forgotten, and those for a group sent.
  */
 import { LOGGED_BY_HEADER, type BalancesRequest, type Entry, type NewEntryRequest, type Session } from "@hearth/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiRequestError } from "../session/api";
 import { Device } from "../session/device";
 import { memoryStore, type DeviceStore, type Waiting } from "../session/device-store";
 import { ANSWER_WAIT_MS, RETRY_MS, SEND_TIMEOUT_MS, Queue, balancesLog, entryLog, logId, type Send } from "./queue";
@@ -504,5 +507,169 @@ describe("signing out", () => {
     await settled();
     expect(server.reached).toEqual([]);
     await expect(device.queue.log(sleep("2026-12-03"))).rejects.toThrow();
+  });
+});
+
+describe("all of a person's numbers deleted", () => {
+  /** A send that waits for the test to answer it, with the entry kept or the error. */
+  type Sending = { item: Waiting; answer: (outcome: Entry | Error) => void };
+
+  const keptEntry = (item: Waiting): Entry => ({
+    id: `e-${item.id}`,
+    metricId: item.send.kind === "entry" ? item.send.metricId : "",
+    day: "2026-12-01",
+    at: null,
+    value: 1250,
+    currency: "CNY",
+    tag: null,
+    note: null,
+    source: "hand",
+    createdBy: item.userId,
+    createdAt: "2026-12-03T08:00:00.000Z",
+    updatedAt: "2026-12-03T08:00:00.000Z",
+  });
+
+  /** Sends that wait for the test to answer them, and what each is. */
+  function answeredByHand(): { sending: Sending[]; send: Send } {
+    const sending: Sending[] = [];
+    const send: Send = (item) => new Promise((resolve, reject) => sending.push({ item, answer: (outcome) => (outcome instanceof Error ? reject(outcome) : resolve(outcome)) }));
+    return { sending, send };
+  }
+
+  /** Hearth's answer to an entry for a metric that is gone. */
+  const gone = () => new ApiRequestError("not_found", 404, "Sample failure", true);
+
+  it("forgets Lin's entries for her own space, waiting or turned down, gives up the one being sent, and sends what she logged for Family", async () => {
+    const store = memoryStore();
+    // From earlier visits: two of Lin's own, one of them turned down, one she logged in Family's Wealth, and Sam's.
+    await store.putWaiting(earlier(LIN, LINS, "key-lin1", 1));
+    await store.putWaiting({ ...earlier(LIN, LINS, "key-lin2", 2), refused: "forbidden" });
+    await store.putWaiting({ ...earlier(LIN, FAMILY, "key-fam1", 3), send: { kind: "entry", metricId: CASH, body: { key: "key-fam1", day: "2026-12-01", value: 1250 } } });
+    await store.putWaiting(earlier(SAM, SAMS, "key-sam1", 4));
+    const { sending, send } = answeredByHand();
+    const queue = new Queue(store, send);
+    await queue.show(LIN, true);
+    await vi.waitFor(() => expect(sending.map((one) => one.item.id)).toEqual(["key-lin1"]));
+    expect(queue.getState().refused.map((item) => item.id)).toEqual(["key-lin2"]);
+    // Lin logs a night's sleep as her numbers are deleted, and waits to hear how it ended; another tab kept one of hers.
+    const logged = queue.log(sleep("2026-12-03", 450, "key-lin3"), 60_000);
+    await vi.waitFor(async () => expect((await store.waiting()).map((item) => item.id)).toContain("key-lin3"));
+    await store.putWaiting(earlier(LIN, LINS, "key-lin4", 5));
+
+    await queue.forgetSpace(LIN, LINS);
+    expect(await logged).toEqual({ outcome: "refused", code: "not_found" });
+    expect(queue.getState()).toMatchObject({ waiting: [expect.objectContaining({ id: "key-fam1" })], refused: [] });
+    expect((await store.waiting()).map((item) => item.id).sort()).toEqual(["key-fam1", "key-sam1"]);
+
+    // The answer to what was being sent comes: its metric is gone. It is not kept to be said, nor sent again.
+    sending[0]?.answer(gone());
+    await vi.waitFor(() => expect(sending.map((one) => one.item.id)).toEqual(["key-lin1", "key-fam1"]));
+    const family = sending[1];
+    family?.answer(keptEntry(family.item));
+    await vi.waitFor(() => expect(queue.getState().waiting).toEqual([]));
+    expect(queue.getState()).toMatchObject({ refused: [], stuck: null });
+    expect((await store.waiting()).map((item) => item.id)).toEqual(["key-sam1"]);
+    await queue.flush();
+    expect(sending.map((one) => one.item.id)).toEqual(["key-lin1", "key-fam1"]);
+    queue.stop();
+  });
+
+  it("gives up the answer to what was being sent, also when it comes as the device forgets, and then sends the rest", async () => {
+    const memory = memoryStore();
+    await memory.putWaiting(earlier(LIN, LINS, "key-lin1", 1));
+    await memory.putWaiting({ ...earlier(LIN, FAMILY, "key-fam1", 2), send: { kind: "entry", metricId: CASH, body: { key: "key-fam1", day: "2026-12-01", value: 1250 } } });
+    // Once asked, the device forgets at once, and says it is done only when the test lets it, that once.
+    const held: { asked: boolean; release?: () => void } = { asked: false };
+    const store: DeviceStore = {
+      ...memory,
+      deleteWaiting: async (ids) => {
+        await memory.deleteWaiting(ids);
+        if (!held.asked) return;
+        held.asked = false;
+        await new Promise<void>((resolve) => (held.release = resolve));
+      },
+    };
+    const { sending, send } = answeredByHand();
+    const queue = new Queue(store, send);
+    await queue.show(LIN, true);
+    await vi.waitFor(() => expect(sending.map((one) => one.item.id)).toEqual(["key-lin1"]));
+    held.asked = true;
+    const forgetting = queue.forgetSpace(LIN, LINS);
+    await vi.waitFor(() => expect(held.release).toBeDefined());
+
+    sending[0]?.answer(gone());
+    await settled();
+    held.release?.();
+    await forgetting;
+    expect(queue.getState()).toMatchObject({ waiting: [expect.objectContaining({ id: "key-fam1" })], refused: [] });
+    expect((await memory.waiting()).map((item) => item.id)).toEqual(["key-fam1"]);
+    // What Lin logged for Family is sent at once.
+    await vi.waitFor(() => expect(sending.map((one) => one.item.id)).toEqual(["key-lin1", "key-fam1"]));
+    const family = sending[1];
+    family?.answer(keptEntry(family.item));
+    await vi.waitFor(() => expect(queue.getState().waiting).toEqual([]));
+    expect(queue.getState().refused).toEqual([]);
+    expect(await memory.waiting()).toEqual([]);
+    queue.stop();
+  });
+
+  it("gives up what a run that started as the device forgot was sending", async () => {
+    const memory = memoryStore();
+    await memory.putWaiting(earlier(LIN, LINS, "key-lin1", 1));
+    // Once asked, the device forgets only when the test lets it, that once.
+    const held: { asked: boolean; release?: () => void } = { asked: false };
+    const store: DeviceStore = {
+      ...memory,
+      deleteWaiting: async (ids) => {
+        if (held.asked) {
+          held.asked = false;
+          await new Promise<void>((resolve) => (held.release = resolve));
+        }
+        await memory.deleteWaiting(ids);
+      },
+    };
+    const { sending, send } = answeredByHand();
+    const queue = new Queue(store, send);
+    // Started from the device's copy: nothing is sent until the server answers the session.
+    await queue.show(LIN, false);
+    held.asked = true;
+    const forgetting = queue.forgetSpace(LIN, LINS);
+    await vi.waitFor(() => expect(held.release).toBeDefined());
+    // The server answers it meanwhile: a run sends what the device still holds.
+    await queue.show(LIN, true);
+    await vi.waitFor(() => expect(sending.map((one) => one.item.id)).toEqual(["key-lin1"]));
+
+    held.release?.();
+    await forgetting;
+    sending[0]?.answer(gone());
+    await settled();
+    expect(queue.getState()).toMatchObject({ waiting: [], refused: [] });
+    expect(await memory.waiting()).toEqual([]);
+    queue.stop();
+  });
+
+  it("says nothing to Sam of what Hearth turned down of Lin's, when he signed in on the device as it was being kept", async () => {
+    const memory = memoryStore();
+    await memory.putWaiting(earlier(LIN, LINS, "key-lin1", 1));
+    // The device keeps what was turned down only once the test lets it.
+    const held: { release?: () => void } = {};
+    const store: DeviceStore = {
+      ...memory,
+      putWaiting: async (item) => {
+        if (item.refused !== undefined) await new Promise<void>((resolve) => (held.release = resolve));
+        await memory.putWaiting(item);
+      },
+    };
+    const queue = new Queue(store, () => Promise.reject(new ApiRequestError("forbidden", 403, "Sample failure", true)));
+    await queue.show(LIN, true);
+    await vi.waitFor(() => expect(held.release).toBeDefined());
+
+    await queue.show(SAM, true);
+    held.release?.();
+    await settled();
+    expect(queue.getState()).toMatchObject({ userId: SAM, waiting: [], refused: [] });
+    // Kept under Lin, to be said on her next visit.
+    expect((await memory.waiting()).map((item) => [item.id, item.userId, item.refused])).toEqual([["key-lin1", LIN, "forbidden"]]);
+    queue.stop();
   });
 });

@@ -766,8 +766,10 @@ checks two taps and a number.
   start offline opens on Today now, and on the error screen with the copy
   deleted.
 - Later steps: the new shell (step 15) keeps `QueueBanner` above every
-  screen. After "Delete all my numbers" (step 12), an entry still waiting
-  on a device for a metric that is gone is refused (404) and said so.
+  screen. After "Delete all my numbers" (step 12), the device it was done
+  from forgets what waited there for the person's own space; on another
+  device, an entry still waiting for a metric that is gone is refused
+  (404) and said so.
 
 **Charts and colours.** Drawn by Hearth's React as SVG
 (`packages/web/src/numbers/`): a line with the target band, bars, a year of
@@ -2655,6 +2657,71 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
   [GDPR](https://gdpr-info.eu/art-2-gdpr/),
   [Ryneš](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:62013CJ0212)).
 - **Health is not medicine.** Hearth shows numbers and diagnoses nothing.
+
+**As built (step 12).** Where the text above was silent or out of date:
+
+- "Your data" is a card on Me after "Rest days"
+  (`packages/web/src/numbers/your-data.tsx`), with the line "Kept on this
+  Hearth server. Whoever runs it can read its database and its backups.",
+  "Download my numbers" and "Delete all my numbers". No migration or table
+  was added: the routes are `GET /api/me/numbers.csv` and
+  `DELETE /api/me/numbers` (`packages/server/src/numbers/routes.ts`), the
+  file `src/numbers/your-data.ts`, the deletion `deleteAllNumbers` in
+  `store.ts`, in one transaction.
+- The file is a format, the same in every language:
+  `NUMBERS_CSV_COLUMNS` in `packages/shared` (`day`, `time`, `metric`,
+  `kind`, `value`, `unit`, `category`, `note`, `source`, `created_at`,
+  `updated_at`, `entry_id`, `metric_id`), one line an entry, the oldest
+  day first, every entry of the person's own space read through `SEEN`
+  with archived metrics' and Wealth's among them; UTF-8 with a byte order
+  mark, so that a spreadsheet reads Chinese, lines ended `\r\n`, fields
+  quoted as RFC 4180 says, each value in its kind's stored unit and money
+  in its currency's own with two decimals (`12.50`, `USD`), never cents.
+  Nothing in it is changed from what was written: every word is the
+  person's own, from their own space. It is named
+  `hearth-numbers-<their today>.csv`, by their zone. "Streamed" is a page
+  of 1000 entries at a time, each read in a transaction of its own, so a
+  long file holds nothing between two pages; a page that cannot be read
+  cuts the file off, never ending it as if whole, and the page says "Your
+  numbers could not be downloaded. Try again." / "无法下载你的数据，请重试。".
+  The page reads the file whole, through the request every call makes,
+  before the browser saves it.
+- The deletion takes `{ confirm: true }`, else 409 `confirm_required` at
+  `confirm` and nothing changes, and answers 204. With every metric of the
+  person's own space go, by the database's cascades, its entries, budgets
+  and rest days, and from step 14 its places; with every run of their rest
+  days goes Wealth's notice of Money's move into that space, which counted
+  what is gone (the text above was silent). The space's rate, GitHub
+  Trending and its notice, their preferences, conversations and all they
+  logged in a group stay. A checkpoint follows (`wal_checkpoint(TRUNCATE)`):
+  `secure_delete` overwrites what it deletes in the pages it writes to the
+  log, while the file keeps their older copies until a checkpoint writes
+  them back; one that fails is logged, and the deletion stands.
+- Its dialog, "Delete all your numbers?" / "删除你的所有数据？", says what
+  goes and what it does not reach, as "Deleting, and what it does not
+  reach" lists it: what they logged in a group's Wealth, which stays with
+  the group; their conversations with their model, which may repeat their
+  numbers; what people saw and what their model's service was sent; and
+  the copies the server keeps beside its database for a while, and its
+  backups. "I understand this cannot be undone" is unticked each time it
+  opens; a failure is said in the dialog, which stays; then "All your
+  numbers were deleted." / "你的所有数据都已删除。".
+- Once the server has deleted them, the device it was done from forgets
+  the person's logs for their own space, waiting or turned down, in
+  IndexedDB and on the page, gives up the answer to one being sent, keeps
+  and sends what they logged for a group, and keeps their session with no
+  metric of Today (`Device.forgetNumbers`); the page drops every answer it
+  read of their own space's numbers and Wealth and of their rest days, read
+  again where they are drawn. Hearth's other pages for that person in the
+  browser do the same, told on a `BroadcastChannel`
+  (`packages/web/src/session/numbers-deleted.ts`). Another device learns
+  it from the server: there an entry still waiting is refused (404) and
+  said so, as step 11 does.
+- Tests: `src/numbers/your-data.test.ts` (Lin, Sam and Kim, every table
+  before and after, and the database's file and its log read for a marker
+  of what was deleted), the CSV among the routes `seen.test.ts` tries with
+  Sam, the web app's `your-data.test.tsx`, `numbers-deleted.test.ts` and
+  `queue.test.ts`, and `e2e/your-data.spec.ts` against the stand-in.
 
 ## Limits
 

@@ -5,14 +5,16 @@
  * with their targets; streaks, which count the periods that met a target,
  * or the days with a value, and skip rest days and the current period;
  * Today in one answer, in the person's own zone; and a sample of numbers
- * for pages that should look lived in. A plain copy of the server's
- * src/numbers/series.ts, streaks.ts and today.ts, enough for the web app's
- * pages to be drawn and logged to: the server's own tests try the rules.
+ * for pages that should look lived in; and the file "Download my numbers"
+ * gives (step 12). A plain copy of the server's src/numbers/series.ts,
+ * streaks.ts, today.ts and your-data.ts, enough for the web app's pages to
+ * be drawn and logged to: the server's own tests try the rules.
  */
 import {
   KINDS,
   MAX_WEEK_LINES,
   METRIC_COLORS,
+  NUMBERS_CSV_COLUMNS,
   WEALTH_KINDS,
   currencyOf,
   timeZoneOf,
@@ -334,4 +336,47 @@ export function sampleNumbers(today: string, userId = "user-1"): SampleNumbers {
     { id: "r-sample0002", from: addDays(today, -34), to: addDays(today, -28), metricId: null, reason: "travel", createdAt: `${addDays(today, -40)}T20:00:00.000Z` },
   ];
   return { metrics: [sleep, steps, weight, water, reading], entries, rest };
+}
+
+/** Days, times and IDs compared as SQLite compares them, character by character by code: the file's order. */
+const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * "Download my numbers" (step 12) as the server writes it: a byte order
+ * mark and the line of columns (`NUMBERS_CSV_COLUMNS`), then every entry of
+ * these metrics, the oldest day first, then as written, one line each, as
+ * RFC 4180 writes them; money in its currency's own units, with two
+ * decimals.
+ */
+export function numbersFileOf(metrics: readonly Metric[], entries: Readonly<Record<string, readonly Entry[]>>): string {
+  const field = (text: string) => (/[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+  const line = (fields: readonly string[]) => `${fields.map(field).join(",")}\r\n`;
+  const money = (cents: number) => {
+    const whole = Math.round(Math.abs(cents));
+    return `${cents < 0 && whole > 0 ? "-" : ""}${Math.floor(whole / 100)}.${String(whole % 100).padStart(2, "0")}`;
+  };
+  const rows = metrics
+    .flatMap((metric) => (entries[metric.id] ?? []).map((entry) => ({ metric, entry })))
+    .sort((a, b) => byCode(a.entry.day, b.entry.day) || byCode(a.entry.createdAt, b.entry.createdAt) || byCode(a.entry.id, b.entry.id));
+  const lines = rows.map(({ metric, entry }) => {
+    const isMoney = metric.kind === "spending" || metric.kind === "income" || metric.kind === "balance";
+    const unit = isMoney ? (entry.currency ?? "") : metric.kind === "own" ? (metric.unit ?? "") : (KINDS[metric.kind].stored ?? "");
+    const fields: Record<(typeof NUMBERS_CSV_COLUMNS)[number], string> = {
+      day: entry.day,
+      time: entry.at ?? "",
+      metric: metric.name ?? "",
+      kind: metric.kind,
+      value: isMoney ? money(entry.value) : String(entry.value),
+      unit,
+      category: entry.tag ?? "",
+      note: entry.note ?? "",
+      source: entry.source,
+      created_at: entry.createdAt,
+      updated_at: entry.updatedAt,
+      entry_id: entry.id,
+      metric_id: metric.id,
+    };
+    return line(NUMBERS_CSV_COLUMNS.map((column) => fields[column]));
+  });
+  return `\uFEFF${line(NUMBERS_CSV_COLUMNS)}${lines.join("")}`;
 }

@@ -1,11 +1,12 @@
 /**
  * The calls of Today, Trends and a metric's page (docs/quantified.md,
  * "Routes", step 10): Today in one answer, a metric's values by day, week
- * or month with its streaks, an entry changed, and the person's rest days.
- * A metric defined, changed, deleted or logged to, and its entries read or
- * deleted, are Wealth's calls already (`../wealth/api.ts`), which these
- * pages use too. Answers that carry a body are checked against the shapes
- * in @hearth/shared.
+ * or month with its streaks, an entry changed, and the person's rest days;
+ * and "Your data" on Me (step 12): the file of their own numbers, and all
+ * of them deleted. A metric defined, changed, deleted or logged to, and its
+ * entries read or deleted, are Wealth's calls already (`../wealth/api.ts`),
+ * which these pages use too. Answers that carry a body are checked against
+ * the shapes in @hearth/shared.
  */
 import {
   dayValuesSchema,
@@ -14,6 +15,7 @@ import {
   restDaySchema,
   todaySchema,
   type DayValues,
+  type DeleteNumbersRequest,
   type Entry,
   type EntryPatch,
   type NewRestDaysRequest,
@@ -75,4 +77,29 @@ export async function postRestDays(body: NewRestDaysRequest): Promise<RestDay> {
 /** DELETE /api/me/rest-days/:restDayId: a run of rest days taken away. */
 export async function deleteRestDays(restDayId: string): Promise<void> {
   await request(`/api/me/rest-days/${encodeURIComponent(restDayId)}`, { method: "DELETE" });
+}
+
+/** A file the server sent: its bytes, and the name it gave it, or null when it gave none. */
+export type SentFile = { file: Blob; name: string | null };
+
+/** The name a file is given in an answer's Content-Disposition, or null. */
+export function fileNameOf(disposition: string | null): string | null {
+  return /filename="([^"]+)"/.exec(disposition ?? "")?.[1] ?? null;
+}
+
+/**
+ * GET /api/me/numbers.csv: every entry of the person's own space as one CSV
+ * file, read whole before it is saved, as bytes: the byte order mark that
+ * tells a spreadsheet the file is UTF-8 included. A file cut short on its
+ * way is no file: reading it fails.
+ */
+export async function fetchNumbersFile(): Promise<SentFile> {
+  const response = await request("/api/me/numbers.csv", { headers: { Accept: "text/csv" } });
+  return { file: await response.blob(), name: fileNameOf(response.headers.get("Content-Disposition")) };
+}
+
+/** DELETE /api/me/numbers: every metric of the person's own space with its history, and their rest days; not what they logged in a group. */
+export async function deleteAllMyNumbers(): Promise<void> {
+  const body: DeleteNumbersRequest = { confirm: true };
+  await request("/api/me/numbers", { method: "DELETE", headers: JSON_HEADERS, body: JSON.stringify(body) });
 }

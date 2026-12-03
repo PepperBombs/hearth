@@ -1,8 +1,9 @@
 /**
  * Where numbers are written: metrics, the people named on a group's money,
  * entries, Spending's budgets, a space's rate, what a move from Money did
- * and a person's rest days (docs/quantified.md, "Data model"), and the
- * reads a write needs. Every statement names its space (`space_id =
+ * and a person's rest days (docs/quantified.md, "Data model"), all of a
+ * person's own numbers deleted at once ("Your data"), and the reads a
+ * write needs. Every statement names its space (`space_id =
  * @spaceId`, or `@spaceId` bound to `space_id` in an INSERT), and the SQL
  * about numbers lives in `src/numbers` alone (seen.test.ts reads the
  * source). Who may read is `SEEN` (./seen.ts); who may write is checked by
@@ -447,4 +448,28 @@ export function deleteRestDays(db: Db, target: { spaceId: string; userId: string
   return (
     db.prepare("DELETE FROM rest_days WHERE space_id = @spaceId AND created_by = @userId AND id = @restDayId").run(target).changes === 1
   );
+}
+
+/**
+ * "Delete all my numbers" (step 12), in a person's own space alone, which
+ * `spaceId` must be: every run of their rest days; every metric, archived
+ * ones and Wealth's too, whose entries, budgets, people, rest days and
+ * (from migration 20) places on leaderboards go by the database's
+ * cascade; and Wealth's notices of what Money's move into the space
+ * counted, which counted what is now gone. Nothing of a group's, where
+ * what they logged stays (decision 9); not the space's rate, nor GitHub
+ * Trending's. The caller holds the transaction.
+ */
+export function deleteAllNumbers(db: Db, target: { spaceId: string; userId: string }): void {
+  db.prepare("DELETE FROM rest_days WHERE space_id = @spaceId AND created_by = @userId").run(target);
+  db.prepare(
+    `DELETE FROM metrics
+      WHERE space_id = @spaceId
+        AND EXISTS (SELECT 1 FROM spaces WHERE id = @spaceId AND kind = 'personal' AND created_by = @userId)`,
+  ).run(target);
+  db.prepare(
+    `DELETE FROM moves
+      WHERE space_id = @spaceId AND what = 'money'
+        AND EXISTS (SELECT 1 FROM spaces WHERE id = @spaceId AND kind = 'personal' AND created_by = @userId)`,
+  ).run(target);
 }

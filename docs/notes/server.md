@@ -111,3 +111,8 @@
   with `personalSpaceOf` (`src/db/people.ts`) inside its transaction and
   binds it to every statement, so the rule that each statement names its
   space holds there too, and anything of another space is `404`.
+- An answer sent as it is read (`c.body(stream)`, the file of one's
+  numbers) has its status and headers out before its last line: a failure
+  after them can only cut it off, so the stream errors (Node's server then
+  ends the answer unfinished) and is told to `logError`, which `createApp`
+  passes to a part of the server that needs it (`registerNumbersRoutes`).

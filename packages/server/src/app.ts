@@ -130,7 +130,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   registerGroupRoutes(app, { db, config, requireMember });
   registerAssistantRoutes(app, { db, requireMember });
   const now = options.now ?? (() => new Date());
-  registerNumbersRoutes(app, { db, requireMember, now });
+  registerNumbersRoutes(app, { db, requireMember, now, logError });
   registerWealthRoutes(app, { db, requireMember, now });
   const runs =
     options.github ??

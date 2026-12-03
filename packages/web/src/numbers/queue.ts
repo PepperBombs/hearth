@@ -283,7 +283,7 @@ export class Queue {
           await this.forgetItem(item);
           this.settle(item.id, logged);
         } else {
-          await this.markRefused(item, logged.code);
+          await this.markRefused(item, logged.code, turn);
         }
         continue;
       }
@@ -319,7 +319,7 @@ export class Queue {
     this.set({ waiting: this.state.waiting.filter((other) => other.id !== item.id) });
   }
 
-  private async markRefused(item: Waiting, code: FailureCode): Promise<void> {
+  private async markRefused(item: Waiting, code: FailureCode, turn: number): Promise<void> {
     const refused: Waiting = { ...item, refused: code };
     try {
       await this.store.putWaiting(refused);
@@ -327,6 +327,8 @@ export class Queue {
     } catch {
       // Said for as long as the page is open.
     }
+    // Not said to whoever the page is for since, nor once it was forgotten meanwhile (`forgetSpace`).
+    if (turn !== this.turn) return;
     this.set({ waiting: this.state.waiting.filter((other) => other.id !== item.id), refused: [...this.state.refused, refused] });
   }
 
@@ -339,6 +341,37 @@ export class Queue {
     } catch {
       // They are said again on the next visit.
     }
+  }
+
+  /**
+   * Forgets a person's logs for one space, waiting or turned down, on this
+   * page and in the device's store: every number of the space was deleted
+   * ("Delete all my numbers", step 12), so none is sent or said again. One
+   * being sent as this runs is not kept as turned down when its answer
+   * comes, and whoever still waits for one hears that it was not kept. Their
+   * logs for any other space, a group's, stay, and are sent.
+   */
+  async forgetSpace(userId: string, spaceId: string): Promise<void> {
+    const ofSpace = (item: Waiting) => item.userId === userId && item.spaceId === spaceId;
+    // What a run is sending now is given up once its answer comes: the run ends there, and the next sends the rest.
+    this.turn += 1;
+    const ids = new Set([...this.state.waiting, ...this.state.refused].filter(ofSpace).map((item) => item.id));
+    try {
+      for (const item of await this.store.waiting()) if (ofSpace(item)) ids.add(item.id);
+    } catch {
+      // Those this page holds are forgotten all the same.
+    }
+    try {
+      await this.store.deleteWaiting([...ids]);
+    } catch {
+      // Sent from another visit, they are turned down, and said so: their metrics are gone.
+    }
+    // And what a run read or sent while the store was read and written.
+    this.turn += 1;
+    const waiting = this.state.waiting.filter((item) => !ids.has(item.id));
+    this.set({ waiting, refused: this.state.refused.filter((item) => !ids.has(item.id)), stuck: waiting.length > 0 ? this.state.stuck : null });
+    for (const id of ids) this.settle(id, { outcome: "refused", code: "not_found" });
+    if (this.state.live && waiting.length > 0) void this.flush();
   }
 
   /** Stops sending for good: the page is about to sign out. */

@@ -23,6 +23,9 @@
  *   it or every one: at most 50 runs, each at most 366 days, before or
  *   after today. Streaks are counted up to the viewer's today
  *   (./streaks.ts).
+ * - "Your data" (step 12) is the person's own space alone: the file of its
+ *   entries (./your-data.ts), and every number of it deleted, with their
+ *   rest days, once they confirm; what they logged in a group stays there.
  *
  * Each check and the change it allows are one immediate transaction, and
  * each read one deferred transaction.
@@ -32,6 +35,7 @@ import {
   createMetricRequestSchema,
   dayValuesQuerySchema,
   deleteMetricRequestSchema,
+  deleteNumbersRequestSchema,
   entryListQuerySchema,
   entryPatchSchema,
   KINDS,
@@ -41,6 +45,7 @@ import {
   metricPatchSchema,
   newEntryRequestSchema,
   newRestDaysRequestSchema,
+  numbersCsvName,
   timeZoneOf,
   type CreateMetricResponse,
   type DayValues,
@@ -73,6 +78,7 @@ import {
   countMetrics,
   countRestDays,
   createMetric,
+  deleteAllNumbers,
   deleteEntry,
   deleteMetric,
   deleteRestDays,
@@ -87,12 +93,15 @@ import {
 } from "./store";
 import { readStreak, restFor } from "./streaks";
 import { readToday } from "./today";
+import { numbersCsv } from "./your-data";
 
 export type NumbersRoutesOptions = {
   db: Db;
   requireMember: RequireMember;
   /** The time now, which each person's today is worked out from. */
   now: () => Date;
+  /** Receives what goes wrong once an answer has begun, as a file of one's numbers being sent. */
+  logError: (error: unknown) => void;
 };
 
 /** The source of an entry logged through these routes, and through "Update balances": typed by hand. */
@@ -126,7 +135,7 @@ function refuseAudience(request: { seenBy?: string; loggers?: string; people?: r
 
 /** Adds the routes to the application. Call it before the catch-all for unknown `/api` paths. */
 export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOptions): void {
-  const { db, requireMember, now } = options;
+  const { db, requireMember, now, logError } = options;
 
   /** The person's place in the space; 404 when they are not in it. */
   const memberOf = (userId: string, spaceId: string): Membership => {
@@ -491,6 +500,36 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
     db.transaction(() => {
       if (!deleteRestDays(db, { spaceId: ownSpace(viewer), userId: viewer, restDayId })) throw notFound();
     }).immediate();
+    return c.body(null, 204);
+  });
+
+  // "Download my numbers": every entry of the person's own space, one line each, sent as it is read.
+  app.get("/api/me/numbers.csv", requireMember, (c) => {
+    const user = c.get("user");
+    const spaceId = db.transaction(() => ownSpace(user.id)).deferred();
+    const name = numbersCsvName(localTime(timeZoneOf(user), now()).day);
+    return c.body(numbersCsv(db, { viewer: user.id, spaceId }, logError), 200, {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${name}"`,
+    });
+  });
+
+  // "Delete all my numbers": every metric of the person's own space with its history, and their rest days, once confirmed.
+  app.delete("/api/me/numbers", requireMember, async (c) => {
+    const { confirm } = await readOptionalBody(c, deleteNumbersRequestSchema);
+    if (confirm !== true) {
+      throw new Refusal(409, "confirm_required", "Deleting all of one's numbers cannot be undone. Send confirm: true to confirm.", "confirm");
+    }
+    const viewer = c.get("user").id;
+    db.transaction(() => deleteAllNumbers(db, { spaceId: ownSpace(viewer), userId: viewer })).immediate();
+    // secure_delete has overwritten what was deleted in the pages written to the log; written back to the file now,
+    // they replace its older copies there, and the log is emptied, rather than at the next automatic checkpoint.
+    // The numbers are deleted either way: a checkpoint that fails is told, and the next one does its work.
+    try {
+      db.pragma("wal_checkpoint(TRUNCATE)");
+    } catch (error) {
+      logError(error);
+    }
     return c.body(null, 204);
   });
 }
