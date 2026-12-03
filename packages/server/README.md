@@ -127,10 +127,15 @@ Then, for the verified address:
   role each invitation names.
 - Anyone else gets `403` with the code `not_a_member`.
 
-A request with no valid identity gets `401` with the code `unauthenticated`.
-People are invited by adding their address to a group, which writes both
-rows (`docs/architecture.md`, "Groups, people and access"). A row in
-`space_invitations` alone lets nobody in.
+A request with no valid identity gets `401` with the code `unauthenticated`,
+and so does one, changing nothing, whose `X-Hearth-Logged-By` header
+(`LOGGED_BY_HEADER` in `@hearth/shared`) names anyone but the user let in:
+the web app sends it with each log a device kept and sends later, so that a
+log waits on the device for its own person rather than be kept as whoever
+signed in there since (`docs/architecture.md`, "Signing in, and what a
+device keeps"). People are invited by adding their address to a group,
+which writes both rows (`docs/architecture.md`, "Groups, people and
+access"). A row in `space_invitations` alone lets nobody in.
 
 A new user's language comes from the `Accept-Language` header (Chinese if it
 ranks Chinese above English, otherwise English), their theme is `system`, and
