@@ -713,33 +713,42 @@ checks two taps and a number.
   gets no answer, or none within 4 seconds (a network that drops what is
   sent never answers), and stays on it, asking again every 30 seconds, when
   back online and when shown, until the server answers; then everything is
-  read anew and the queue sends. Today drawn from the copy, or with its own
-  answer missing for want of a network, has "Offline" / "离线" in its top
-  bar, a card "Hearth cannot reach the server" / "Hearth 连不上服务器", and
-  a tile for each kept metric under "Your metrics" / "你的指标", with no
-  value, streak or line; Wealth's card, "This week" and GitHub Trending's
-  card are left out, and Today asks the server nothing meanwhile. Other
-  pages show their own errors offline. With no copy (a device that never
-  reached the server, or one signed out of), Hearth says it could not
-  load, as before. Today keeps the metrics of an answer only when its space
-  is the drawn person's own: a page still open for one person after
-  another signed in on the device keeps nothing of the other's.
+  read anew and the queue sends. An answer that whoever is signed in is no
+  member ends the copy, someone else's then: Hearth says they are not a
+  member yet, as it does at once when that answer is quick. Today drawn
+  from the copy, or with its own answer missing for want of a network, has
+  "Offline" / "离线" in its top bar, a card "Hearth cannot reach the
+  server" / "Hearth 连不上服务器", and a tile for each kept metric under
+  "Your metrics" / "你的指标", with no value, streak or line; Wealth's
+  card, "This week" and GitHub Trending's card are left out, and Today
+  asks the server nothing meanwhile. Other pages show their own errors
+  offline. With no copy (a device that never reached the server, or one
+  signed out of), Hearth says it could not load, as before. Today keeps
+  the metrics of an answer only when its space is the drawn person's own:
+  a page still open for one person after another signed in on the device
+  keeps nothing of the other's.
 - An ended sign-in: a 401 to any request shows "Your sign-in has ended." /
   "你的登录已失效。", or with entries waiting "Sign in again to send" /
   "重新登录后发送" and how many, with "Sign in again" / "重新登录": a load
   of the page the person is on, which Access answers with its sign-in and
   then brings them back to. A 401 to the first request of a start shows
   the error screen that says to reload, as before.
-- "Sign out" asks "2 entries have not been sent. Sign out anyway?" when
-  the person's own entries wait, counted on the device afresh (another tab
-  may have kept some) for 3 seconds at most, then forgets on the device
-  their waiting entries and the copy, their answers to the time zone's
-  question, the theme and language the browser remembered and any not yet
-  saved, session storage, every cache and the service worker, for 3
-  seconds at most, and goes to Access's `/cdn-cgi/access/logout`. Another
-  person's waiting entries and answers stay, sent when they sign in again
-  on that device. The guide for people in mainland China is in
-  `docs/self-hosting.md` (section 6).
+- "Sign out", a button (a link opened in a new tab would end the session
+  with nothing forgotten), asks "2 entries have not been sent. Sign out
+  anyway?" when the person's own entries wait, counted on the device
+  afresh (another tab may have kept some) for 3 seconds at most, then
+  forgets on the device their waiting entries and the copy, their answers
+  to the time zone's question, the theme and language the browser
+  remembered and any not yet saved, session storage, every cache and the
+  service worker, for 3 seconds at most, and goes to Access's
+  `/cdn-cgi/access/logout`. Hearth's other pages open for the person in
+  that browser are told (a `BroadcastChannel`), forget the same and go
+  there too; an answer that arrives meanwhile, such as a save's, is not
+  kept. Another person's waiting entries, answers and pages stay, theirs
+  sent when they sign in again on that device. A phone that cannot reach
+  Cloudflare is cleared all the same, but its session is not ended: Hearth
+  opens signed in the next time, to be signed out again. The guide for
+  people in mainland China is in `docs/self-hosting.md` (section 6).
 - The tests: `session/offline.test.tsx` starts Hearth with no network from
   a copy, logs, and finds the entry sent once back online, on the day it
   was logged in the person's zone, and what a page could not load read

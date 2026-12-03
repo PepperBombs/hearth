@@ -118,15 +118,18 @@ connection the page keeps itself, in IndexedDB on Hearth's own origin
   definitions of that person's Today's metrics, one copy a device, kept
   only from a Today whose space is the drawn person's own. With no answer
   to the session, `SessionGate` starts from it, marked "Offline", and
-  Today logs into the queue.
+  Today logs into the queue, until the server answers; an answer that
+  whoever is signed in is no member ends it.
 
 "Sign out" (`packages/web/src/session/sign-out.ts`) counts the person's
 waiting entries on the device afresh and asks first when there are any,
 then forgets them, the copy, their answers to the time zone's question,
 the theme and language the browser remembered, session storage, every
 cache and the service worker, and sends the page to Access's sign-out.
-Another person's waiting entries and answers stay on a shared device;
-theirs are sent once they sign in again.
+Hearth's other pages open for the person in that browser hear of it on a
+`BroadcastChannel` and do the same (`followSignOuts`), and a page that is
+signing out keeps nothing more. Another person's waiting entries and
+answers stay on a shared device; theirs are sent once they sign in again.
 
 ## Checks
 

@@ -15,7 +15,7 @@ import { THEME_STORAGE_KEY } from "../theme/theme";
 import { Device } from "./device";
 import { memoryStore, type DeviceStore, type Waiting } from "./device-store";
 import { KEPT_ZONES_STORAGE_KEY } from "./kept-zones";
-import { FORGET_WAIT_MS, SIGN_OUT_PATH, clearDevice, signOut, waitingToSend } from "./sign-out";
+import { FORGET_WAIT_MS, SIGN_OUT_PATH, clearDevice, followSignOuts, signOut, waitingToSend } from "./sign-out";
 import { UNSAVED_STORAGE_KEY } from "./unsaved";
 
 vi.mock("../lib/reload", async (original) => ({ ...(await original<typeof import("../lib/reload")>()), leaveFor: vi.fn() }));
@@ -134,6 +134,28 @@ describe("signing out", () => {
     expect(vi.mocked(leaveFor).mock.calls).toEqual([[SIGN_OUT_PATH]]);
     expect(SIGN_OUT_PATH).toBe("/cdn-cgi/access/logout");
     expect((await store.waiting()).map((item) => item.id)).toEqual(["key-sam1"]);
+  });
+
+  it("takes Hearth's other pages open for the person in this browser with it, and leaves another person's open", async () => {
+    stubBrowser();
+    const store = memoryStore();
+    const device = await linsDevice(store);
+    // Another page of Lin's, and one of Sam's, who shares the browser.
+    const [hers, his] = [new Device(store), new Device(store)];
+    await hers.queue.show(LIN, true);
+    await his.queue.show(SAM, true);
+    const stops = [device, hers, his].map((page) => followSignOuts(page));
+    try {
+      await signOut(device, LIN);
+      await vi.waitFor(() => expect(vi.mocked(leaveFor).mock.calls).toEqual([[SIGN_OUT_PATH], [SIGN_OUT_PATH]]));
+      expect(hers.isLeaving()).toBe(true);
+      await expect(hers.queue.log({ spaceId: "space-lin", send: waiting(LIN, "key-late").send }, 0)).rejects.toThrow();
+      expect(his.isLeaving()).toBe(false);
+      expect((await store.waiting()).map((item) => item.id)).toEqual(["key-sam1"]);
+    } finally {
+      for (const stop of stops) stop();
+      his.queue.stop();
+    }
   });
 
   it("signs the person out all the same when forgetting takes too long", async () => {

@@ -80,8 +80,8 @@ class Server {
   down = true;
   /** How many requests for the session wait for ever, as on a network that drops them, until given up. */
   hangSessions = 0;
-  /** Who is signed in on the device: Sam, unless Lin signed in since. */
-  signedIn: "sam" | "lin" = "sam";
+  /** Who is signed in on the device: Sam, unless Lin signed in since, or Kim, whom nobody has invited. */
+  signedIn: "sam" | "lin" | "kim" = "sam";
   /** What was logged, as "path body", in order. */
   readonly sent: string[] = [];
   /** Entries kept, by key, once each. */
@@ -96,8 +96,9 @@ class Server {
         this.hangSessions -= 1;
         return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
       }
-      return json(this.signedIn === "sam" ? SAMS_SESSION : LINS_SESSION);
     }
+    if (this.signedIn === "kim") return json({ error: { code: "not_a_member", message: "Sample" } }, 403);
+    if (path === "/api/session") return json(this.signedIn === "sam" ? SAMS_SESSION : LINS_SESSION);
     if (path === "/api/today") return json(this.signedIn === "sam" ? this.today() : this.linsToday());
     if (path === `/api/spaces/${PERSONAL}/github`) return json({ error: { code: "not_found", message: "Sample" } }, 404);
     if (path === "/api/me/rest-days") return json({ restDays: [] });
@@ -313,6 +314,30 @@ describe("the server answering after a start from the copy", () => {
 });
 
 describe("a device two people use", () => {
+  it("leaves the copy once the server says whoever is signed in is no member: Kim, whom nobody invited, is not shown Sam's Today", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-02T20:00:00.000Z"));
+    const server = new Server();
+    server.down = false;
+    online = true;
+    // Kim signs in on Sam's device, and the first answer is long in coming: Hearth starts from Sam's copy.
+    server.signedIn = "kim";
+    server.hangSessions = 1;
+    const device = await samsDevice();
+    devices.push(device);
+    start(server, device);
+    await act(() => vi.advanceTimersByTimeAsync(COPY_WAIT_MS));
+    expect(await screen.findByRole("button", { name: "Log Sleep" })).toBeTruthy();
+
+    // Asked again, the server answers that she is no member: Sam's copy is not hers to see or log into.
+    await act(() => vi.advanceTimersByTimeAsync(RECHECK_MS));
+    expect(await screen.findByRole("heading", { name: "You are not a member yet" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Log Sleep" })).toBeNull();
+    expect(screen.queryByText("Offline")).toBeNull();
+    // It stays on the device for Sam.
+    expect((await device.store.kept())?.userId).toBe(SAMS_SESSION.user.id);
+  });
+
   it("keeps the metrics of the person drawn alone: a Today answered for someone who signed in since, in another tab, is not kept as theirs", async () => {
     const server = new Server();
     server.down = false;

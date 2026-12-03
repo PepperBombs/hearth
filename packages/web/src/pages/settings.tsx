@@ -1,5 +1,5 @@
 import { LogOut, Moon, UserRound } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   CURRENCIES,
   LOCALES,
@@ -27,8 +27,8 @@ import { useDevice } from "../session/device";
 import { usePreferences } from "../session/preferences";
 import { useSaveMe } from "../session/save-me";
 import { useSession } from "../session/session";
-import { SIGN_OUT_PATH, signOut, waitingToSend } from "../session/sign-out";
-import { Button, Checkbox, Dialog, DialogBody, Field, Input, Segmented, buttonClass } from "../ui";
+import { signOut, waitingToSend } from "../session/sign-out";
+import { Button, Checkbox, Dialog, DialogBody, Field, Input, Segmented } from "../ui";
 
 const THEME_LABELS: Readonly<Record<Theme, PlainMessageKey>> = {
   light: "settings.themeLight",
@@ -293,7 +293,9 @@ function AccountCard() {
  * "Sign out": the device forgets what it keeps of the person, then
  * Cloudflare Access ends their session (`../session/sign-out.ts`). With
  * entries not yet sent, it asks first, since they are forgotten with the rest:
- * those on the device, read afresh, as another tab may have kept some.
+ * those on the device, read afresh, as another tab may have kept some. A
+ * button, not a link to Access's sign-out: a link opened in a new tab would
+ * end the session with nothing on the device forgotten.
  */
 function SignOut() {
   const { t } = usePreferences();
@@ -310,8 +312,7 @@ function SignOut() {
     void signOut(device, user.id);
   };
 
-  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
+  const onClick = () => {
     if (leaving || counting.current) return;
     counting.current = true;
     void waitingToSend(device).then((waiting) => {
@@ -327,10 +328,10 @@ function SignOut() {
     <div className="flex flex-col items-start gap-2 border-t border-line pt-4">
       <h3 className="font-medium">{t("settings.signOutTitle")}</h3>
       <p className="text-fg-2">{t("settings.signOutBody")}</p>
-      <a href={SIGN_OUT_PATH} className={buttonClass()} onClick={onClick} aria-disabled={leaving || undefined}>
+      <Button onClick={onClick} aria-disabled={leaving || undefined}>
         <LogOut size={16} aria-hidden="true" />
         {leaving ? t("settings.signingOut") : t("settings.signOut")}
-      </a>
+      </Button>
       <Dialog open={asked !== null} onClose={() => setAsked(null)} label={question}>
         <DialogBody>
           <h2 className="text-md font-semibold">{question}</h2>

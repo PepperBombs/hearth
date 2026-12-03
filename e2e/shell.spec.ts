@@ -77,7 +77,9 @@ test.describe("shell on a desktop", () => {
     await expect(account.getByText("sam@example.com").first()).toBeVisible();
     await expect(account.getByTestId("build-version")).toHaveText("a1b2c3d");
     await expect(account.getByText(/Cloudflare Access/)).toBeVisible();
-    await expect(account.getByRole("link", { name: "Sign out" })).toHaveAttribute("href", "/cdn-cgi/access/logout");
+    // A button: a link to Access's sign-out, opened in a new tab, would sign out with nothing on the device forgotten.
+    await expect(account.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(account.getByRole("link", { name: "Sign out" })).toHaveCount(0);
 
     const name = account.getByLabel("Name");
     await expect(name).toHaveValue("Sam Example");

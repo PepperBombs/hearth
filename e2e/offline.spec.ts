@@ -142,14 +142,14 @@ test("signing out with entries waiting asks first, then forgets them, the copy, 
     route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Signed out</title><p>Signed out</p>" }),
   );
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
-  await page.getByRole("link", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
   const asked = page.getByRole("dialog", { name: "2 entries have not been sent. Sign out anyway?" });
   await expect(asked).toBeVisible();
   await asked.getByRole("button", { name: "Cancel" }).click();
   await expect(asked).toBeHidden();
   expect((await onDevice(page)).waiting).toHaveLength(2);
 
-  await page.getByRole("link", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
   await asked.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/cdn-cgi\/access\/logout$/);
   expect(await onDevice(page)).toEqual({ waiting: [], kept: null });

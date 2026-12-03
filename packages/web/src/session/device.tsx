@@ -13,6 +13,7 @@ import { Queue, type QueueState, type Send } from "../numbers/queue";
 import { wealthKey } from "../wealth/queries";
 import { onAnswer } from "./api";
 import { deviceStore, type DeviceStore, type KeptCopy } from "./device-store";
+import { followSignOuts } from "./sign-out";
 
 export class Device {
   readonly queue: Queue;
@@ -22,6 +23,8 @@ export class Device {
   /** Writes of the copy, one after another, the latest last. */
   private writes: Promise<void> = Promise.resolve();
   private ended = false;
+  /** Set once the person signs out: the page is on its way to Access's sign-out, and keeps nothing more. */
+  private leaving = false;
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -62,6 +65,8 @@ export class Device {
 
   private write(next: (copy: KeptCopy | null) => KeptCopy | null): Promise<void> {
     this.writes = this.writes.then(async () => {
+      // An answer that comes in once the person is signing out, such as a save's, is not kept: they are leaving.
+      if (this.leaving) return;
       const copy = next((await this.readCopy()) ?? null);
       if (copy === null) return;
       this.copy = copy;
@@ -90,6 +95,9 @@ export class Device {
   /** Whether the last answer to a request was 401: the person's sign-in has ended. */
   signInEnded = (): boolean => this.ended;
 
+  /** Whether the person is signing out of this page, which keeps nothing more on its way to Access's sign-out. */
+  isLeaving = (): boolean => this.leaving;
+
   /**
    * Hears an answer's status: 401 says the sign-in has ended, any other that
    * it has not, as when the person signed in again in another tab; the
@@ -103,8 +111,9 @@ export class Device {
     if (!ended) void this.queue.flush();
   }
 
-  /** Forgets a person's waiting entries and their copy, and sends no more: they are signing out. */
+  /** Forgets a person's waiting entries and their copy, and sends and keeps no more: they are signing out. */
   async forget(userId: string): Promise<void> {
+    this.leaving = true;
     this.queue.stop();
     if (this.copy?.userId === userId) {
       this.copy = null;
@@ -150,12 +159,15 @@ export function useSignInEnded(): boolean {
 /**
  * Provides the device, and keeps it in step with the page: every answer's
  * status, the queue tried again when the device is back online or shown
- * again, and what the queue sends read again once the server took it.
+ * again, what the queue sends read again once the server took it, and the
+ * person's sign-out in another of Hearth's pages in this browser.
  */
 export function DeviceProvider({ device, children }: { device: Device; children: ReactNode }) {
   const client = useQueryClient();
 
   useEffect(() => onAnswer((status) => device.noteAnswer(status)), [device]);
+
+  useEffect(() => followSignOuts(device), [device]);
 
   useEffect(() => {
     const again = () => void device.queue.flush();

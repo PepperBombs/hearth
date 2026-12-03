@@ -28,8 +28,9 @@ function worthRetrying(failures: number, error: unknown): boolean {
  * a copy of the last session (`./device.tsx`), Hearth starts from that copy,
  * marked as such (`useSessionKept`), and stays on it, asking again now and
  * then, until the server answers: a later answer of another kind, such as
- * an ended sign-in, is the queue's to say. Entries are sent only once it
- * has.
+ * an ended sign-in, is the queue's to say, but one that whoever is signed
+ * in is no member ends the copy, which is then someone else's. Entries are
+ * sent only once the server has answered.
  */
 export function SessionGate({ children }: { children: ReactNode }) {
   const { adopt } = usePreferences();
@@ -62,6 +63,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const [onCopy, setOnCopy] = useState(false);
   const copy = live === undefined && kept && (onCopy || noAnswer) ? kept : null;
   if (copy !== null && !onCopy) setOnCopy(true);
+  // An answer that whoever is signed in is no member says the copy is someone else's: Hearth leaves it.
+  if (onCopy && live === undefined && query.isError && failureCode(query.error) === "not_a_member") setOnCopy(false);
   const session = live ?? copy?.session ?? null;
 
   useEffect(() => {

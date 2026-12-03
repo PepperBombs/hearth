@@ -42,6 +42,8 @@ class FakeServer {
   asked = 0;
   /** Answer every change with a server error. */
   refuse = false;
+  /** While set, a change is answered only once it settles. */
+  held: Promise<void> | null = null;
 
   fetch = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
     const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
@@ -59,6 +61,7 @@ class FakeServer {
     }
     if (path === "/api/me" && init.method === "PATCH") {
       this.asked += 1;
+      await this.held;
       if (this.refuse) return json(500, { error: { code: "internal", message: "Sample failure" } });
       const patch = JSON.parse(String(init.body)) as PreferencesPatch;
       this.saved.push(patch);
@@ -207,16 +210,18 @@ describe("signing out", () => {
     return device;
   }
 
-  const signOutLink = () => screen.findByRole("link", { name: /^(Sign out|Signing out…)$/ });
+  const signOutButton = () => screen.findByRole("button", { name: /^(Sign out|Signing out…)$/ });
 
   it("asks first when entries wait on the device, then forgets Sam's and signs him out of Cloudflare Access", async () => {
     const device = await deviceHolding(["key-1", "key-2"]);
     startSettings(new FakeServer(), device);
     await screen.findByTestId("queue-waiting");
-    const link = await signOutLink();
-    expect(link.getAttribute("href")).toBe("/cdn-cgi/access/logout");
+    const button = await signOutButton();
+    // No link: one opened in a new tab would sign Sam out of Cloudflare Access with nothing on the device forgotten.
+    expect(screen.queryByRole("link", { name: "Sign out" })).toBeNull();
+    expect(document.querySelector('a[href="/cdn-cgi/access/logout"]')).toBeNull();
 
-    fireEvent.click(link);
+    fireEvent.click(button);
     const asked = await screen.findByRole("dialog", { name: "2 entries have not been sent. Sign out anyway?" });
     expect(within(asked).getByText("Signing out clears what waits on this device, with everything else Hearth keeps here.")).toBeTruthy();
     // Cancel: nothing is forgotten, and nobody leaves.
@@ -225,11 +230,11 @@ describe("signing out", () => {
     expect((await device.store.waiting()).map((item) => item.id).sort()).toEqual(["key-1", "key-2", "key-lin"]);
     expect(leaveFor).not.toHaveBeenCalled();
 
-    fireEvent.click(link);
+    fireEvent.click(button);
     const again = await screen.findByRole("dialog", { name: "2 entries have not been sent. Sign out anyway?" });
     fireEvent.click(within(again).getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(vi.mocked(leaveFor).mock.calls).toEqual([["/cdn-cgi/access/logout"]]));
-    expect(link.textContent).toBe("Signing out…");
+    expect(button.textContent).toBe("Signing out…");
     // Lin's entry stays, to be sent when she is signed in again.
     expect((await device.store.waiting()).map((item) => item.id)).toEqual(["key-lin"]);
     expect(await device.store.kept()).toBeNull();
@@ -240,7 +245,7 @@ describe("signing out", () => {
     server.user = { ...server.user, locale: "zh" };
     startSettings(server, await deviceHolding(["key-1"]));
     await screen.findByTestId("queue-waiting");
-    fireEvent.click(await screen.findByRole("link", { name: "退出登录" }));
+    fireEvent.click(await screen.findByRole("button", { name: "退出登录" }));
     const asked = await screen.findByRole("dialog", { name: "还有 1 条记录没有发送。仍要退出吗？" });
     expect(within(asked).getByRole("button", { name: "取消" })).toBeTruthy();
     expect(within(asked).getByRole("button", { name: "退出登录" })).toBeTruthy();
@@ -249,11 +254,11 @@ describe("signing out", () => {
   it("asks of an entry another tab kept on the device after this page last read it", async () => {
     const device = await deviceHolding([]);
     startSettings(new FakeServer(), device);
-    const link = await signOutLink();
+    const button = await signOutButton();
     await waitFor(() => expect(device.queue.getState().live).toBe(true));
     // Sam logs in another tab of Hearth while the connection is down: it waits on the device this page shares.
     await device.store.putWaiting(waiting("key-other-tab"));
-    fireEvent.click(link);
+    fireEvent.click(button);
     const asked = await screen.findByRole("dialog", { name: "1 entry has not been sent. Sign out anyway?" });
     fireEvent.click(within(asked).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -261,10 +266,61 @@ describe("signing out", () => {
     expect((await device.store.waiting()).map((item) => item.id).sort()).toEqual(["key-lin", "key-other-tab"]);
   });
 
+  it("keeps nothing of Sam on the device when a change he made is answered after he signed out", async () => {
+    const server = new FakeServer();
+    let answer = () => {};
+    server.held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const device = await deviceHolding([]);
+    const keepSession = vi.spyOn(device, "keepSession");
+    startSettings(server, device);
+    const heading = await screen.findByRole("heading", { level: 2, name: "Appearance" });
+    await waitFor(async () => expect((await device.store.kept())?.userId).toBe("u1"));
+    // Sam picks US units, and signs out while the change is on its way.
+    fireEvent.click(within(heading.closest("section")!).getByRole("button", { name: "US (lb, mi)" }));
+    fireEvent.click(await signOutButton());
+    await waitFor(() => expect(vi.mocked(leaveFor).mock.calls).toEqual([["/cdn-cgi/access/logout"]]));
+    expect(await device.store.kept()).toBeNull();
+
+    // The page is still there until Access answers: the change is answered now, and the session it changed is kept no more.
+    const before = keepSession.mock.calls.length;
+    answer();
+    await waitFor(() => expect(keepSession.mock.calls.length).toBeGreaterThan(before));
+    await Promise.all(keepSession.mock.results.map((result) => result.value));
+    expect(await device.store.kept()).toBeNull();
+    expect(device.getCopy()).toBeNull();
+  });
+
+  it("signs Sam out of his other pages of Hearth in this browser too: they forget him, log nothing more and leave", async () => {
+    vi.stubGlobal("fetch", new FakeServer().fetch);
+    const store = memoryStore();
+    const noAnswer = () => Promise.reject(new ApiRequestError("network", 0, "The server could not be reached."));
+    const [here, there] = [new Device(store, noAnswer), new Device(store, noAnswer)];
+    devices.push(here, there);
+    const open = (device: Device) =>
+      render(
+        <MemoryRouter {...ROUTER_OPTIONS} initialEntries={["/settings"]}>
+          <App queryClient={new QueryClient()} device={device} />
+        </MemoryRouter>,
+      ).container;
+    const page = open(here);
+    open(there);
+    await waitFor(() => expect(there.queue.getState()).toMatchObject({ userId: "u1", live: true }));
+
+    fireEvent.click(await within(page).findByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(vi.mocked(leaveFor).mock.calls).toEqual([["/cdn-cgi/access/logout"], ["/cdn-cgi/access/logout"]]));
+    // Whoever picks up the other page cannot log as Sam into what his sign-out cleared.
+    const late = { spaceId: "space-personal", send: waiting("key-late").send };
+    await expect(there.queue.log(late, 0)).rejects.toThrow();
+    expect(await store.waiting()).toEqual([]);
+    expect(there.getCopy()).toBeNull();
+  });
+
   it("signs out at once when nothing waits", async () => {
     const device = await deviceHolding([]);
     startSettings(new FakeServer(), device);
-    fireEvent.click(await signOutLink());
+    fireEvent.click(await signOutButton());
     await waitFor(() => expect(vi.mocked(leaveFor).mock.calls).toEqual([["/cdn-cgi/access/logout"]]));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect((await device.store.waiting()).map((item) => item.id)).toEqual(["key-lin"]);

@@ -222,7 +222,8 @@ can say "Sign in again" rather than take the sign-in page for a lost
 connection; nothing needs setting for that. Its "Sign out" first clears
 what Hearth keeps on that device (the entries not yet sent, the copy it
 starts from offline, its caches), then ends the session at Access's
-`/cdn-cgi/access/logout`.
+`/cdn-cgi/access/logout`; Hearth's other pages open for that person in
+the same browser do the same.
 
 ### For people in mainland China
 
@@ -243,7 +244,10 @@ signing in still crosses the border, so for the people there:
    not every day ([session
    management](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/)).
 3. A month is long for a phone that is lost. "Sign out" in Hearth's
-   Settings ends the session on a phone in hand; for a lost one, revoke the
+   Settings ends the session on a phone in hand, once it reaches
+   Cloudflare: with no connection, Hearth still forgets what it kept on
+   the phone, but the session lives on, and Hearth opens signed in the
+   next time, to be signed out again. For a lost phone, revoke the
    person's sessions in Cloudflare Zero Trust, as the session management
    page says.
 
