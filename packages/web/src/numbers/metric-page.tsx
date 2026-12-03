@@ -299,11 +299,14 @@ function SpanChart({ metric, name, values, span, data, today }: { metric: Number
       />
     );
   }
+  // A line of weeks or months ends at the last one's first day, where its point is and which its label names:
+  // "Week of Nov 30", not the span's last day, "Week of Dec 6", which no week starts on.
+  const end = by === "day" ? to : (periodStarts(from, to, by).at(-1) ?? to);
   return (
     <LineChart
       points={points}
       from={from}
-      to={to}
+      to={end}
       color={metric.color}
       target={target}
       title={title}
@@ -443,10 +446,11 @@ function NumberEntries({ space, metric, values, from, today }: { space: Space; m
             return (
               <Row key={entry.id} data-entry={entry.id}>
                 <div className="flex min-w-0 flex-1 flex-col">
+                  {/* Each part whole on a line, the line broken between them: never "2026年11" and "月28日". */}
                   <span>
-                    <span className="num">{values.format(values.shown(entry.value))}</span>
+                    <span className="num inline-block">{values.format(values.shown(entry.value))}</span>
                     <span className="text-fg-3"> · </span>
-                    <span className="num text-fg-2">{date}</span>
+                    <span className="num inline-block text-fg-2">{date}</span>
                   </span>
                   {entry.note ? <span className="text-xs text-fg-3 [overflow-wrap:anywhere]">{entry.note}</span> : null}
                 </div>
@@ -744,12 +748,13 @@ function MoneyEntries({
             return (
               <Row key={entry.id} data-entry={entry.id}>
                 <div className="flex min-w-0 flex-1 flex-col">
+                  {/* Each part whole on a line, the line broken between them: never "Food" and "& dining". */}
                   <span>
-                    <span className="num">{formatMoney(entry.value, entry.currency ?? "USD", locale)}</span>
+                    <span className="num inline-block">{formatMoney(entry.value, entry.currency ?? "USD", locale)}</span>
                     <span className="text-fg-3"> · </span>
-                    <span className="num text-fg-2">{date}</span>
+                    <span className="num inline-block text-fg-2">{date}</span>
                     <span className="text-fg-3"> · </span>
-                    <span className="text-fg-2 [overflow-wrap:anywhere]">{categoryName(entry.tag, t)}</span>
+                    <span className="inline-block text-fg-2 [overflow-wrap:anywhere]">{categoryName(entry.tag, t)}</span>
                   </span>
                   {detail ? <span className="text-xs text-fg-3 [overflow-wrap:anywhere]">{detail}</span> : null}
                 </div>

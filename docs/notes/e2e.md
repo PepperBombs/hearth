@@ -16,7 +16,10 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   accounts, Spending and Income answer `GET .../metrics`, `entries` holds a
   metric's entries by its ID (none where a test set none), and `myEntries`
   is what a person logged in a group's Wealth, which leaving with
-  `deleteMyEntries` deletes.
+  `deleteMyEntries` deletes. An earlier month's Spending and Income
+  (`?month=2026-11`) is `wealthMonths` (none set: its budgets alone), and
+  the balances of a day for "Update balances" are each account's balance
+  from its day on.
 - The person's numbers in the stand-in (step 10) are `numbers`, a space's
   metrics that are not Wealth's, by space ID (none set: none, so `/` is a
   first visit's Today), their entries in `entries`, and `restDays`;
@@ -76,7 +79,8 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   desktop and Playwright's iPhone 13, in light and dark, English and
   Chinese, at two device pixels to a CSS pixel (`HEARTH_SHOTS_SCALE=1` for
   one). Today, Trends, a metric's page and rest days are drawn with
-  `giveSampleNumbers()`, and Today once more as a first visit. Every form
+  `giveSampleNumbers()`, and Today once more as a first visit; Wealth with
+  its dialogs (an account, Update balances) and the rate's form. Every form
   of the charts and the number sheet is drawn side by side on
   `packages/web/shots.html` (`src/shots/`, made-up numbers for the person
   `ownAFamily` signs in), which `vite.config.ts` builds only while

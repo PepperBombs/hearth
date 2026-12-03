@@ -205,7 +205,7 @@ function WorthCard({ space, wealth, onUpdate, onAdd }: { space: Space; wealth: W
         <div className="flex flex-col gap-3">
           {worth ? (
             <>
-              <p className="num text-3xl font-semibold" data-testid="worth-total">
+              <p className="num text-xl font-semibold" data-testid="worth-total">
                 {worth.approximate && wealth.rate !== null
                   ? t("wealth.approx", { amount: formatMoney(worth.total, worth.currency, locale), rate: formatRate(wealth.rate, locale) })
                   : formatMoney(worth.total, worth.currency, locale)}

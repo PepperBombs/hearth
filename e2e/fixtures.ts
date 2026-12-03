@@ -15,18 +15,19 @@
  * many invitations it has pending. The people of a group no test set up
  * are drawn from the session. Each space's Wealth is answered as a test
  * sets it (`wealth`), with no account, Spending or Income where none did,
- * and the entries of its metrics as `entries` holds them (none where a
- * test set none). The person's numbers (step 10) are the metrics a test
- * puts in `numbers`, with their entries in `entries` and the person's rest
- * days in `restDays`: Today in one answer, in their own zone, a metric's
- * days with its streaks, a metric made, changed, archived and deleted, an
- * entry logged (once for a key sent twice), changed and deleted, and rest
- * days added and taken away, worked out as ./numbers-stand-in.ts says;
- * `numberChanges` holds what was asked of them. It answers for the chat
- * too: the person's model (`model`), their conversations in each space
- * (`chats`), read, listed and deleted, and a message, which its own
- * made-up model answers with "Noted: " and the message. All names and
- * addresses are made up.
+ * an earlier month as `wealthMonths` holds it, the balances of a day from
+ * each account's own, and the entries of its metrics as `entries` holds
+ * them (none where a test set none). The person's numbers (step 10) are
+ * the metrics a test puts in `numbers`, with their entries in `entries`
+ * and the person's rest days in `restDays`: Today in one answer, in their
+ * own zone, a metric's days with its streaks, a metric made, changed,
+ * archived and deleted, an entry logged (once for a key sent twice),
+ * changed and deleted, and rest days added and taken away, worked out as
+ * ./numbers-stand-in.ts says; `numberChanges` holds what was asked of
+ * them. It answers for the chat too: the person's model (`model`), their
+ * conversations in each space (`chats`), read, listed and deleted, and a
+ * message, which its own made-up model answers with "Noted: " and the
+ * message. All names and addresses are made up.
  */
 import { expect, test as base, type Page, type Route } from "@playwright/test";
 import {
@@ -36,6 +37,7 @@ import {
   MAX_REST_RUNS,
   WEALTH_KINDS,
   addMemberRequestSchema,
+  balancesOnDaySchema,
   chatListSchema,
   chatRequestSchema,
   chatSchema,
@@ -180,6 +182,11 @@ export class FakeApi {
   myEntries: Record<string, number> = {};
   /** What GET /api/spaces/:spaceId/wealth answers, by space ID: a Wealth with no account, Spending or Income where a test set none. Checked against the contract. */
   wealth: Record<string, Wealth> = {};
+  /**
+   * Other months of a space's Spending and Income than its Wealth's own, by space ID and month ("2026-11"), as
+   * GET .../wealth?month= answers them: where a test set none, nothing spent or earned, against the budgets as they are.
+   */
+  wealthMonths: Record<string, Record<string, WealthMonth>> = {};
   /** What GET /api/spaces/:spaceId/metrics/:metricId/entries answers, by metric ID, the newest first: none where a test set none. */
   entries: Record<string, Entry[]> = {};
   /**
@@ -279,6 +286,8 @@ export class FakeApi {
 
     const forWealth = /^\/api\/spaces\/([^/]+)\/(wealth|my-entries)$/.exec(path);
     if (forWealth && method === "GET") return answer(this.answerForWealth(forWealth[1] ?? "", forWealth[2] ?? "", url.searchParams.get("month")));
+    const forBalances = /^\/api\/spaces\/([^/]+)\/balances$/.exec(path);
+    if (forBalances && method === "GET") return answer(this.answerBalancesOn(forBalances[1] ?? "", url.searchParams.get("day")));
 
     // Today, in one answer, for the person's own space (step 10).
     if (path === "/api/today" && method === "GET") {
@@ -314,7 +323,7 @@ export class FakeApi {
    * as the server answers them: 404 for a space not theirs, 409 for the
    * entries of a personal one. With `month` asked ("2026-11", as a
    * Spending's page reads earlier months), a month other than the one set
-   * holds nothing but its budgets.
+   * is the test's (`wealthMonths`), or holds nothing but its budgets.
    */
   private answerForWealth(spaceId: string, part: string, month: string | null): Answer {
     const space = this.current.spaces.find((candidate) => candidate.id === spaceId);
@@ -323,10 +332,27 @@ export class FakeApi {
       const wealth = this.wealthOf(spaceId);
       if (month === null || month === wealth.month.from.slice(0, 7)) return { json: wealthSchema.parse(wealth) };
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return refused(400, "invalid_request");
+      const set = this.wealthMonths[spaceId]?.[month];
+      if (set) return { json: wealthSchema.parse({ ...wealth, month: set }) };
       return { json: wealthSchema.parse({ ...wealth, month: emptyMonth(wealth.month, month, currencyOf(this.current.user)) }) };
     }
     if (space.kind !== "group") return refused(409, "conflict");
     return { json: { count: this.myEntries[spaceId] ?? 0 } };
+  }
+
+  /**
+   * What each account held at the end of a day, for "Update balances", as the
+   * server answers it: 404 for a space not theirs. The stand-in keeps one
+   * balance an account, held from its day on, and none before it.
+   */
+  private answerBalancesOn(spaceId: string, day: string | null): Answer {
+    if (!this.current.spaces.some((space) => space.id === spaceId)) return refused(404, "not_found");
+    if (day === null || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return refused(400, "invalid_request");
+    const balances = this.wealthOf(spaceId).accounts.map((account) => ({
+      metricId: account.metric.id,
+      value: account.day !== null && account.day <= day ? account.balance : null,
+    }));
+    return { json: balancesOnDaySchema.parse({ day, balances }) };
   }
 
   /** A space's Wealth as set, or one with no account, Spending or Income. */

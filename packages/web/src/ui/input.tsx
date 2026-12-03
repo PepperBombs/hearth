@@ -1,13 +1,21 @@
 import { useId, type ComponentProps, type ReactNode } from "react";
 import { cx } from "../lib/cx";
 
-/** A single-line text box, its `ref` the <input> itself. On phones it is 44px tall and uses 16px text so iOS does not zoom in. */
+/** A width of the caller's own, such as `w-28` or `w-auto`, with no variant before it. */
+const OWN_WIDTH = /(?:^|\s)w-\S/;
+
+/**
+ * A single-line text box, its `ref` the <input> itself, as wide as its place unless `className` gives it
+ * a width: `cx` only joins classes, and of two widths the stylesheet's order would pick `w-full`.
+ * On phones it is 44px tall and uses 16px text so iOS does not zoom in.
+ */
 export function Input({ className, ...rest }: ComponentProps<"input">) {
   return (
     <input
       className={cx(
-        "h-9 w-full rounded-ctl border border-line bg-surface px-2.5 text-fg placeholder:text-fg-3",
+        "h-9 rounded-ctl border border-line bg-surface px-2.5 text-fg placeholder:text-fg-3",
         "aria-invalid:border-down disabled:opacity-55 max-md:h-11 max-md:text-lg",
+        className !== undefined && OWN_WIDTH.test(className) ? null : "w-full",
         className,
       )}
       {...rest}

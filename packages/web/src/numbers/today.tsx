@@ -329,12 +329,12 @@ function Tile({ tile, spaceId, today, onOpen, onAddOne, onUndo, busy }: TileProp
         </div>
         <div className="flex items-baseline gap-2">
           {tile.value === null ? (
-            <p className="num text-2xl font-semibold text-fg-3">
+            <p className="num text-xl font-semibold text-fg-3">
               <span aria-hidden="true">–</span>
               <span className="sr-only">{t("today.nothingToday")}</span>
             </p>
           ) : (
-            <p className="num text-2xl font-semibold">{values.format(values.shown(tile.value))}</p>
+            <p className="num text-xl font-semibold">{values.format(values.shown(tile.value))}</p>
           )}
           {streak ? (
             <p className="ml-auto flex flex-none items-center gap-1 text-xs text-fg-2">

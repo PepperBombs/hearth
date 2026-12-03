@@ -4,9 +4,12 @@
  * in Chinese, on the person's own today whatever zone the phone is in; a
  * count of one's own added to with a tap and taken back with Undo; a first
  * visit's "Start tracking"; a tile's way to its metric's page, where an
- * entry is changed and another deleted; and rest days on Me. Lin does the
- * two taps on the real server in real-server.spec.ts.
+ * entry is changed and another deleted; rest days on Me; and, in Chinese,
+ * a metric's entries, its target and its row on Trends, each part whole and
+ * inside its row. Lin does the two taps on the real server in
+ * real-server.spec.ts.
  */
+import type { Page } from "@playwright/test";
 import { addDays, dayIn, entryOf, metricOf } from "./numbers-stand-in.ts";
 import { PERSONAL_SPACE, PHONE, emptySession, expect, expectNothingPastTheEdge, test } from "./fixtures.ts";
 
@@ -173,4 +176,82 @@ test("Me adds rest days for one metric and takes them away", async ({ page, api 
   await expect(card.getByText("Rest days removed.", { exact: true })).toBeVisible();
   await expect(runs).toHaveCount(0);
   expect(api.restDays).toEqual([]);
+});
+
+/** Each entry's row on a metric's page: the parts of it that reach past its edges, and how many lines its day takes. */
+function entryRows(page: Page) {
+  return page
+    .getByTestId("metric-entries")
+    .locator("[data-entry]")
+    .evaluateAll((rows) =>
+      rows.map((row) => {
+        const box = row.getBoundingClientRect();
+        const outside = [...row.querySelectorAll("button, span, div")]
+          .filter((part) => {
+            const own = part.getBoundingClientRect();
+            return own.width > 1 && own.height > 1 && (own.top < box.top - 0.5 || own.bottom > box.bottom + 0.5);
+          })
+          .map((part) => part.textContent ?? "");
+        const day = [...row.querySelectorAll("span")].find((part) => /^\d{4}年\d{1,2}月\d{1,2}日$/.test(part.textContent ?? ""));
+        const range = document.createRange();
+        if (day) range.selectNodeContents(day);
+        return { day: day?.textContent ?? null, outside, lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size };
+      }),
+    );
+}
+
+/** How many lines `words` take where they are written inside `selector`, as one run of text with what is around them. */
+function linesOf(page: Page, selector: string, words: string) {
+  return page.locator(selector).evaluate((element, words) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = (node.textContent ?? "").replaceAll(" ", " ");
+      const at = text.indexOf(words);
+      if (at === -1) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + words.length);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    }
+    return 0;
+  }, words);
+}
+
+test("in Chinese, a metric's entries, its target and its row on Trends keep each part whole and inside its row", async ({ page, api }) => {
+  const today = dayIn("UTC");
+  api.setSession(emptySession({ locale: "zh" }));
+  api.numbers[PERSONAL_SPACE] = [metricOf("k-mood0001", "mood", { color: "pink", target: 4 })];
+  // More than the list shows at once, so that it scrolls; every third with a note under it, in the person's own words.
+  api.entries["k-mood0001"] = Array.from({ length: 20 }, (_, index) => ({
+    ...entryOf(`e-mood${String(index).padStart(4, "0")}`, "k-mood0001", addDays(today, -index), 1 + (index % 5), "user-1"),
+    note: index % 3 === 0 ? "和 Lin 一起散步" : null,
+  }));
+
+  await page.goto(`/trends/${PERSONAL_SPACE}/k-mood0001`);
+  await expect(page.getByRole("heading", { level: 1, name: "心情" })).toBeVisible();
+  await expect(page.getByTestId("metric-entries").locator("[data-entry]")).toHaveCount(20);
+  // "3 分（满分 5 分） · 2026年12月2日" is wider than the room beside Change and Delete: it is broken between the
+  // value and the day, never inside the day; and a row is as tall as what it holds, where the list scrolls too.
+  const rows = await entryRows(page);
+  expect(rows.filter((row) => row.day === null || row.lines !== 1 || row.outside.length > 0)).toEqual([]);
+
+  // The target, its unit and what it is for, on one line: the box is as wide as a number, not the whole card.
+  const settings = page.getByTestId("metric-settings");
+  const target = await settings.getByLabel("目标", { exact: true }).boundingBox();
+  const per = await settings.getByLabel("目标周期", { exact: true }).boundingBox();
+  const card = await settings.boundingBox();
+  expect(target && per && card).toBeTruthy();
+  if (target && per && card) {
+    expect(Math.abs(target.y + target.height / 2 - (per.y + per.height / 2))).toBeLessThan(2);
+    expect(target.width).toBeLessThan(card.width / 2);
+  }
+  await expectNothingPastTheEdge(page);
+
+  // On Trends, the line under the name: broken at the dot, if at all, never inside the day.
+  await page.goto("/trends");
+  const row = page.locator('li[data-metric="k-mood0001"]');
+  await expect(row).toContainText("12月");
+  const day = new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${today}T00:00:00Z`));
+  expect(await linesOf(page, 'li[data-metric="k-mood0001"]', day)).toBe(1);
+  await expectNothingPastTheEdge(page);
 });

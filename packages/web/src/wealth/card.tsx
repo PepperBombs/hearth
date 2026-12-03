@@ -31,7 +31,7 @@ export function WealthCard({ wealth }: { wealth: TodayWealth }) {
         <p className="text-fg-2">{t("wealth.needRate")}</p>
       ) : (
         <div className="flex flex-col gap-2">
-          <p className="num text-2xl font-semibold">
+          <p className="num text-xl font-semibold">
             {worth.approximate && wealth.rate !== null
               ? t("wealth.approx", { amount: formatMoney(worth.total, worth.currency, locale), rate: formatRate(wealth.rate, locale) })
               : formatMoney(worth.total, worth.currency, locale)}

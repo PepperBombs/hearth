@@ -125,7 +125,9 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
   a metric's line over its target's band), `bar-chart.tsx`,
   `year-dots.tsx` and `sparkline.tsx`; `describe.ts` writes their titles,
   sentences and table words, `units.ts` their values, and `days.ts` puts
-  each point at its own day. They paint with tokens alone (a metric's
+  each point at its own day. A line of weeks or months ends at the last
+  one's first day, where its point is and which its label names
+  (`metric-page.tsx`, `SpanChart`). They paint with tokens alone (a metric's
   colour, `fill-accent-soft` for a band, `stroke-fg-3` for a target's
   line), and `tests/contrast.test.ts` holds each mark at 3:1 in both
   themes; a year of dots tells a missed day by its shape, a ring, not by
@@ -187,9 +189,23 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
 - The only breakpoint is `md`, 760px (`styles/index.css`): `sm:`, `lg:`
   and their `max-` forms build nothing, silently. Use `max-md:` for phones,
   or a container query on the shell's content column, which leaves out the
-  sidebar (`@min-[640px]/main:`, as Today's tiles and a metric's figures
-  do). Two such dead classes are older than step 10, in
-  `wealth/account-dialog.tsx` and `github/page.tsx`.
+  sidebar (`@min-[640px]/main:`, as Today's tiles, a metric's figures and
+  GitHub Trending's languages do). Text sizes are `2xs` to `xl` alone
+  (`text-2xl` is drawn at the size around it), and radii and shadows are
+  the theme's own names: `tests/theme-classes.test.ts` finds any class in
+  `src` that names one the theme does not define.
+- The kit's `Input` is as wide as its place unless its `className` gives a
+  width of its own (`w-28`, `w-auto`), never both: `cx` only joins classes,
+  and of two widths the stylesheet's order picks, where `w-full` comes
+  last. A `Row` (`ui/rows.tsx`) is never squeezed below its content: in
+  `Rows` of a greatest height, which scroll, rows otherwise shrink to their
+  least height and their lines run over the next.
+- A line of parts that may wrap (an entry's value · day · category) holds
+  each part in an `inline-block`, so it breaks between them; a day inside
+  running text keeps its spaces as non-breaking ones and, in Chinese, is
+  kept whole by `break-keep` (`wrap-anywhere` for a word too long for the
+  line): never "2026年12" and "月2日". `e2e/today.spec.ts` counts the lines
+  of each in Chinese.
 - The UI kit is `packages/web/src/ui`. Tailwind finds the classes it builds
   by reading the files of `packages/web`: a class used in a file it does
   not read is silently missing from the stylesheet; unit tests do not

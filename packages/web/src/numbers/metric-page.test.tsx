@@ -353,6 +353,29 @@ describe("a metric's page", () => {
     expect(server.requests).toContain(`GET /api/spaces/${PERSONAL}/metrics/${SLEEP.id}/entries?from=${ALL_FROM}&to=2026-12-03`);
   });
 
+  it("ends a line of weeks at the last week's first day, which its label names", async () => {
+    const WEIGHT = metricOf("k-weight0001", "weight", { daily: "last", better: "neither", position: 4 });
+    start(`/trends/${PERSONAL}/${WEIGHT.id}`, sessionWith(), (server) => {
+      server.metrics[PERSONAL] = [...(server.metrics[PERSONAL] ?? []), WEIGHT];
+      server.days(PERSONAL, WEIGHT, days("day", "2026-11-03", TODAY, [period("2026-11-20", 71.2, null), period("2026-12-01", 70.6, null)]));
+      // Asked from a Thursday, grown to whole weeks, Monday to Sunday, as the server does.
+      server.answers.set(
+        `/api/spaces/${PERSONAL}/metrics/${WEIGHT.id}/days?from=2025-12-03&to=${TODAY}&by=week`,
+        days("week", "2025-12-01", "2026-12-06", [period("2025-12-01", 72, null), period("2026-11-23", 71.2, null), period("2026-11-30", 70.6, null)]),
+      );
+    });
+    await screen.findByRole("img", { name: "Weight from Nov 3, 2026 to Dec 2, 2026" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Year" }));
+    const image = await screen.findByRole("img", { name: "Weight by week from Dec 1, 2025 to Dec 6, 2026" });
+    // Under the line, the first week and the last, by the days they start on: no week starts on Sunday, December 6.
+    const ends = (image.closest("figure") as HTMLElement).querySelector("div[aria-hidden='true']");
+    expect([...(ends?.children ?? [])].map((end) => end.textContent)).toEqual(["Week of Dec 1", "Week of Nov 30"]);
+    // The line runs from one edge to the other: its last point, the week of November 30, is at the right edge.
+    const line = image.querySelector("[data-color] path:not([data-dots])");
+    expect(line?.getAttribute("d")).toMatch(/^M0\.0 [\d.]+ .* L600\.0 [\d.]+$/);
+  });
+
   it("counts the weeks on target of a target per week, and its streak in weeks", async () => {
     const server = start(`/trends/${PERSONAL}/${STEPS.id}`, sessionWith(), (server) => {
       server.days(PERSONAL, STEPS, days("day", "2026-11-03", TODAY, [period("2026-12-01", 9000, null)], { summary: { average: 9000, days: 1, daysMet: null }, streak: { per: "week", current: 2, best: 3 } }));

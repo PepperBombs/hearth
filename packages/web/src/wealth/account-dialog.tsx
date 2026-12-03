@@ -159,7 +159,7 @@ function AccountForm({ space, account, today, onClose, onSaved }: AccountDialogP
               options={CURRENCIES.map((value) => ({ value, label: t(CURRENCY_LABELS[value]) }))}
             />
           </Field>
-          <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+          <div className="grid grid-cols-2 gap-3">
             <Field label={owed ? t("wealth.owed") : t("wealth.balance")} className="items-stretch">
               {({ id }) => (
                 <Input

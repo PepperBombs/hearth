@@ -198,8 +198,15 @@ function TrendRow({
         <Link to={metricPath(spaceId, metric.id)} className={cx("font-medium [overflow-wrap:anywhere]", ROW_LINK)}>
           {name}
         </Link>
-        <span className="num text-xs text-fg-2">
-          {latest ? `${values.format(latest.value)} · ${formatShortDay(latest.day, locale)}` : days?.isError ? t("trends.loadFailed") : days?.data ? t("chart.empty") : ""}
+        {/* Broken at the dot, if at all: never inside the day, "Dec" and "2" or "12月" and "2日"; a word too long for the line anywhere. */}
+        <span className={cx("num text-xs text-fg-2", latest && "break-keep wrap-anywhere")}>
+          {latest
+            ? `${values.format(latest.value)} · ${formatShortDay(latest.day, locale).replaceAll(" ", "\u00a0")}`
+            : days?.isError
+              ? t("trends.loadFailed")
+              : days?.data
+                ? t("chart.empty")
+                : ""}
         </span>
       </div>
       {/* With no values, the row says so in words, and no empty image says it again. */}

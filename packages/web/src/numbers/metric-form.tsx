@@ -42,8 +42,10 @@ import { isNumberKind, parseNumber, shownUnitOf, toShown, toStored, typedNumber,
 /** The kinds a person may add here: every kind but Wealth's, in the contract's order, their own last. */
 export const ADDABLE_KINDS: readonly NumberKind[] = METRIC_KINDS.filter(isNumberKind);
 
-/** The look of a native drop-down beside the kit's `Input`. */
-const SELECT_CLASS = "h-9 w-full rounded-ctl border border-line bg-surface px-2 text-fg max-md:h-11 max-md:text-lg";
+/** The look of a native drop-down beside the kit's `Input`, as wide as its words. */
+const SELECT_LOOK = "h-9 rounded-ctl border border-line bg-surface px-2 text-fg max-md:h-11 max-md:text-lg";
+/** The same, as wide as its field. Of two widths, the stylesheet's order would pick `w-full`: one is given, never two. */
+const SELECT_CLASS = `${SELECT_LOOK} w-full`;
 
 const PER_NAMES: Readonly<Record<Period, PlainMessageKey>> = { day: "metric.perDay", week: "metric.perWeek", month: "metric.perMonth" };
 const BETTER_NAMES: Readonly<Record<Better, PlainMessageKey>> = { higher: "metric.higher", lower: "metric.lower", neither: "metric.neither" };
@@ -117,7 +119,7 @@ function TargetFields({
             <label htmlFor={perId} className="sr-only">
               {t("metric.targetPer")}
             </label>
-            <select id={perId} className={cx(SELECT_CLASS, "w-auto")} value={per} onChange={(event) => onPer(event.target.value as Period)}>
+            <select id={perId} className={SELECT_LOOK} value={per} onChange={(event) => onPer(event.target.value as Period)}>
               {PERIODS.map((period) => (
                 <option key={period} value={period}>
                   {t(PER_NAMES[period])}
