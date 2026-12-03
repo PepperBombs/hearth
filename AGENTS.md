@@ -37,11 +37,10 @@ of Hearth: public, MIT. The database file and secrets live outside it.
 family's numbers over time, in the build steps it lists. Steps 1 to 12 are
 built, `/` being Today (`packages/web/src/numbers`), which starts and logs
 offline (`src/session/device.tsx`), and Me's "Your data" downloading or
-deleting all of one's own numbers; step 13, the chat for numbers, is next.
-Money's data was moved into Wealth by migration 15, each personal space's
-GitHub Trending into its own page by 17, and 18 dropped the platform's
-last tables; the chat only talks until step 13 gives it tools. The history
-is in git.
+deleting all of one's own numbers. Money's data was moved into Wealth by
+migration 15, each personal space's GitHub Trending into its own page by
+17, and 18 dropped the platform's last tables. Step 13, the chat for
+numbers, is next: until then the chat only talks. The history is in git.
 
 ## Layout, and the notes to read before you touch it
 
