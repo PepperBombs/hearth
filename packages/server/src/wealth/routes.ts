@@ -32,7 +32,6 @@ import {
   wealthQuerySchema,
   type BalancesOnDay,
   type BalancesResponse,
-  type Currency,
   type Entry,
   type Metric,
   type Wealth,
@@ -49,9 +48,10 @@ import { checkDay, checkValue, requireChanger, requireLogger } from "../numbers/
 import { BY_HAND } from "../numbers/routes";
 import { balanceDays, flowTotals } from "../numbers/series";
 import { seenBudgets, seenMetric, seenMetrics } from "../numbers/seen";
-import { addEntry, closeMoneyNotices, deleteBudget, entryByKey, moneyNotices, rateOf, setBudget, setRate } from "../numbers/store";
+import { addEntry, closeMoneyNotices, deleteBudget, entryByKey, moneyNotices, setBudget, setRate } from "../numbers/store";
 import { monthFlows } from "./month";
-import { balanceOn, worthLine, worthOf, type AccountDays } from "./worth";
+import { netWorth } from "./net-worth";
+import { balanceOn } from "./worth";
 
 export type WealthRoutesOptions = {
   db: Db;
@@ -59,9 +59,6 @@ export type WealthRoutesOptions = {
   /** The time now, which each person's today is worked out from. */
   now: () => Date;
 };
-
-/** An account's currency: its metric's, which every account has. */
-const currencyOfAccount = (metric: Metric): Currency => metric.currency ?? "USD";
 
 /** Adds the routes to the application. Call it before the catch-all for unknown `/api` paths. */
 export function registerWealthRoutes(app: Hono<Env>, options: WealthRoutesOptions): void {
@@ -83,13 +80,15 @@ export function registerWealthRoutes(app: Hono<Env>, options: WealthRoutesOption
   const accountsOf = (viewer: string, spaceId: string) =>
     seenMetrics(db, { viewer, spaceId }).filter((metric) => metric.kind === "balance");
 
-  // A space's accounts, today's net worth and its line, and the month's spending and income, as the person sees them.
+  // A space's accounts, today's net worth and its line, and a month's spending and income, as the person sees them.
   app.get("/api/spaces/:spaceId/wealth", requireMember, (c) => {
-    const { range = "1y" } = readQuery(c, wealthQuerySchema);
+    const { range = "1y", month: asked } = readQuery(c, wealthQuerySchema);
     const user = c.get("user");
     const spaceId = c.req.param("spaceId");
     const today = localTime(timeZoneOf(user), now()).day;
-    const month = { from: monthStart(today), to: monthEnd(today) };
+    // The month asked, else the one the person's today is in.
+    const first = asked === undefined ? monthStart(today) : `${asked}-01`;
+    const month = { from: first, to: monthEnd(first) };
     const body: Wealth = db
       .transaction((): Wealth => {
         const membership = memberOf(user.id, spaceId);
@@ -97,29 +96,10 @@ export function registerWealthRoutes(app: Hono<Env>, options: WealthRoutesOption
         const metrics = seen.filter((metric) => metric.kind === "balance");
         // A group's Wealth is its owners', and theirs who see one of its accounts, Spending or Income.
         if (membership.role !== "owner" && seen.length === 0) throw notFound();
-        const rate = rateOf(db, spaceId);
-        const days = balanceDays(db, { viewer: user.id, spaceId, to: today });
-        const accounts = metrics.map((metric) => {
-          const balance = balanceOn(days.get(metric.id) ?? [], today);
-          return { metric, balance: balance?.value ?? null, day: balance?.day ?? null };
-        });
-        const { byCurrency, worth } = worthOf(
-          accounts.map((account) => ({ currency: currencyOfAccount(account.metric), balance: account.balance })),
-          currencyOf(user),
-          rate,
-        );
-        const lines: AccountDays[] = metrics.map((metric) => ({
-          metricId: metric.id,
-          currency: currencyOfAccount(metric),
-          days: days.get(metric.id) ?? [],
-        }));
+        const net = netWorth(db, { user, spaceId, accounts: metrics, today, range });
         return {
           today,
-          rate,
-          accounts,
-          byCurrency,
-          worth,
-          line: worth ? { range, currency: worth.currency, points: worthLine(lines, range, today, worth.currency, rate) } : null,
+          ...net,
           notices: membership.role === "owner" ? moneyNotices(db, spaceId) : [],
           month: {
             ...month,
@@ -128,7 +108,7 @@ export function registerWealthRoutes(app: Hono<Env>, options: WealthRoutesOption
               flowTotals(db, { viewer: user.id, spaceId, ...month }),
               seenBudgets(db, { viewer: user.id, spaceId }),
               currencyOf(user),
-              rate,
+              net.rate,
             ),
           },
         };

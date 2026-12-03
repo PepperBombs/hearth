@@ -45,5 +45,6 @@ export function family(db: Db = testDatabase()) {
     samsSpace: personal(sam.id),
     linsSpace: personal(lin.id),
     kimsSpace: personal(kim.id),
+    noasSpace: personal(noa.id),
   };
 }

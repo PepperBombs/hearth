@@ -1,15 +1,16 @@
 /**
- * The shell around every page: the sidebar, the top bar, the dashboard
- * while it is a stub (docs/quantified.md, "What goes"), with Wealth's and
- * GitHub Trending's cards, Settings' account, the phone's tab bar, and that
- * nothing reaches past a phone's edge, Wealth's and GitHub Trending's pages
- * included.
+ * The shell around every page: the sidebar, the top bar, Today at "/"
+ * (docs/quantified.md, "Pages", step 10) with its Net worth and GitHub
+ * Trending's card, Settings' account, the phone's tab bar, and that
+ * nothing reaches past a phone's edge, Wealth's, GitHub Trending's,
+ * Trends' and a metric's pages included. The sidebar's "Dashboard" and the
+ * tab bar's "Home" stay until step 15 brings the new shell.
  * Hearth has no apps since December 2026: no page lists any.
  */
 import { PERSONAL_SPACE, PHONE, expect, expectNothingPastTheEdge, sampleGithub, sampleWealth, sessionWithFamily, test } from "./fixtures.ts";
 
 test.describe("shell on a desktop", () => {
-  test("shows the sidebar, top bar and an empty dashboard", async ({ page, api }) => {
+  test("shows the sidebar, top bar and Today, offering what to track on a first visit", async ({ page, api }) => {
     await page.goto("/");
 
     const sidebar = page.getByRole("navigation", { name: "Main" });
@@ -21,38 +22,43 @@ test.describe("shell on a desktop", () => {
     await expect(sidebar.getByRole("button", { name: "Dark mode" })).toBeVisible();
     await expect(sidebar.getByRole("button", { name: /中文/ })).toBeVisible();
 
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
-    await expect(page).toHaveTitle("Dashboard · Hearth");
-    await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible();
-    await expect(page.getByText("Your numbers will show here. Until then, you can talk with your model in the chat.")).toBeVisible();
-    // GitHub Trending says what it is until the person turns it on.
+    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+    await expect(page).toHaveTitle("Today · Hearth");
+    // Nothing tracked yet: Today offers kinds to start with.
+    const start = page.getByTestId("start-card");
+    await expect(start.getByRole("heading", { name: "Start tracking" })).toBeVisible();
+    await expect(start.getByText("Only you see your numbers, unless you put one on a leaderboard.")).toBeVisible();
+    await expect(page.getByTestId("tile")).toHaveCount(0);
+    // Net worth, with no account yet; and GitHub Trending, which says what it is until the person turns it on.
+    await expect(page.getByTestId("wealth-card").getByText("Add your accounts to see your net worth over time.")).toBeVisible();
     await expect(page.getByTestId("github-card").getByText("New repositories on GitHub with the most stars, by day, week and month.")).toBeVisible();
 
     await expect(page.getByRole("navigation", { name: "Tabs" })).toBeHidden();
     expect(api.sessionRequests).toBe(1);
   });
 
-  test("the dashboard leads to Wealth, GitHub Trending and the chat; the Apps page is gone", async ({ page, api }) => {
+  test("Today leads to Wealth, GitHub Trending and the chat in the person's own space; the Apps page is gone", async ({ page, api }) => {
     api.setSession(sessionWithFamily());
     await page.goto("/");
-    // GitHub Trending's card, where the note that it comes back was: the person's own, turned off.
+    // GitHub Trending's card, at Today's foot: the person's own, turned off.
     const github = page.getByTestId("github-card");
     await github.getByRole("link", { name: "Open GitHub Trending" }).click();
     await expect(page).toHaveURL(/\/github$/);
     await expect(page.getByRole("heading", { level: 1, name: "GitHub Trending" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Turn on" })).toBeVisible();
     await page.goBack();
-    // Wealth's card, where Money's note was: the person's own, with no account yet.
+    // Net worth, where the stub's card of Wealth was: the person's own, with no account yet.
     const wealth = page.getByTestId("wealth-card");
+    await expect(wealth.getByRole("heading", { name: "Net worth" })).toBeVisible();
     await expect(wealth.getByText("Add your accounts to see your net worth over time.")).toBeVisible();
     await wealth.getByRole("link", { name: "Open Wealth" }).click();
     await expect(page).toHaveURL(/\/wealth$/);
     await expect(page.getByRole("heading", { level: 1, name: "Wealth" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "No accounts yet" })).toBeVisible();
     await page.goBack();
-    // In the top bar, on phones too, where there is no sidebar.
-    await page.getByRole("banner").getByRole("link", { name: "Chat" }).click();
-    await expect(page).toHaveURL(/\/chat$/);
+    // "Ask", in the top bar, on phones too, where there is no sidebar: the chat in the person's own space.
+    await page.getByRole("banner").getByRole("link", { name: "Ask" }).click();
+    await expect(page).toHaveURL(new RegExp(`/chat\\?space=${PERSONAL_SPACE}$`));
     await expect(page.getByRole("heading", { level: 1, name: "Chat" })).toBeVisible();
 
     // An address of the Apps page, kept from before, leads nowhere now.
@@ -148,7 +154,7 @@ test.describe("shell on a desktop", () => {
     await page.goto("/no/such/page");
     await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
     await page.getByRole("link", { name: "Go to the dashboard" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   });
 
   test("can be used from the keyboard, with a visible focus ring", async ({ page, api }) => {
@@ -175,8 +181,8 @@ test.describe("shell on a phone", () => {
     const tabs = page.getByRole("navigation", { name: "Tabs" });
     await expect(tabs).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden();
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Start tracking" })).toBeVisible();
 
     await expect(tabs.locator(":scope > *")).toHaveText(["Home", "Search", "Me"]);
     const targets = [
@@ -218,20 +224,32 @@ test.describe("shell on a phone", () => {
     await expectNothingPastTheEdge(page);
 
     await tabs.getByRole("link", { name: "Home" }).tap();
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
     await expect(tabs.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
   });
 
-  test("keeps every screen inside the edges, the dashboard's cards, Wealth with its month and GitHub Trending's lists too, in both languages", async ({ page, api }) => {
+  test("keeps every screen inside the edges, Today's tiles and cards, Trends, a metric's page, Wealth with its month and GitHub Trending's lists too, in both languages", async ({
+    page,
+    api,
+  }) => {
     api.wealth[PERSONAL_SPACE] = sampleWealth();
     api.github[PERSONAL_SPACE] = sampleGithub();
+    const [sleep] = api.giveSampleNumbers().metrics;
+    const spending = api.wealth[PERSONAL_SPACE].month.flows[0]!.metric;
     for (const locale of ["en", "zh"] as const) {
       api.setSession(sessionWithFamily({ locale, name: "A person with quite a long name indeed" }));
-      for (const path of ["/", "/wealth", "/github", "/settings", "/chat", "/no/such/page"]) {
+      const paths = ["/", "/trends", `/trends/${PERSONAL_SPACE}/${sleep!.id}`, `/trends/${PERSONAL_SPACE}/${spending.id}`, "/wealth", "/github", "/settings", "/chat", "/no/such/page"];
+      for (const path of paths) {
         await page.goto(path);
         await page.getByRole("heading", { level: 1 }).waitFor();
+        if (path === "/") await expect(page.getByTestId("tile")).toHaveCount(4);
+        if (path === "/") await expect(page.getByTestId("week-card").getByRole("listitem")).toHaveCount(2);
         if (path === "/") await expect(page.getByTestId("github-card").getByRole("link")).toHaveCount(4);
         if (path === "/") await expect(page.getByTestId("wealth-card").getByRole("img")).toBeVisible();
+        if (path === "/trends") await expect(page.getByTestId("trends").getByRole("listitem")).toHaveCount(4);
+        if (path.endsWith(sleep!.id)) await expect(page.getByTestId("metric-year").getByRole("img")).toBeVisible();
+        if (path.endsWith(spending.id)) await expect(page.getByTestId("by-category")).toBeVisible();
+        if (path === "/settings") await expect(page.getByTestId("rest-days").locator("li[data-rest]")).toHaveCount(2);
         if (path === "/github") await expect(page.getByTestId("github-lists").getByRole("listitem")).toHaveCount(3);
         if (path === "/wealth") await expect(page.getByTestId("worth-total")).toBeVisible();
         // The month's spending against its budget, and what was spent outside budgets.

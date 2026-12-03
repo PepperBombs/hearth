@@ -5,13 +5,16 @@
  * halves really fit: the session, saving preferences, the security headers
  * the server sends, the screen for someone who was not invited, Wealth's
  * accounts in dollars and yuan with net worth ≈ at the rate, Lin's
- * spending in yuan against its budget in both languages, the only person
- * in a group leaving it, which deletes it with everything in it, and the
- * service worker. Hearth has no apps since December 2026
+ * spending in yuan against its budget in both languages, Lin logging her
+ * weight on her phone in two taps on her own today in Asia/Shanghai, the
+ * only person in a group leaving it, which deletes it with everything in
+ * it, and the service worker. Hearth has no apps since December 2026
  * (docs/quantified.md); GitHub Trending, Hearth's own since step 8, is
  * tried in github.spec.ts.
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { PHONE } from "./fixtures.ts";
+import { dayIn } from "./numbers-stand-in.ts";
 import { GUEST_URL, MEMBER_EMAIL, MEMBER_URL, OWNER_EMAIL, SERVER_VERSION } from "./servers.ts";
 
 // The tests share one person's saved preferences, so they run in order.
@@ -54,9 +57,10 @@ test("the owner gets the shell, with nothing blocked by the server's security he
   // The owner's days follow the zone of the first browser they used, as the server knows it.
   await expect.poll(async () => (await sessionOf(request)).user.timeZone).toBe("UTC");
 
-  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Nothing here yet" })).toBeVisible();
+  // The owner tracks nothing yet: Today offers what to start with.
+  await expect(page.getByRole("heading", { name: "Start tracking" })).toBeVisible();
   // The script that sets the theme before first paint ran, despite inline scripts being forbidden.
   await expect(page.locator("html")).toHaveAttribute("data-theme", /^(light|dark)$/);
 
@@ -168,7 +172,7 @@ test("the owner updates two accounts, in dollars and yuan, and sees net worth �
     expect(now.rate).toBe(7.2);
     expect(now.worth).toEqual(expect.objectContaining({ currency: "USD", total: 235000, approximate: true }));
 
-    // The dashboard's card says the same.
+    // Today's "Net worth" says the same.
     await page.goto("/");
     await expect(page.getByTestId("wealth-card").getByText("≈ $2,350.00 at 7.2")).toBeVisible();
     expect(problems).toEqual([]);
@@ -296,6 +300,116 @@ test("Lin logs spending in yuan with a category, and sees the month against its 
   }
 });
 
+test("Lin, whose days follow Asia/Shanghai, logs her weight on her phone in two taps and a number, on her own today, in both languages", async ({
+  request,
+  browser,
+  playwright,
+}) => {
+  test.setTimeout(90_000);
+  const zone = "Asia/Shanghai";
+  // A name of its own, so that a group an earlier run left on a reused server is not taken for this one.
+  const groupName = `Today family ${Date.now().toString(36)}`;
+  const linApi = await playwright.request.newContext({ baseURL: MEMBER_URL });
+  // Her phone keeps her zone; the config's browsers are in UTC.
+  const linContext = await browser.newContext({ ...PHONE, baseURL: MEMBER_URL, timezoneId: zone });
+  const linPage = await linContext.newPage();
+  const problems = watchForProblems(linPage);
+  let groupId = "";
+  let linId = "";
+  let linsSpace = "";
+  let before: { locale: string; timeZone: string | null } | null = null;
+  // What she tracked before this test, which it leaves alone.
+  let had: Set<string> | null = null;
+  type TodayNow = { today: string; tiles: { metric: { id: string; kind: string; name: string | null } }[] };
+  const todayOfLin = async () => (await (await linApi.get("/api/today")).json()) as TodayNow;
+  const entriesOf = async (metricId: string) =>
+    ((await (await linApi.get(`/api/spaces/${linsSpace}/metrics/${metricId}/entries`)).json()) as { entries: { day: string; value: number }[] })
+      .entries;
+
+  try {
+    // Lin comes onto the server by the owner's invitation to a group (at once, if an earlier test introduced her).
+    const created = await request.post("/api/spaces", { data: { name: groupName } });
+    expect(created.status()).toBe(201);
+    groupId = ((await created.json()) as { id: string }).id;
+    expect((await request.post(`/api/spaces/${groupId}/members`, { data: { email: MEMBER_EMAIL } })).status()).toBe(200);
+    const linSession = (await (await linApi.get("/api/session")).json()) as SessionNow & { user: { locale: string } };
+    linId = linSession.user.id;
+    linsSpace = linSession.spaces.find((space) => space.kind === "personal")!.id;
+    before = { locale: linSession.user.locale, timeZone: linSession.user.timeZone };
+    // Her days follow Asia/Shanghai, as Me would set it, and she reads Hearth in English to begin with.
+    expect((await linApi.patch("/api/me", { data: { locale: "en", timeZone: zone } })).status()).toBe(200);
+    // Her today, worked out as the server does it: the date in her zone. Her midnight may pass while the test runs.
+    const herDays = [dayIn(zone)];
+    const first = await todayOfLin();
+    had = new Set(first.tiles.map((tile) => tile.metric.id));
+    herDays.push(dayIn(zone));
+    expect(herDays).toContain(first.today);
+    // This test counts on Lin tracking nothing yet.
+    expect(first.tiles).toEqual([]);
+
+    // Her first visit: Today offers what to start with, and she starts with Weight.
+    await linPage.goto("/");
+    await expect(linPage.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+    await linPage.getByTestId("start-card").getByRole("button", { name: "Weight", exact: true }).tap();
+    const notLogged = linPage.getByRole("region", { name: "Not logged yet" });
+    await expect(notLogged.getByTestId("tile")).toHaveCount(1);
+
+    // Two taps and a number: the tile, which opens its sheet with the keypad's field focused, and Log.
+    await notLogged.getByRole("button", { name: "Log Weight" }).tap();
+    const sheet = linPage.getByRole("dialog", { name: "Log Weight" });
+    await expect(sheet.getByLabel("Kilograms")).toBeFocused();
+    await linPage.keyboard.type("70.5");
+    await sheet.getByRole("button", { name: "Log", exact: true }).tap();
+    await expect(sheet).toBeHidden();
+    await expect(linPage.getByText("Logged.", { exact: true })).toBeVisible();
+    const logged = linPage.getByRole("region", { name: "Logged today" });
+    await expect(logged.getByTestId("tile")).toContainText("70.5 kg");
+    await expect(notLogged).toHaveCount(0);
+    // As the server keeps it: 70.5 kg on her today in Asia/Shanghai, not on the server's or the config's.
+    const weight = (await todayOfLin()).tiles[0]!.metric;
+    expect(weight.kind).toBe("weight");
+    herDays.push(dayIn(zone));
+    const [entry] = await entriesOf(weight.id);
+    expect(entry?.value).toBe(70.5);
+    expect(herDays).toContain(entry?.day);
+
+    // In Chinese: the sheet starts at what she logged, selected, so that the number she types takes its place.
+    expect((await linApi.patch("/api/me", { data: { locale: "zh" } })).status()).toBe(200);
+    await linPage.reload();
+    await expect(linPage.getByRole("heading", { level: 1, name: "今天" })).toBeVisible();
+    const zhLogged = linPage.getByRole("region", { name: "今天已记录" });
+    await expect(zhLogged.getByTestId("tile")).toContainText("70.5 千克");
+    await zhLogged.getByRole("button", { name: "记录体重" }).tap();
+    const zhSheet = linPage.getByRole("dialog", { name: "记录体重" });
+    await expect(zhSheet.getByLabel("千克")).toBeFocused();
+    await expect(zhSheet.getByLabel("千克")).toHaveValue("70.5");
+    await linPage.keyboard.type("70.2");
+    await zhSheet.getByRole("button", { name: "记录", exact: true }).tap();
+    await expect(zhSheet).toBeHidden();
+    await expect(linPage.getByText("已记录。", { exact: true })).toBeVisible();
+    // A day keeps the weight logged last.
+    await expect(zhLogged.getByTestId("tile")).toContainText("70.2 千克");
+    herDays.push(dayIn(zone));
+    expect((await entriesOf(weight.id)).map(({ value }) => value)).toEqual([70.2, 70.5]);
+    expect(problems).toEqual([]);
+  } finally {
+    // Put things back for whoever runs next: what she started with its history, her language and zone, and the group.
+    if (linsSpace && had) {
+      for (const tile of (await todayOfLin()).tiles) {
+        if (had.has(tile.metric.id)) continue;
+        await linApi.delete(`/api/spaces/${linsSpace}/metrics/${tile.metric.id}`, { data: { confirm: tile.metric.name ?? tile.metric.kind } });
+      }
+    }
+    // A zone is never unset: one she had none of goes back to UTC, which the config's browsers give her at once anyway.
+    if (before) await linApi.patch("/api/me", { data: { locale: before.locale, timeZone: before.timeZone ?? "UTC" } });
+    if (groupId && linId) await request.delete(`/api/spaces/${groupId}/members/${linId}`);
+    // The owner, alone in it now, leaves it, which deletes it.
+    if (groupId) await request.delete(`/api/spaces/${groupId}/members/${(await sessionOf(request)).user.id}`, { data: { confirm: groupName } });
+    await linContext.close();
+    await linApi.dispose();
+  }
+});
+
 test("the only person in a group leaves it once they have typed its name, and the group goes with everything in it", async ({ page, request }) => {
   test.setTimeout(60_000);
   const stamp = Date.now().toString(36);
@@ -370,7 +484,7 @@ test.describe("installed", () => {
   test("the service worker installs from the real server and leaves /api alone", async ({ page }) => {
     const problems = watchForProblems(page);
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
 
     const cached = await page.evaluate(async () => {
@@ -386,7 +500,7 @@ test.describe("installed", () => {
     const session = page.waitForResponse((response) => response.url().endsWith("/api/session"));
     await page.reload();
     expect((await session).fromServiceWorker()).toBe(false);
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
     expect(problems).toEqual([]);
   });
 });

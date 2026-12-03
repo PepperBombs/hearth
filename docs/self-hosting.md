@@ -313,8 +313,8 @@ for going back after a failed switch. They are not a backup: see step 9.
 
 - `curl http://127.0.0.1:4310/api/health` on the server answers
   `{"ok":true,...}`.
-- Opening your hostname in a browser shows the Cloudflare sign-in, then the
-  Hearth dashboard.
+- Opening your hostname in a browser shows the Cloudflare sign-in, then
+  Hearth's Today page.
 - Opening it in a private window with a different email address is refused by
   Cloudflare.
 

@@ -205,7 +205,7 @@ function WorthCard({ space, wealth, onUpdate, onAdd }: { space: Space; wealth: W
         <div className="flex flex-col gap-3">
           {worth ? (
             <>
-              <p className="num text-3xl font-semibold" data-testid="worth-total">
+              <p className="num text-xl font-semibold" data-testid="worth-total">
                 {worth.approximate && wealth.rate !== null
                   ? t("wealth.approx", { amount: formatMoney(worth.total, worth.currency, locale), rate: formatRate(wealth.rate, locale) })
                   : formatMoney(worth.total, worth.currency, locale)}
@@ -281,7 +281,7 @@ function HistoryCard({ wealth, range, onRange, loading }: { wealth: Wealth; rang
               })}
               formatValue={(value) => formatMoney(value, line.currency, locale)}
               formatDay={day}
-              labels={{ values: t("wealth.chartValues"), day: t("wealth.chartDay"), value: t("wealth.netWorth") }}
+              labels={{ values: t("chart.valuesByDay"), period: t("chart.day"), value: t("wealth.netWorth") }}
             />
           </div>
         ) : (

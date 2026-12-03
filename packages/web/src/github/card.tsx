@@ -1,11 +1,11 @@
 /**
- * GitHub Trending's card on the stub (docs/quantified.md, step 8): once the
- * person has turned it on, the first five of their own range, of every
- * language, and "Updated N min ago", the run going on, or the failure;
- * before that, what it is. Either way it opens `/github`, which the
- * sidebar does not list until the new shell (step 15). Today takes it over
- * in step 10. Showing it is a look, as the page is: a run that is due is
- * asked for.
+ * GitHub Trending's card at the foot of Today (docs/quantified.md, step 8,
+ * on the stub until Today took it over in step 10), in the person's own
+ * space alone: once they have turned it on, the first five of their own
+ * range, of every language, and "Updated N min ago", the run going on, or
+ * the failure; before that, what it is. Either way it opens `/github`,
+ * which the sidebar does not list until the new shell (step 15). Showing it
+ * is a look, as the page is: a run that is due is asked for.
  */
 import type { Space } from "@hearth/shared";
 import { ArrowRight, Star, TrendingUp } from "lucide-react";

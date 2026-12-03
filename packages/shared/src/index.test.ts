@@ -39,7 +39,13 @@ import {
   INCOME_CATEGORIES,
   SPENDING_CATEGORIES,
   leaveGroupRequestSchema,
+  MAX_REST_DAYS,
+  MAX_REST_RUNS,
   myEntriesSchema,
+  newRestDaysRequestSchema,
+  REST_REASONS,
+  restDayListSchema,
+  todaySchema,
   rateRequestSchema,
   wealthQuerySchema,
   wealthSchema,
@@ -546,9 +552,125 @@ describe("numbers", () => {
       from: "2026-11-30",
       to: "2026-12-06",
       periods: [{ start: "2026-11-30", value: 3150, mean: 450, days: 7, met: null, daysMet: 5 }],
+      summary: { average: 450, days: 7, daysMet: 5 },
+      streak: { per: "day", current: 9, best: 12 },
     };
     expect(dayValuesSchema.parse(values)).toEqual(values);
     expect(accepts(dayValuesSchema, { ...values, periods: [{ ...values.periods[0], days: -1 }] })).toBe(false);
+    // Streaks and the days added up whole came with step 10, by the target's period.
+    for (const key of ["summary", "streak"] as const) expect(accepts(dayValuesSchema, without(values, key)), key).toBe(false);
+    expect(accepts(dayValuesSchema, { ...values, summary: { average: null, days: 0, daysMet: null } })).toBe(true);
+    for (const streak of [{ per: "year", current: 1, best: 1 }, { per: "week", current: -1, best: 0 }, { per: "month", current: 1.5, best: 2 }]) {
+      expect(accepts(dayValuesSchema, { ...values, streak }), JSON.stringify(streak)).toBe(false);
+    }
+  });
+});
+
+describe("today and rest days", () => {
+  const metric = {
+    id: "k-3f9x2q7ab4",
+    kind: "sleep",
+    name: null,
+    unit: null,
+    daily: "sum",
+    better: "higher",
+    target: 450,
+    targetPer: "day",
+    color: "purple",
+    model: "log",
+    position: 0,
+    archivedAt: null,
+    createdAt: "2026-12-01T04:00:00.000Z",
+    updatedAt: "2026-12-01T04:00:00.000Z",
+    currency: null,
+    account: null,
+    seenBy: "members",
+    loggers: "members",
+    people: [],
+  };
+  const day = (start: string, value: number) => ({ start, value, mean: value, days: 1, met: value >= 450, daysMet: value >= 450 ? 1 : 0 });
+  const today = {
+    today: "2026-12-06",
+    spaceId: "space-1",
+    tiles: [
+      {
+        metric,
+        value: null,
+        days: [day("2026-12-04", 480), day("2026-12-05", 420)],
+        period: null,
+        last: 420,
+        streak: { per: "day", current: 0, best: 9 },
+      },
+    ],
+    notLogged: ["k-3f9x2q7ab4"],
+    wealth: {
+      accounts: 2,
+      rate: 7.2,
+      worth: { currency: "CNY", assets: 1_920_00, debts: 0, total: 1_920_00, approximate: true },
+      line: { range: "3m", currency: "CNY", points: [{ day: "2026-12-06", value: 1_920_00 }] },
+    },
+    thisWeek: [
+      { kind: "average", metricId: "k-3f9x2q7ab4", mean: 414, lastWeek: 438 },
+      { kind: "onTarget", metricId: "k-3f9x2q7ab4", daysMet: 5, days: 7 },
+    ],
+  };
+
+  it("reads Today in one answer: the tiles, those not logged today, net worth and This week", () => {
+    expect(todaySchema.parse(today)).toEqual(today);
+    // Nothing yet: no account, and net worth 0 in the person's currency with no points.
+    const none = {
+      ...today,
+      tiles: [],
+      notLogged: [],
+      wealth: {
+        accounts: 0,
+        rate: null,
+        worth: { currency: "USD", assets: 0, debts: 0, total: 0, approximate: false },
+        line: { range: "3m", currency: "USD", points: [] },
+      },
+      thisWeek: [],
+    };
+    expect(todaySchema.parse(none)).toEqual(none);
+    // Two currencies and no rate: no total, and no line.
+    const unadded = { ...today, wealth: { accounts: 2, rate: null, worth: null, line: null } };
+    expect(todaySchema.parse(unadded)).toEqual(unadded);
+    for (const key of ["value", "days", "period", "last", "streak"] as const) {
+      expect(accepts(todaySchema, { ...today, tiles: [without(today.tiles[0]!, key)] }), key).toBe(false);
+    }
+    for (const line of [
+      { kind: "best", metricId: "k-3f9x2q7ab4", mean: 1, lastWeek: null },
+      { kind: "average", metricId: "k-3f9x2q7ab4", mean: 1 },
+      { kind: "onTarget", metricId: "k-3f9x2q7ab4", daysMet: 1, days: 0 },
+    ]) {
+      expect(accepts(todaySchema, { ...today, thisWeek: [line] }), JSON.stringify(line)).toBe(false);
+    }
+    // At most three lines.
+    const line = today.thisWeek[0]!;
+    expect(accepts(todaySchema, { ...today, thisWeek: [line, line, line] })).toBe(true);
+    expect(accepts(todaySchema, { ...today, thisWeek: [line, line, line, line] })).toBe(false);
+    expect(accepts(todaySchema, { ...today, wealth: without(today.wealth, "accounts") })).toBe(false);
+  });
+
+  it("adds a run of rest days for every metric or one, with a reason or none, on days that exist", () => {
+    expect(newRestDaysRequestSchema.parse({ from: "2026-12-04", to: "2026-12-05" })).toEqual({ from: "2026-12-04", to: "2026-12-05" });
+    const ill = { from: "2026-12-04", to: "2026-12-05", metricId: "k-3f9x2q7ab4", reason: "ill" };
+    expect(newRestDaysRequestSchema.parse(ill)).toEqual(ill);
+    expect(REST_REASONS).toEqual(["ill", "travel"]);
+    for (const body of [
+      { from: "2026-12-04" },
+      { from: "2026-12-04", to: "2026-02-30" },
+      { ...ill, reason: "holiday" },
+      { ...ill, reason: null },
+      { ...ill, metricId: "" },
+      { ...ill, metricId: null },
+      { ...ill, days: 2 },
+    ]) {
+      expect(accepts(newRestDaysRequestSchema, body), JSON.stringify(body)).toBe(false);
+    }
+    const kept = { id: "r-4h8k2m9q1x", from: "2026-12-04", to: "2026-12-05", metricId: null, reason: null, createdAt: "2026-12-06T04:00:00.000Z" };
+    expect(restDayListSchema.parse({ restDays: [kept] })).toEqual({ restDays: [kept] });
+    expect(accepts(restDayListSchema, { restDays: [{ ...kept, reason: "holiday" }] })).toBe(false);
+    expect([MAX_REST_RUNS, MAX_REST_DAYS]).toEqual([50, 366]);
   });
 });
 

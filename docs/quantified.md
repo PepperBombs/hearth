@@ -502,7 +502,8 @@ means for this design.
   Apple Health sent a value, only its entries count, so the phone and the
   hand never add up twice.
 - **A streak.** Days in a row that met the target or, with none, that have a
-  value (weeks, for a weekly target); **a rest day** is skipped.
+  value (weeks or months, for a target per week or per month); **a rest
+  day** is skipped.
 - **An account** is a metric of kind Balance with a type and a currency;
   **net worth** is a space's balances added up, ≈ in the viewer's currency
   at the space's **rate**, never across spaces; **who sees it** says, for a
@@ -574,6 +575,21 @@ rewrite.
 nor counts in it. Today breaks nothing until it ends, and logging a missed
 day later mends the streak, so a broken run never feels final.
 
+- What counts is the periods of the target, where one way is better (days,
+  weeks from Monday, months from the 1st), else the days with a value, over
+  the metric's whole history up to the person's today, in their own zone
+  (`src/numbers/streaks.ts`): nothing after today counts, whatever days a
+  page reads.
+- A period is judged by its days that are not rest days, whose values never
+  count. One that did not meet its target is skipped when it holds a rest
+  day or is the current one (today, this week, this month), and breaks the
+  run otherwise; a target where neither way is better counts the days with
+  a value.
+- A rest day is for every metric of the person's own space or for one, and
+  their own: a group's metric has none, and nobody else's rest days touch
+  theirs. `current` is the run the current period is in or follows, 0 once
+  a period after it broke it; `best` the longest up to today.
+
 **Money** ("Wealth" has the rest). Spending and Income add up; a Balance is
 one metric per account, its day's value the last balance written, negative
 for a loan as in Money; net worth is the sum of a space's balances, worked
@@ -596,9 +612,9 @@ owner, and one whose writer left shows as by "a former member" /
 **Logging in seconds.** Today's tiles show each metric's name, today's
 value against its target, the last seven days and the streak. A tap opens
 the sheet, whose number field is focused inside the tap's own handler,
-after `flushSync`, as `pages/chat.tsx` focuses its box, so that iOS raises
-the keypad (`inputmode="decimal"`); it holds the last value, selected, in
-the person's units. Chips: "Same as yesterday (7.5 h)" /
+after `flushSync` (`openSheet` in `packages/web/src/numbers/sheet.tsx`),
+so that iOS raises the keypad (`inputmode="decimal"`); it holds the last
+value, selected, in the person's units. Chips: "Same as yesterday (7.5 h)" /
 "和昨天一样（7.5 小时）" and "Yesterday" / "昨天"; then "Log" / "记录". Mood
 is five faces, a tap each; a count of one's own (cups, pages) adds one on
 the tile, with Undo for five seconds; spending opens in the person's
@@ -653,6 +669,66 @@ as icon colours, 3:1 in light and dark; the band is `--hearth-accent-soft`,
 better and worse `--hearth-up` and `--hearth-down`. Any new token joins
 that test in both themes. "A · Clean" keeps its one accent: a metric's
 colour marks its line and icon.
+
+**As built (step 9).** Where the text above was silent or out of date:
+
+- The charts are `chart.tsx` (the figure each is drawn in, and a target's
+  marks), `line-chart.tsx`, `bar-chart.tsx`, `year-dots.tsx` and
+  `sparkline.tsx` in `packages/web/src/numbers/`; `describe.ts` gives
+  them their words (a metric's name; a title with its span, "Sleep from
+  Nov 4, 2026 to Dec 3, 2026" / "2026年11月4日 至 2026年12月3日 的睡眠";
+  "Values by day" / "每天的数值"; and the sentence a screen reader hears:
+  the lowest, highest and latest value, the target, and how many days,
+  weeks or months met it), and `units.ts` the person's units. A table has
+  a third column, "On target" / "达标", where a target says which values
+  met it. On a card or a tile (a sparkline always), the title and the
+  table are for screen readers alone.
+- Each point sits at its day, not at its place in the list, so a line
+  with days missing is drawn true; Wealth's line, whose days are uneven,
+  is now drawn true too, in the accent over its tint, as before.
+- The band is above a target where higher is better and below it where
+  lower is; where neither is, the target's dashed line is drawn alone.
+  That line is the third text colour, so that it shows on the band and
+  off it. No token was added: the contrast test holds a metric's colour
+  on the band, the target's line, and Wealth's accent on its tint, at 3:1
+  in both themes. A chart says on or off target by the band, and a year
+  of dots by shape: a dot for a day on target, or with a value where
+  there is no target, a ring for one off it, a small grey dot for a day
+  with none (the grid, not held to 3:1). `--hearth-up` and `--hearth-down`
+  are left for the numbers that compare, on Today and Trends.
+- No chart has a value axis: its table and its sentence give the values,
+  and under a line or bars stand its first and last days. A year of dots
+  names its months over their columns, every other month on a narrow
+  screen. A chart with no values says so under its image, "No values
+  yet." / "还没有数值。", with no empty table to open, nor one for screen
+  readers on a card or a tile. Bars leave room past the longest, below
+  zero as above it, so none ends at the image's edge as if cut off there.
+- The number sheet is `NumberSheet`. It takes the metric, the person's
+  today, the last value and yesterday's from its page, which names its
+  dialog with `numberSheetLabel` ("Log Sleep" / "记录睡眠"). `openSheet`
+  opens any sheet from a tap; Wealth's "Log spending" and "Log income"
+  open the money form through it. The chat's box stopped using
+  `flushSync` in step 2, so "Logging in seconds" now names `openSheet`.
+  A count of one's own adding one on its tile, with Undo, is the tile's,
+  and comes with Today in step 10. On a phone its chips are 44px tall
+  at the least, as its buttons are, since one tap on "Same as yesterday"
+  logs (the kit's `tall` chip; a row of choices keeps 36px), and grow
+  with their words where those wrap.
+- Sleep's chip for a night missed is "The night before last" / "前晚",
+  since its today is "Last night"; every other kind's is "Yesterday" /
+  "昨天". "Same as yesterday" logs for today alone, and is offered only
+  where one entry may hold yesterday's value (a day's entries can come to
+  more); a mood has none: each face is one tap already, and the face of
+  the last mood is the one focused. Left as it was, the last value the
+  sheet opened with is sent exactly as it was kept, not as rounded for
+  the field, nor a newer one the page read while it was open. The line
+  that names the day describes the field and the faces, so the field says
+  its day when "Yesterday" gives it the focus back. What is typed is read
+  in the person's units, with a decimal comma, full-width digits or
+  grouping, and refused before it is sent when it is not a number, not
+  whole where the kind wants one, or outside the kind's range; a value
+  nothing converts keeps every digit, up to 999,999,999,999 of one's own.
+  The sheet sends the day alone, no `at`.
 
 **Where each part runs.** Hearth's own server code:
 `packages/server/src/numbers/` (`store.ts`, `seen.ts`, `leaderboard.ts`,
@@ -1615,17 +1691,35 @@ DROP TABLE space_apps;
 -- Migration 19: days a person rests, which their streaks skip; only in their personal space.
 CREATE TABLE rest_days (
   space_id   TEXT NOT NULL,
-  id         TEXT NOT NULL,
+  id         TEXT NOT NULL,                        -- 'r-' and 10 of [a-z0-9]
   created_by TEXT NOT NULL,
   metric_id  TEXT,                                 -- NULL: every metric
   from_day   TEXT NOT NULL CHECK (date(from_day) IS from_day),
   to_day     TEXT NOT NULL CHECK (date(to_day) IS to_day AND to_day >= from_day),
+  reason     TEXT CHECK (reason IS NULL OR length(reason) BETWEEN 1 AND 16),  -- 'ill', 'travel'; NULL: none
   created_at TEXT NOT NULL,
   PRIMARY KEY (space_id, id),
   FOREIGN KEY (space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE,
   FOREIGN KEY (space_id, metric_id) REFERENCES metrics (space_id, id) ON DELETE CASCADE
 ) STRICT;
+
+-- A person's rest days are in their own space: never a group's, nor anyone else's.
+CREATE TRIGGER rest_days_personal BEFORE INSERT ON rest_days
+  WHEN NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND kind = 'personal' AND created_by = NEW.created_by)
+BEGIN
+  SELECT RAISE(ABORT, 'Rest days are in their person''s own space alone.');
+END;
+CREATE TRIGGER rest_days_keep_space BEFORE UPDATE OF space_id, created_by ON rest_days
+  WHEN NEW.space_id IS NOT OLD.space_id OR NEW.created_by IS NOT OLD.created_by
+BEGIN
+  SELECT RAISE(ABORT, 'Rest days keep their space and their person.');
+END;
 ```
+
+**As built (step 10).** Migration 19 is `rest-days`, as printed above,
+which adds to the first sketch the `reason` the page's "Ill" and
+"Travelling" need, and the two triggers that keep rest days in their
+person's own space, as migration 16's keep GitHub Trending in one.
 
 ```sql
 -- Migration 20: a person's metric on a group's leaderboard, read live (docs/quantified.md).
@@ -1871,16 +1965,16 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `GET /api/spaces/:spaceId/people` | an owner of the group | `{ members, invitations, held }` (steps 2 to 5), then `{ members, invitations, metrics }` (from step 6, whose migration 15 leaves no Money unmoved): members with their addresses, pending invitations, how many of Money's rows the group holds, then how many metrics, for the dialog that deletes it. 403 for a member, 404 for anyone else (step 2). |
 | `GET /api/spaces/:spaceId/my-entries` | a member of the group | `{ count }`: the entries they logged in its Wealth, for the tick of "Leaving a group". 409 for a personal space. |
 | `PATCH /api/me` | anyone | Also takes `timeZone`, `units`, `jin`, `currency` and `leaderboardsHidden`; all are in the session's user. |
-| `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; "This week". |
+| `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; "This week". As built (step 10): `{ today, spaceId, tiles, notLogged, wealth, thisWeek }`, in their own zone and their own space alone; a tile for each open metric but Wealth's kinds (accounts are "Net worth", Spending and Income Wealth's page), with the current period of its target and the value logged last; net worth as their own space's Wealth gives it, with its line over 3 months; "This week" a tile's daily mean against last week's, then its days on a target per day, of its days with a value. GitHub Trending's card keeps its own request. |
 | `GET /api/spaces/:spaceId/metrics` | a member | The space's metrics, through `SEEN`. |
 | `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them, and a `name` for My own. Left out: the kind's name and way that is better, no target, a target per day, the colour fewest of the space's open metrics have, Log only. Returns `{ id }`; 409 at 100 metrics. Step 5 takes the fields up to `model` and refuses Wealth's kinds and any kind in a group (400 at `kind`); step 6 adds the rest and Balance, which needs a `name` and its `currency`; step 7 Spending and Income, which take neither a `currency` nor an `account`, since each entry keeps its own currency. |
 | `PATCH /api/spaces/:spaceId/metrics/:metricId` | as above | Its name (null: the kind's again, but for My own), target and what it is per, which way is better, colour, model level, position, who sees and logs it; archived or not (archiving takes it off every leaderboard). Never its kind or how its day adds up. |
 | `DELETE /api/spaces/:spaceId/metrics/:metricId` | as above | With its whole history; `{ confirm }` is its name, or for one with no name of its own (shown by its kind's, in the reader's language) its kind, such as `sleep`; without it, or with anything else, 409 `confirm_required`. |
 | `POST /api/spaces/:spaceId/metrics/:metricId/entries` | who may log it | `{ key, day, at?, value, currency?, tag?, note? }`. 201 with the entry, which carries its `currency`; the same `key` again answers 200 with the entry kept; a `key` another person used, 409. `currency` is for Spending and Income alone (step 7), the writer's own (`users.currency`, else by their language) when left out; a balance's is its account's, and any other kind is refused one (400 at `currency`). |
 | `GET /api/spaces/:spaceId/metrics/:metricId/entries` | who sees it | `from`, `to`, both optional: at most 1000 entries, newest first (by day, then as written). |
-| `PATCH`, `DELETE /api/spaces/:spaceId/entries/:entryId` | its writer, or an owner of the group | Changes (`{ day?, at?, value?, tag?, note? }`, checked as a new entry is, the day against its writer's today) or deletes one. |
-| `GET /api/spaces/:spaceId/metrics/:metricId/days` | who sees it | `from`, `to`, `by` (`day`, `week`, `month`): each period with a value, weeks and months read whole (the range grows to the Monday before and the Sunday after, or to the months' first and last days), with its value and daily mean rounded to a thousandth, its days with a value, whether it met a target per that period (`met`) and how many of its days met one per day (`daysMet`); streaks from step 10. At most 3,700 periods. |
-| `GET /api/spaces/:spaceId/wealth` | who sees any of its accounts, Spending or Income | Its accounts with today's balances, net worth ≈ with assets and debts, the line over `range` (`3m`, `1y`, `all`), the rate, for owners the move's notice, and (step 7) `month`: the viewer's month, each open Spending and Income they see with its total and categories, and Spending's budgets and what was spent outside them, each amount in each currency and summed. |
+| `PATCH`, `DELETE /api/spaces/:spaceId/entries/:entryId` | its writer, or an owner of the group | Changes (`{ day?, at?, value?, currency?, tag?, note? }`, checked as a new entry is, the day against its writer's today) or deletes one. `currency` is for Spending and Income alone, as a new entry's (step 10, whose metric page changes an amount and its currency together); any other kind is refused one (400 at `currency`). |
+| `GET /api/spaces/:spaceId/metrics/:metricId/days` | who sees it | `from`, `to`, `by` (`day`, `week`, `month`): each period with a value, weeks and months read whole (the range grows to the Monday before and the Sunday after, or to the months' first and last days), with its value and daily mean rounded to a thousandth, its days with a value, whether it met a target per that period (`met`) and how many of its days met one per day (`daysMet`); from step 10, the days read added up whole (`summary`: `average`, `days`, `daysMet`, a metric's "Average" and "On target") and its `streak` (`per`, `current`, `best`), counted over its whole history up to the viewer's today, whatever the days read. At most 3,700 periods. |
+| `GET /api/spaces/:spaceId/wealth` | who sees any of its accounts, Spending or Income | Its accounts with today's balances, net worth ≈ with assets and debts, the line over `range` (`3m`, `1y`, `all`), the rate, for owners the move's notice, and (step 7) `month`: the viewer's month, each open Spending and Income they see with its total and categories, and Spending's budgets and what was spent outside them, each amount in each currency and summed. From step 10, `month` (`2026-11`) asks for another month than the viewer's, for a Spending's or an Income's page; its budgets are those of now, since budgets keep no history. |
 | `GET /api/spaces/:spaceId/balances` | a member | `day`: what each account they see held at the end of it, which "Update balances" starts from. |
 | `POST /api/spaces/:spaceId/balances` | who may log each account | `{ day, balances: [{ metricId, value, key }] }`: "Update balances", one entry per account, all or none. |
 | `PUT /api/spaces/:spaceId/rate` | an owner | `{ cnyPerUsd }`, or `null` for none. |
@@ -1891,7 +1985,7 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `PUT /api/spaces/:spaceId/github` | as above | `{ on, languages }`, written as an UPDATE, then an INSERT where it changed nothing, in one immediate transaction (step 8: the test that reads the source finds an INSERT's space in `VALUES (...)` at its end, which `ON CONFLICT` would follow); `INSERT OR REPLACE` would delete the row, and the Hide list and range with it. Answers as the `GET`. |
 | `PUT`, `DELETE /api/spaces/:spaceId/github/hidden/:githubId` | as above | Hides a repository (`{ fullName }`, an owner/name GitHub could have given), or shows it again; both 204. 409 at `hidden` when 1000 are hidden, at `on` before it was first turned on. |
 | `PATCH /api/spaces/:spaceId/github/me` | as above | `{ range?, hideDescriptions? }`, at least one; 204. 409 at `on` before it was first turned on. |
-| `GET`, `POST`, `DELETE /api/me/rest-days` | anyone | Their rest days: `{ from, to, metricId? }`. |
+| `GET`, `POST /api/me/rest-days`, `DELETE /api/me/rest-days/:restDayId` | anyone | Their rest days, the latest first: `{ from, to, metricId?, reason? }`, both days included, before or after today, for one metric of their own space or every one, `reason` `ill` or `travel`; 201 with the run. 400 at `to` for a last day before the first or more than 366 days; 404 for a metric not of their own space; 409 at 50 runs. `DELETE` takes one of theirs away, 204; anyone else's is 404. |
 | `GET /api/me/leaderboards` | anyone | Their places by group, with "Count today as I log it", and who in each is held back. |
 | `GET /api/spaces/:groupId/leaderboard` | a member | `period`: `this_week` (at first), `last_week` or `this_month`, by the viewer's today. Through `SEEN`, a card for each kind someone put on it: each line a person's name, total in stored units, the days over, whether today counts, and the rank, and the viewer's own lines; who is held back from the viewer's places; and the group's members now, for the dialog. Never anyone else's metric, entry or list of days; 404 for a personal space. |
 | `PUT /api/spaces/:groupId/leaderboard/:metricId` | a member, for an open metric of their own space | `{ today, members }`: puts it on, `members` being the other members the dialog named, 409 when the group's are not those; or, on one already there, changes "Count today as I log it" alone (`ON CONFLICT … DO UPDATE SET today`), so `confirmed_at` stays. 400 for a kind that may not go on one or an archived metric; 409 while another of theirs of that kind is on it. |
@@ -1996,6 +2090,79 @@ sections, and the stub's of steps 2 to 9 under "What goes".
   account, and "Log Sleep" / "记录睡眠" for each, with keywords in both
   languages through `both()`.
 
+**As built (step 10, the pages).** Where the text above was silent or out
+of date:
+
+- Today is `packages/web/src/numbers/today.tsx`, drawn from
+  `GET /api/today` (GitHub Trending's card keeps its own request) and read
+  again when the person's day changes, by their zone, never the device's.
+  Its date is the top bar's note, which no page shows on a phone. Its
+  tiles come under "Not logged yet" and "Logged today" / "今天已记录", a
+  heading added so that each part is a region of its own. A tile has
+  today's value or "–", its streak ("5-day streak" / "连续 5 天"), its
+  target ("Target 8 h a day" / "目标每天 8 小时", or how far a week or
+  month has come), its last seven days, and "Last {value}" /
+  "上次 {value}" before anything is logged today, for a kind whose day is
+  not a sum (a sum's last entry is one of many). A tap anywhere on a tile
+  opens the sheet with its field focused in that tap, and "Log" is the
+  second; an arrow on it, "Open {name}" / "打开{name}", opens the metric's
+  page. A count of one's own (My own, whose days add up) has "+1", "Add 1
+  to {name}" / "给{name}加 1", then "Undo" / "撤销" for five seconds, which
+  deletes the entry it added.
+- "Start tracking" shows while the person has no tile and stays for the
+  rest of the visit once a kind is picked, so that the next is a tap too:
+  Sleep, Steps, Weight, Mood, Workout, Study, Focus and Mindful minutes,
+  those tracked marked and never added twice, and "Add a metric" for any
+  other kind or one's own. Under the tiles, "All trends" / "全部趋势" and
+  "Add a metric": until the new shell (step 15) lists Trends, they and a
+  tile's arrow are the ways to it.
+- "Net worth" is Wealth's card, drawn from Today's answer. "This week"
+  words the server's lines, or says "Nothing logged this week yet." /
+  "本周还没有记录。", once the person has a tile. The stub held no notice of
+  Money's move to keep (since step 8, Wealth's card and GitHub Trending's
+  alone): the owners' notice stays on Wealth's page, where step 6 put it.
+- Trends has every open metric but Wealth's kinds with a line of its last
+  30 days and its latest value, or words where it has none; Spending and
+  Income come under "Spending and income" / "支出和收入", with no line (a
+  day's entries in two currencies add up to no one number). Accounts stay
+  on Wealth. A group's Spending and Income are reached from its Wealth,
+  whose month names each with a link to its page.
+- A metric's page (`metric-page.tsx`): "Week" and "Month" are the last 7
+  and 30 days by day, "Year" the last 365 by week, "All" every month
+  (read from 1900-01-01); bars for a kind whose days add up, a line for
+  any other. "On target" counts days for a target per day, and the weeks
+  or months of a target per week or month, read again by them over the
+  span; the week or month in progress counts once it has met its target,
+  and not as missed while it goes on, as a streak skips it. A target where
+  neither way is better is "Neither way is better" / "无所谓高低", which
+  nothing meets or misses. The entries are the span's, newest first, at
+  most the route's 1,000. "Change" opens "Change the entry" / "修改记录"
+  at what it holds and sends only what changed; "Delete" takes an entry
+  away at once and says "Deleted." / "已删除。", since it is logged again
+  in two taps. The settings save with a status line of their own, then
+  "Archive" and "Delete with its history", which asks again. An account's
+  page says its balances are kept on Wealth, and opens it.
+- Spending's and Income's page is a month at a time, back to earlier ones
+  (`month` on `GET .../wealth`): what was spent or earned, "By category",
+  and for Spending each category against its "Budget". Budgets keep no
+  history, so an earlier month is held against today's, and the page says
+  "Budgets are shown as they are now: they keep no history." /
+  "预算按现在的设置显示：预算不保留历史。". "Change" changes an amount and
+  its currency together (`currency` on `PATCH .../entries/:entryId`, for
+  these two kinds alone); their settings are Wealth's own dialog.
+- "Ask about this" waits for the chat's tools (step 13); "Show on a
+  leaderboard…", and the archive dialog's "Archiving it takes it off every
+  leaderboard.", for the leaderboard (step 14).
+- "Rest days" on Me (`rest-days.tsx`) comes after Appearance: the runs,
+  the latest first, each removed with a tap, then "First day" / "第一天",
+  "Last day" / "最后一天", "For" / "适用于" ("Every metric" / "所有指标",
+  or one of the person's own space) and "Reason" / "原因" (none, "Ill" /
+  "生病", "Travelling" / "出行").
+- The sidebar's "Dashboard", the tab bar's "Home", the switcher's
+  "Dashboard" and the missing page's "Go to the dashboard" name Today
+  until step 15. The `groups` spec found nothing of the stub's, so it did
+  not change.
+
 ## Chat tools
 
 The chat stays as it is built: per person and per space, the person's own
@@ -2028,7 +2195,7 @@ step 13 gives it what follows.
 | `define_metric` | `{ kind, name?, unit?, daily?, target?, per? }` | A metric in this space; in a group, only its owners, of Wealth's kinds. Kept as `metric_added`. | Read and change |
 | `log` | `{ metric, value, unit?, day?, note?, tag?, currency?, again? }` | One entry with source `chat` and an ID the server makes, on the person's today unless `day` is given, converted from the unit said (kg, lb, 斤, km, mi, hours) or the person's own. The same value to the same metric within two minutes is refused unless `again` is set: two messages saying "slept 7.5" make one entry. Answers "logged"; at Log and read, also the day's other entries, so the model can ask "replace or add?". Kept as `number_logged`. | Read and change; the metric at Log only or Log and read |
 | `change_entry` | `{ entry, value?, day?, note? }` | Changes an entry this conversation logged, within 24 hours ("no, 6.5"). Kept as `number_changed`. | as `log` |
-| `read_numbers` | `{ metrics, from, to, by }` | For each metric, by day, week or month: values, days with a value, days on target, the current and best streak; worked out by `series.ts`; at most 400 periods. Kept as `numbers_read`. | Read only; each metric at Log and read |
+| `read_numbers` | `{ metrics, from, to, by }` | For each metric, by day, week or month: values, days with a value, days on target, the current and best streak; worked out by `series.ts` and `streaks.ts`; at most 400 periods. Kept as `numbers_read`. | Read only; each metric at Log and read |
 
 - **Why the server makes the ID.** A tool call's ID is whatever the
   provider sends (`model/providers.ts` keeps any string; the end-to-end
@@ -2431,7 +2598,8 @@ is a plain request. Sample people and numbers only.
   (70.0, 71.5, 69.0 kg give 69.0); the source rule; weeks from Monday and
   months; targets; five years of sample entries in one read (step 5, with
   `src/days.test.ts` for counting days); then streaks, with rest days, a
-  today that breaks nothing and a missed day mended (step 10).
+  today that breaks nothing and a missed day mended (step 10, in
+  `streaks.test.ts`, with `rest-days.test.ts` and `today.test.ts`).
 - **`src/numbers/seen.test.ts`.** A member sees another's place; one who
   joined after it was chosen, only once its person says "Show", not after
   a change of its tick; another group's member, someone in no group and
@@ -2532,6 +2700,13 @@ is a plain request. Sample people and numbers only.
   With service workers allowed, a test loads Hearth, goes offline, starts
   it again, logs, and finds the entry kept once back online.
   `e2e/fixtures.ts` answers the new routes for the web project's specs.
+  As built (step 10): the two taps came before `numbers.spec.ts`, which
+  waits for its leaderboard (step 14), so they are in `real-server.spec`:
+  Lin, her zone set to Asia/Shanghai with `PATCH /api/me` and put back,
+  logs her weight at 390 px in two taps and a number, then in Chinese, on
+  her today as `Intl` works it out. `e2e/today.spec.ts` does the same
+  against the stand-in on a phone 25 hours from the person's zone, with
+  +1 and Undo, "Start tracking", a metric's page and rest days.
 
 ## Migration and rollout
 

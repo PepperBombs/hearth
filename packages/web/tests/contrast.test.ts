@@ -1,7 +1,7 @@
 /**
  * Checks the colour tokens themselves: every text colour must reach a contrast
  * of 4.5:1 on every surface it is used on, in light and in dark, and every
- * icon colour 3:1.
+ * icon colour, and every mark a chart draws, 3:1.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -86,6 +86,19 @@ const iconPairs: Array<[string, string]> = COLORS.flatMap(
   ],
 );
 
+/**
+ * The marks a chart draws (`src/numbers/chart.tsx`), graphics at 3:1 on what they are drawn on. A metric's
+ * line, bars and dots are its colour, on a card and over a target's band, the accent's soft tint: the icon
+ * pairs above. A target's own dashed line is the third text colour, on both. Wealth's line is the accent,
+ * along the top of its area in the soft tint.
+ */
+const chartPairs: Array<[string, string]> = [
+  ["--hearth-text-3", "--hearth-surface"],
+  ["--hearth-text-3", "--hearth-accent-soft"],
+  ["--hearth-accent", "--hearth-surface"],
+  ["--hearth-accent", "--hearth-accent-soft"],
+];
+
 describe.each([
   ["light", light],
   ["dark", dark],
@@ -96,5 +109,9 @@ describe.each([
 
   it.each(iconPairs)("icon colour %s on %s is at least 3:1", (icon, background) => {
     expect(contrast(resolve(theme, icon), resolve(theme, background))).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(chartPairs)("a chart's mark in %s on %s is at least 3:1", (mark, background) => {
+    expect(contrast(resolve(theme, mark), resolve(theme, background))).toBeGreaterThanOrEqual(3);
   });
 });

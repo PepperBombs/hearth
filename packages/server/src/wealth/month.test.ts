@@ -199,6 +199,34 @@ describe("the month in a space's Wealth, and its budgets", () => {
     expect((await wealthOf(SAM, w.samsSpace)).month).toEqual({ from: "2026-11-01", to: "2026-11-30", flows: [] });
   });
 
+  it("is an earlier month when one is asked, against the budgets the categories have now", async () => {
+    expect((await w.call(LIN, "PUT", budgetPath(w.linsSpace, spending, "food"), { amount: 100_000, currency: "CNY" })).status).toBe(204);
+    await w.log(LIN, w.linsSpace, spending, { key: "november", day: "2026-11-30", value: 99_900, currency: "CNY", tag: "food" });
+    await w.log(LIN, w.linsSpace, spending, { key: "october", day: "2026-10-01", value: 500, currency: "CNY", tag: "food" });
+    await w.log(LIN, w.linsSpace, spending, { key: "december", day: "2026-12-01", value: 3500, currency: "CNY", tag: "food" });
+    const read = async (month: string) => {
+      const response = await w.call(LIN, "GET", `/api/spaces/${w.linsSpace}/wealth?month=${month}`);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return wealthSchema.parse(await response.json());
+    };
+    const november = await read("2026-11");
+    expect(november.today).toBe("2026-12-15");
+    expect(november.month).toMatchObject({ from: "2026-11-01", to: "2026-11-30" });
+    expect(november.month.flows[0]?.categories).toEqual([
+      {
+        category: "food",
+        spent: { byCurrency: [{ currency: "CNY", amount: 99_900 }], sum: { currency: "CNY", amount: 99_900, approximate: false } },
+        budget: { category: "food", amount: 100_000, currency: "CNY" },
+      },
+    ]);
+    // A month of 29 days, and one with nothing in it.
+    expect((await read("2028-02")).month).toMatchObject({ from: "2028-02-01", to: "2028-02-29" });
+    expect((await read("2026-10")).month.flows[0]?.total.sum?.amount).toBe(500);
+    for (const month of ["2026-13", "2026-1", "2026-11-01", "november"]) {
+      await expectRefusal(await w.call(LIN, "GET", `/api/spaces/${w.linsSpace}/wealth?month=${month}`), 400, "invalid_request", "month");
+    }
+  });
+
   it("shows a group's Spending to those who see it, and Wealth to a member who sees nothing but it", async () => {
     const household = await w.define(SAM, w.family, { kind: "spending", name: "Household", seenBy: "listed", people: [{ userId: w.lin.id, mayLog: true }] });
     await w.log(LIN, w.family, household, { key: "milk", day: "2026-12-15", value: 1800, currency: "CNY", tag: "groceries" });

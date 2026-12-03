@@ -10,8 +10,9 @@
  * binds `@spaceId` to `space_id`; and every `${SEEN}` but `leaderboard.ts`'s
  * (step 14) is read with `detail = 'all'`, so that the second part of SEEN,
  * which gives a leaderboard's totals alone, reaches no earlier reader.
- * Step 6 added who sees a group's money (`seen_by`, `metric_people`); step
- * 14 adds the leaderboard's places here.
+ * Step 6 added who sees a group's money (`seen_by`, `metric_people`), step
+ * 10 Today and rest days to the routes the marker is looked for in; step 14
+ * adds the leaderboard's places here.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -77,11 +78,18 @@ describe("SEEN's first part", () => {
     await w.log(LIN, w.linsSpace, spending, { key: `spent-${MARKER}`, day: "2026-12-01", value: 4_300_457, currency: "CNY", tag: `cat-${MARKER}`, note: `paid-${MARKER}` });
     const budget = `/api/spaces/${w.linsSpace}/metrics/${spending}/budgets/cat-${MARKER}`;
     expect((await w.call(LIN, "PUT", budget, { amount: 5_100_789, currency: "CNY" })).status).toBe(204);
+    // And her rest days for the marker's metric, and Sam's own.
+    const rested = await w.call(LIN, "POST", "/api/me/rest-days", { from: "2026-11-28", to: "2026-11-29", metricId, reason: "ill" });
+    expect(rested.status).toBe(201);
+    const restDay = ((await rested.json()) as { id: string }).id;
+    expect((await w.call(SAM, "POST", "/api/me/rest-days", { from: "2026-11-28", to: "2026-11-28" })).status).toBe(201);
 
-    const secrets = [MARKER, metricId, account, spending, entry.id, "07:05:00+08:00", "1234.5", "7300123", "4300457", "5100789"];
+    const secrets = [MARKER, metricId, account, spending, entry.id, restDay, "07:05:00+08:00", "1234.5", "7300123", "4300457", "5100789"];
     const answers: { asked: string; body: string }[] = [];
     for (const path of [
       "/api/session",
+      "/api/today",
+      "/api/me/rest-days",
       `/api/spaces/${w.samsSpace}/metrics`,
       `/api/spaces/${w.samsSpace}/metrics/${samsSleep}/entries`,
       `/api/spaces/${w.samsSpace}/metrics/${samsSleep}/days?from=2026-11-01&to=2026-12-31`,
@@ -113,6 +121,11 @@ describe("SEEN's first part", () => {
     for (const secret of [MARKER, entry.id, "07:05:00+08:00", "1234.5"]) expect(own).toContain(secret);
     const linsWealth = await (await w.call(LIN, "GET", `/api/spaces/${w.linsSpace}/wealth`)).text();
     for (const secret of ["7300123", "4300457", "5100789", `cat-${MARKER}`]) expect(linsWealth).toContain(secret);
+    const linsToday = await (await w.call(LIN, "GET", "/api/today")).text();
+    for (const secret of [MARKER, metricId, "1234.5", "7300123"]) expect(linsToday).toContain(secret);
+    expect(await (await w.call(LIN, "GET", "/api/me/rest-days")).text()).toContain(restDay);
+    await expectRefusal(await w.call(SAM, "DELETE", `/api/me/rest-days/${restDay}`), 404, "not_found");
+    expect(await (await w.call(LIN, "GET", "/api/me/rest-days")).text()).toContain(restDay);
     for (const who of [SAM, KIM, NOA]) {
       await expectRefusal(await w.call(who, "PUT", budget, { amount: 1, currency: "CNY" }), 404, "not_found");
       await expectRefusal(await w.call(who, "DELETE", budget), 404, "not_found");

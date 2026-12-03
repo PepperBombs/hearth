@@ -404,7 +404,7 @@ export function Chat() {
       heading={narrow ? undefined : t("chat.title")}
       fill
       actions={
-        // Where the list is not beside the conversation. Like the dashboard's grid, this measures the main
+        // Where the list is not beside the conversation. Like Today's tiles, this measures the main
         // column, not the window: the theme has one breakpoint (md), and 768px is the room the list and a
         // readable conversation need side by side.
         <div className="flex items-center gap-1 @min-[768px]/main:hidden">

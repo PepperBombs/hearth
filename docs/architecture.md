@@ -80,7 +80,9 @@ income over the month against Spending's budgets, never across spaces.
   person's reach answers 404, as what does not exist.
 - A day is the writer's own date, in their time zone, at most one day after
   their today; values travel in their kind's stored unit, and the web app
-  converts them for the reader.
+  converts them for the reader (`packages/web/src/numbers/units.ts`) and
+  draws them in charts of its own, each an image with a title and a table
+  of its values (`packages/web/src/numbers`).
 
 GitHub Trending (`packages/server/src/github`, `/github` in the web app,
 from step 8) is a person's own lists of the new repositories on GitHub

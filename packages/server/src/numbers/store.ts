@@ -1,12 +1,13 @@
 /**
  * Where numbers are written: metrics, the people named on a group's money,
- * entries, Spending's budgets, a space's rate and what a move from Money did
- * (docs/quantified.md, "Data model"), and the reads a write needs. Every
- * statement names its space (`space_id = @spaceId`, or `@spaceId` bound to
- * `space_id` in an INSERT), and the SQL about numbers lives in
- * `src/numbers` alone (seen.test.ts reads the source). Who may read is
- * `SEEN` (./seen.ts); who may write is checked by the routes (./routes.ts,
- * src/wealth/routes.ts) before they call here, in the same transaction.
+ * entries, Spending's budgets, a space's rate, what a move from Money did
+ * and a person's rest days (docs/quantified.md, "Data model"), and the
+ * reads a write needs. Every statement names its space (`space_id =
+ * @spaceId`, or `@spaceId` bound to `space_id` in an INSERT), and the SQL
+ * about numbers lives in `src/numbers` alone (seen.test.ts reads the
+ * source). Who may read is `SEEN` (./seen.ts); who may write is checked by
+ * the routes (./routes.ts, src/wealth/routes.ts) before they call here, in
+ * the same transaction.
  */
 import {
   wealthNoticeSchema,
@@ -22,6 +23,8 @@ import {
   type MetricPatch,
   type ModelLevel,
   type Period,
+  type RestDay,
+  type RestReason,
   type SeenBy,
   type WealthNotice,
 } from "@hearth/shared";
@@ -41,7 +44,7 @@ export const MAX_ENTRIES_READ = 1000;
  * the rare case that one is taken in the space already. The caller holds
  * the transaction, which a failed statement leaves as it was.
  */
-function withNewId(prefix: "k-" | "e-", insert: (id: string) => void): string {
+function withNewId(prefix: "k-" | "e-" | "r-", insert: (id: string) => void): string {
   for (let attempt = 0; ; attempt += 1) {
     const id = shortId(prefix);
     try {
@@ -232,7 +235,7 @@ export function addEntry(db: Db, entry: NewEntry, now: string): Entry {
   return kept;
 }
 
-/** Changes what the patch names in one entry, and nothing else. The caller has checked who may, the day and the value. */
+/** Changes what the patch names in one entry, and nothing else. The caller has checked who may, the day, the value and the currency. */
 export function updateEntry(db: Db, change: { spaceId: string; entryId: string; patch: EntryPatch }, now: string): void {
   const { spaceId, entryId, patch } = change;
   if (Object.keys(patch).length === 0) return;
@@ -241,6 +244,7 @@ export function updateEntry(db: Db, change: { spaceId: string; entryId: string; 
         SET day = coalesce(@day, day),
             at = CASE WHEN @setAt = 1 THEN @at ELSE at END,
             value = coalesce(@value, value),
+            currency = coalesce(@currency, currency),
             tag = CASE WHEN @setTag = 1 THEN @tag ELSE tag END,
             note = CASE WHEN @setNote = 1 THEN @note ELSE note END,
             updated_at = @now
@@ -252,6 +256,7 @@ export function updateEntry(db: Db, change: { spaceId: string; entryId: string; 
     setAt: patch.at === undefined ? 0 : 1,
     at: patch.at ?? null,
     value: patch.value ?? null,
+    currency: patch.currency ?? null,
     setTag: patch.tag === undefined ? 0 : 1,
     tag: patch.tag ?? null,
     setNote: patch.note === undefined ? 0 : 1,
@@ -380,4 +385,66 @@ export function closeMoneyNotices(db: Db, spaceId: string): void {
     `UPDATE moves SET counts = json_set(counts, '$.closed', json('true'))
       WHERE space_id = @spaceId AND what = 'money'`,
   ).run({ spaceId });
+}
+
+/*
+ * Rest days: runs of days a person's streaks skip, in their own space alone
+ * (migration 19's trigger refuses any other), for one metric of it or for
+ * every metric (`metric_id` null). Each statement names the space and the
+ * person both.
+ */
+
+/** A rest day's columns as the contract has them. */
+const REST_DAY_COLUMNS = `id, from_day AS "from", to_day AS "to", metric_id AS metricId, reason, created_at AS createdAt`;
+
+/** A person's rest days in their own space, the latest first: by their first day, then as written. */
+export function listRestDays(db: Db, target: { spaceId: string; userId: string }): RestDay[] {
+  return db
+    .prepare(
+      `SELECT ${REST_DAY_COLUMNS}
+         FROM rest_days
+        WHERE space_id = @spaceId AND created_by = @userId
+        ORDER BY from_day DESC, created_at DESC, id DESC`,
+    )
+    .all(target) as RestDay[];
+}
+
+/** How many runs of rest days a person keeps in their own space. */
+export function countRestDays(db: Db, target: { spaceId: string; userId: string }): number {
+  const { n } = db
+    .prepare("SELECT count(*) AS n FROM rest_days WHERE space_id = @spaceId AND created_by = @userId")
+    .get(target) as { n: number };
+  return n;
+}
+
+export type NewRestDays = {
+  /** The person's own space. */
+  spaceId: string;
+  createdBy: string;
+  from: string;
+  to: string;
+  /** A metric of their own space; null for every metric. */
+  metricId: string | null;
+  reason: RestReason | null;
+};
+
+/** Keeps a run of rest days and answers with it. The caller has checked the days, the metric and how many the person keeps. */
+export function addRestDays(db: Db, run: NewRestDays, now: string): RestDay {
+  const insert = db.prepare(
+    `INSERT INTO rest_days (space_id, id, created_by, metric_id, from_day, to_day, reason, created_at)
+     VALUES (@spaceId, @id, @createdBy, @metricId, @from, @to, @reason, @now)`,
+  );
+  const id = withNewId("r-", (candidate) => insert.run({ ...run, id: candidate, now }));
+  const kept = db
+    .prepare(`SELECT ${REST_DAY_COLUMNS} FROM rest_days WHERE space_id = @spaceId AND id = @id`)
+    .get({ spaceId: run.spaceId, id }) as RestDay | undefined;
+  if (!kept) throw new Error("A run of rest days disappeared while it was being kept.");
+  return kept;
+}
+
+/** Deletes one run of a person's rest days. False when they have none by that ID. */
+export function deleteRestDays(db: Db, target: { spaceId: string; userId: string; restDayId: string }): boolean {
+  return (
+    db.prepare("DELETE FROM rest_days WHERE space_id = @spaceId AND created_by = @userId AND id = @restDayId").run(target).changes === 1
+  );
 }

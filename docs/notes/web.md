@@ -1,6 +1,6 @@
 # Notes: the web app
 
-The React app in `packages/web`: the session, the dashboard while it is a stub, dialogs, the UI kit it is drawn with, the two languages. The chat is in `docs/notes/chat.md`.
+The React app in `packages/web`: the session, Today, Trends and a metric's page, dialogs, the UI kit it is drawn with, the two languages. The chat is in `docs/notes/chat.md`.
 
 - Every interface string goes in both `packages/web/src/i18n/en.ts` and
   `zh.ts`; a missing key is a type error. Every Chinese string must hold
@@ -17,14 +17,35 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   (`packages/server/src/http/security.ts`) allows no outside host and no
   inline script: scripts, fonts, images and requests come from the server
   itself (images also as `data:` and `blob:`). Inline styles are allowed.
-- Home is a stub until Today takes its place (`pages/dashboard.tsx`,
-  `docs/quantified.md`, "What goes"): the date, the chat, Wealth's card
-  (`wealth/card.tsx`, the person's own net worth with three months' line,
-  in place of Money's note since step 6), and GitHub Trending's card
-  (`github/card.tsx`, since step 8): what it is until the person turns it
-  on, then the first five of their range and when they were fetched, or
-  the failure. It is shown whether on or not, since it is the way to
-  `/github` until the new shell lists it (step 15).
+- Today is `/` (`src/numbers/today.tsx`, step 10, in place of the stub):
+  one answer, `GET /api/today` (`useTodayNumbers`), keyed by the person's
+  today in their own zone (`useToday(timeZoneOf(user))`), so it is read
+  again when their day changes, whatever the device's zone, and nothing of
+  the day before is drawn meanwhile (no placeholder: its values are not the
+  new day's, and its +1 would log on the day it was read for). Its tiles,
+  "Not logged yet" then "Logged today", open the sheet from a button over
+  the whole tile, under the tile's own controls (+1, Undo, the arrow to
+  its page), which lie above it with `pointer-events`; a tile that moves
+  between the two sections is drawn anew, so the page gives the focus back
+  to its button (`refocus`), once, as soon as it is drawn and only where
+  the focus was lost, so that a later read takes it from no one. "Start
+  tracking" stays for the rest of a
+  visit once a kind was picked from it. Then Wealth's card
+  (`wealth/card.tsx`, "Net worth", from the answer's `wealth`), "This
+  week" (`today-text.ts` words it and the tiles) and, in the person's own
+  space alone, GitHub Trending's card (`github/card.tsx`), shown whether on
+  or not, since it is the way to `/github` until the new shell lists it
+  (step 15). The sidebar's "Dashboard" and the tab bar's "Home" name it
+  until then.
+- Trends is `trends.tsx` (`/trends`), a metric's page `metric-page.tsx`
+  (`/trends/:spaceId/:metricId`, `paths.ts`), with `entry-dialog.tsx`
+  (Change) and `metric-form.tsx` (Add a metric, a metric's settings); rest
+  days are `rest-days.tsx`, a card on Me. Their requests are `api.ts` and
+  `queries.ts`: everything of a space's numbers is under `numbersKey`, and
+  a change settles through `useNumbersChange` or `useMetricChange`, which
+  read it all again, Today included. Spending and Income have no line: a
+  month at a time by category (`GET .../wealth?month=`), as Wealth reads
+  them; accounts stay on Wealth.
 - GitHub Trending is `src/github/` (`/github`, the person's own): `page.tsx`
   (the lists by range and language, Hide and "Hid …. Undo" where the
   repository stood, "Hidden (n)", the banner, Refresh now, the settings,
@@ -57,28 +78,68 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   The switch at its top lists a group its person owns, or one with an
   account, Spending or Income they see (`GET .../metrics`,
   `useWealthGroups`).
-- The sheet a number is logged on is `src/numbers/sheet.tsx`: from step 7
-  its money form (`MoneySheet`), opened by "Log spending" and "Log income"
-  on Wealth's page, in the person's own currency at the category they
-  chose last this month (that of the entry they logged last, whatever its
-  day); step 9 adds the rest. In the person's own space the first log
-  defines Spending or Income (`POST .../metrics`, then the entry; a retry
-  reuses the metric it defined, or the one the page has loaded since,
-  should the answer to defining it be lost). Each log's key is made once
-  per what it says, so a log sent again after a dropped connection is the
-  same entry; the form stays drawn when the page loads the metric its first
-  log defined, since drawing it afresh would make a new key. The dialog's
-  name is the button's ("Log spending"), its heading the metric's. Its
-  forms are `noValidate`: a date past `max` would
-  otherwise stop the submit with the browser's own words, not the page's.
-  "Update balances" sends only the boxes changed from the day's balance,
-  each with a key made once per account, day and value.
-- A chart is `numbers/line-chart.tsx` (step 9 reuses its standard): an SVG
-  with `role="img"` named by a title and described by a sentence, and a
-  table of every value, inside `<details>`, or for screen readers alone on
-  a card. That table sits inside an `sr-only` box, never is one: a table is
-  as wide as its cells whatever its own width, and reached past a phone's
-  edge.
+- The sheet a number is logged on is `src/numbers/sheet.tsx`, opened by a
+  tap through `openSheet`, which draws its dialog with `flushSync` and
+  focuses and selects the `[data-sheet-focus]` in it inside the tap's own
+  handler: iOS raises its keypad from nowhere else. A sheet's own focus
+  effect runs there too, since a render in `flushSync` flushes its effects
+  as it commits, so no test tells the two apart; `openSheet` focuses it
+  itself so as not to rest on that. A test of it taps outside `act()`,
+  which would run everything first, and reads `document.activeElement` as
+  `click()` returns (`sheet.test.tsx`): a focus given later fails it. Its
+  money form (`MoneySheet`, step 7) is opened by "Log spending" and "Log
+  income" on Wealth's page, in the person's own currency at the category
+  they chose last this month (that of the entry they logged last, whatever
+  its day). In the person's own space the first log defines Spending or
+  Income (`POST .../metrics`, then the entry; a retry reuses the metric it
+  defined, or the one the page has loaded since, should the answer to
+  defining it be lost). Every other kind's (`NumberSheet`, step 9; its
+  dialog's name is `numberSheetLabel`, "Log Sleep") holds the last value
+  it opened with in the person's units (`units.ts`), selected, and logs
+  that exact value when it is left as it is, so 70 kg shown as 154.3 lb
+  stays 70, though the page read a newer one meanwhile; "Same as
+  yesterday (7 h)" logs yesterday's value for today where one entry may
+  hold it, "Yesterday" ("The night before last" for sleep) moves the day
+  and gives the field the focus back, which the day's line describes, and
+  a mood is five faces, the last one focused. The field is marked invalid
+  for what was typed alone, not for a connection that dropped. `toStored`
+  rounds to a millionth as a decimal (`toFixed`): multiplying by a million
+  to round changed values of one's own past nine billion. A change
+  settles through `useNumbersChange` (`queries.ts`), which reads
+  everything under the space's `numbersKey` again, made or refused. Each
+  log's key is made once per what it says, so a log sent again after a
+  dropped connection is the same entry; the money
+  form stays drawn when the page loads the metric its first log defined,
+  since drawing it afresh would make a new key. The money dialog's name is
+  the button's ("Log spending"), its heading the metric's. The forms are
+  `noValidate`: a date past `max` would otherwise stop the submit with the
+  browser's own words, not the page's. "Update balances" sends only the
+  boxes changed from the day's balance, each with a key made once per
+  account, day and value.
+- A chart is drawn to the standard in `numbers/chart.tsx`: an SVG with
+  `role="img"` named by a title and described by a sentence, and a table of
+  every value, inside `<details>`, or for screen readers alone on a card or
+  a tile (`compact`). That table sits inside an `sr-only` box, never is
+  one: a table is as wide as its cells whatever its own width, and reached
+  past a phone's edge. The charts are `line-chart.tsx` (Wealth's net worth;
+  a metric's line over its target's band), `bar-chart.tsx`,
+  `year-dots.tsx` and `sparkline.tsx`; `describe.ts` writes their titles,
+  sentences and table words, `units.ts` their values, and `days.ts` puts
+  each point at its own day. A line of weeks or months ends at the last
+  one's first day, where its point is and which its label names
+  (`metric-page.tsx`, `SpanChart`). They paint with tokens alone (a metric's
+  colour, `fill-accent-soft` for a band, `stroke-fg-3` for a target's
+  line), and `tests/contrast.test.ts` holds each mark at 3:1 in both
+  themes; a year of dots tells a missed day by its shape, a ring, not by
+  colour alone. A chart with no values has no table, not even for screen
+  readers on a card or a tile: its sentence ("No values yet.") describes
+  the image, and on a chart that is not compact stands where its table
+  would open.
+- The kit's `Chip` is 36px tall on phones, for a row of choices (GitHub
+  Trending's languages). One whose tap does something at once is `tall`
+  (`chipClass(className, { tall: true })`): at least the 44px every button is
+  there, growing with its words where they wrap, as the number sheet's
+  "Same as yesterday" and day chips are, and Today's kinds to start with.
 - Every change to a group loads the session and the group's people again
   whatever the server answered (`useGroupChange`, `groups/queries.ts`): a
   refusal usually means the page was out of date. That reload can take a
@@ -93,12 +154,16 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   read only while the person owns the group: a member never asks, and an
   owner who steps down stops showing what was read before.
 - The router draws a navigation at once, not in a React transition (`ROUTER_OPTIONS` in `src/lib/router.ts`, `useTransitions: false`): in a transition the page that was left keeps its handlers until the new one is drawn, and a message sent right after New conversation went into the conversation open before. Every test's `MemoryRouter` spreads `ROUTER_OPTIONS` too. A test of what happens between two inputs dispatches them itself, outside `act()` (which draws everything first), with only microtasks in between, as `chat.test.tsx` does. Something written into state in the person's language must wait for `usePreferences().adopted`: until `SessionGate` takes the session's choices, in an effect just after the first draw, the page is in what this browser remembered or prefers. Do not wait for `locale` to equal the session's: after a failed save the two stay apart.
+- A status line (`role="status"`) is emptied when the change it will answer starts, as a form's submit does: a tap on +1, Undo, Delete or Remove, or opening a dialog whose outcome it says. A live region speaks only when its words change, so without that a second "Deleted." or "Added 1 to …" in a row is not heard.
+- Rest days name the metric of a run kept for one once the metrics are read; until then, or when they cannot be, the run says nothing of what it is for, never "Every metric".
 - The kit's `Dialog` closes itself when it is taken off the page while open (a parent that draws it only while some state is set), so the browser gives focus back to what had it. When that control goes too, as a deleted conversation's delete button does, move focus to something that stays, in an effect once it is gone (`chat.tsx`, `refocus`).
 - When the person is a group's only member, Leave in `groups/groups.tsx` (`DeleteGroupForm`) deletes the group: it lists what goes (its metrics with their history, when the people route's `metrics` counts any; the person's conversations; `pendingInvitations` from the session) and enables its red button only once the name typed, trimmed and case for case, matches and `metrics` is known. Leaving a group others are in asks `GET .../my-entries` once the dialog opens, and offers the tick that sends `deleteMyEntries` (off at first) only when the person logged something in its Wealth. It reloads the session alone (`useGroupChange(null, …)`), since the group's people now answer 404, and the Groups card says the group was deleted and takes the focus. The session is not loaded again on focus, so the dialog can open in the wrong form: the server refuses (409 `conflict` for a name sent by someone not alone, `confirm_required` for a plain leave by someone alone), the session reloads, and `LeaveGroup` changes form in place, dropping the old refusal in a layout effect (`leave.reset()`, which also detaches a request still settling) and saying what changed (`groups.notAlone`, `groups.nowAlone`). Never call `onDeleted` on anything but a 204 to a request with the name.
 - The kit's `Button` has a `danger` variant (red, for what cannot be undone: leaving a group that goes with it); `packages/web/tests/contrast.test.ts` holds its colours in light and dark.
 - A new required field in the session must also go into the sessions written
   by hand in `e2e/fixtures.ts`, `packages/web/src/session/api.test.ts`,
-  the dashboard's, sidebar's, groups', chat's and assistant card's tests, and
+  the tests of Today, Trends, a metric's page, rest days, the sheet,
+  Wealth, GitHub Trending, Settings, the sidebar, groups, the chat and the
+  assistant card, and
   `packages/web/src/components/switcher/quick-switcher.test.tsx`. Their
   `timeZone` is UTC, the zone every test's device is in: Playwright's
   `timezoneId` (`playwright.config.ts`), and `TZ`, which
@@ -113,11 +178,34 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   `hearth.keptZones`). Zones are compared with `sameZone`
   (`lib/zone.ts`), since a browser may write one zone under another name
   (Chromium says "America/Buenos_Aires" for
-  "America/Argentina/Buenos_Aires").
+  "America/Argentina/Buenos_Aires"). A page works out the person's today
+  with `useToday(timeZoneOf(user))` (`lib/use-today.ts`), a date such as
+  "2026-12-03" that changes at their midnight, never the device's; a date
+  is written from it with `timeZone: "UTC"`, as `formatToday` does.
 - Preferences that live on the server alone (zone, units, jin, currency)
   are saved with `useSaveMe` (`session/save-me.ts`), which puts the change
   in the session and reads it anew; the theme and language keep their own
   path in `PreferencesProvider`, since the browser keeps them too.
+- The only breakpoint is `md`, 760px (`styles/index.css`): `sm:`, `lg:`
+  and their `max-` forms build nothing, silently. Use `max-md:` for phones,
+  or a container query on the shell's content column, which leaves out the
+  sidebar (`@min-[640px]/main:`, as Today's tiles, a metric's figures and
+  GitHub Trending's languages do). Text sizes are `2xs` to `xl` alone
+  (`text-2xl` is drawn at the size around it), and radii and shadows are
+  the theme's own names: `tests/theme-classes.test.ts` finds any class in
+  `src` that names one the theme does not define.
+- The kit's `Input` is as wide as its place unless its `className` gives a
+  width of its own (`w-28`, `w-auto`), never both: `cx` only joins classes,
+  and of two widths the stylesheet's order picks, where `w-full` comes
+  last. A `Row` (`ui/rows.tsx`) is never squeezed below its content: in
+  `Rows` of a greatest height, which scroll, rows otherwise shrink to their
+  least height and their lines run over the next.
+- A line of parts that may wrap (an entry's value · day · category) holds
+  each part in an `inline-block`, so it breaks between them; a day inside
+  running text keeps its spaces as non-breaking ones and, in Chinese, is
+  kept whole by `break-keep` (`wrap-anywhere` for a word too long for the
+  line): never "2026年12" and "月2日". `e2e/today.spec.ts` counts the lines
+  of each in Chinese.
 - The UI kit is `packages/web/src/ui`. Tailwind finds the classes it builds
   by reading the files of `packages/web`: a class used in a file it does
   not read is silently missing from the stylesheet; unit tests do not

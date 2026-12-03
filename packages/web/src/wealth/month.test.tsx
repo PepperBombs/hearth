@@ -519,6 +519,37 @@ describe("spending, income and budgets", () => {
     expect((within(form).getByLabelText("Category") as HTMLSelectElement).value).toBe("transport");
   });
 
+  it("focuses the amount inside the tap's own handler, where a phone raises its keypad", async () => {
+    const server = new FakeServer();
+    const spending = flowMetric("k-spending01", "spending");
+    const at = "2026-12-10T12:00:00.000Z";
+    const entry: Entry = { id: "e-0000000001", metricId: spending.id, day: "2026-12-10", at: null, value: 1000, currency: "USD", tag: "food", note: null, source: "hand", createdBy: LIN.id, createdAt: at, updatedAt: at };
+    server.metrics.push({ spaceId: PERSONAL, metric: spending, entries: [entry], budgets: [] });
+    start(server);
+    const region = await screen.findByRole("region", { name: "Spending" });
+    await within(region).findByText("Logged this month");
+    const button = screen.getByRole("button", { name: "Log spending" });
+
+    // Tapped as a browser taps, outside React's test scheduling: what has the focus once the handler returns,
+    // before any microtask, timer or later effect could move it.
+    const focused = (() => {
+      const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      const before = scope.IS_REACT_ACT_ENVIRONMENT;
+      scope.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        button.click();
+        return document.activeElement;
+      } finally {
+        scope.IS_REACT_ACT_ENVIRONMENT = before;
+      }
+    })();
+    const form = screen.getByRole("dialog", { name: "Log spending" });
+    const amount = within(form).getByLabelText("Amount");
+    expect(focused).toBe(amount);
+    expect(amount.getAttribute("inputmode")).toBe("decimal");
+    expect((within(form).getByLabelText("Category") as HTMLSelectElement).value).toBe("food");
+  });
+
   it("changes and takes away a budget, and deletes an entry", async () => {
     const server = new FakeServer();
     const spending = flowMetric("k-spending01", "spending");

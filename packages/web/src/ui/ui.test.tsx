@@ -59,6 +59,25 @@ describe("IconButton", () => {
   });
 });
 
+describe("Input", () => {
+  it("is as wide as its place, or as wide as its caller says, never both", () => {
+    // Two widths on one element are settled by the stylesheet's order, where `w-full` comes after `w-28` and `w-auto`.
+    render(
+      <>
+        <Input aria-label="Name" className="num" />
+        <Input aria-label="Target" className="num w-28 flex-none" />
+        <Input aria-label="Date" type="date" className="num w-auto" />
+        <Input aria-label="Note" className="max-w-[320px] md:w-40" />
+      </>,
+    );
+    const widths = (name: string) => screen.getByLabelText(name).className.split(" ").filter((part) => part.startsWith("w-"));
+    expect(widths("Name")).toEqual(["w-full"]);
+    expect(widths("Target")).toEqual(["w-28"]);
+    expect(widths("Date")).toEqual(["w-auto"]);
+    expect(widths("Note")).toEqual(["w-full"]);
+  });
+});
+
 describe("Field", () => {
   it("ties the label and the hint to the control", () => {
     render(

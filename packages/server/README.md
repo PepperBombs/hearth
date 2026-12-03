@@ -181,7 +181,11 @@ app.
 | `POST /api/spaces/:spaceId/balances` | yes | "Update balances": `{ day, balances: [{ metricId, value, key }] }`, one entry per account, all or none; each account one the caller may log (`403`, `404` for one they do not see), the day at most one day after their today. `201`, or `200` when every key was kept already. |
 | `PUT /api/spaces/:spaceId/rate` | yes | `{ cnyPerUsd }`: yuan to a dollar, 0.01 to 1000, or `null` for none. Owners only. Answers `204`. |
 | `DELETE /api/spaces/:spaceId/wealth/notices` | yes | Closes what moving Money's data said, for every owner. Owners only. Answers `204`. |
-| `GET /api/spaces/:spaceId/metrics/:metricId/days` | yes | `?from=&to=&by=` (`day`, the default, `week` or `month`): `{ by, from, to, periods }`, each period with a value `{ start, value, mean, days, met, daysMet }`, by `src/numbers/series.ts`. Weeks from Monday and months are read whole; at most 3,700 periods (`400` at `from`). |
+| `GET /api/spaces/:spaceId/metrics/:metricId/days` | yes | `?from=&to=&by=` (`day`, the default, `week` or `month`): `{ by, from, to, periods, summary, streak }`, each period with a value `{ start, value, mean, days, met, daysMet }`, by `src/numbers/series.ts`; `summary`, the days read added up whole, `{ average, days, daysMet }` (a metric's "Average" and "On target"); `streak`, `{ per, current, best }`, counted over the metric's whole history up to the caller's today, whatever the days read, skipping the caller's rest days (`src/numbers/streaks.ts`). Weeks from Monday and months are read whole; at most 3,700 periods (`400` at `from`). |
+| `GET /api/today` | yes | Today in one answer (`src/numbers/today.ts`), in the caller's own zone and their own space alone: `{ today, spaceId, tiles, notLogged, wealth, thisWeek }`. A tile for each open metric but Wealth's kinds, `{ metric, value, days, period, last, streak }`: today's value or `null`, the last seven days, the current period of its target, the value logged last and the streak; `notLogged`, the IDs of the tiles with nothing today; `wealth`, `{ accounts, rate, worth, line }`, their own net worth ≈ in their currency with its line over three months, as Wealth's page gives it; `thisWeek`, at most three lines, a tile's daily mean against last week's (`average`) and its days on a target per day (`onTarget`). |
+| `GET /api/me/rest-days` | yes | `{ restDays }`: the caller's own runs of rest days, the latest first, each `{ id, from, to, metricId, reason }` and `createdAt`; `metricId` `null` for every metric, `reason` `ill`, `travel` or `null`. |
+| `POST /api/me/rest-days` | yes | `{ from, to, metricId?, reason? }`: days the caller rests, both included, before or after today, kept in their own space, for one metric of it or every one. Answers `201` with the run. `400` at `to` for a last day before the first or more than 366 days; `404` for a metric that is not of their own space, a group's among them; `409` when they keep 50 runs already. |
+| `DELETE /api/me/rest-days/:restDayId` | yes | Deletes one run of the caller's own. Answers `204`; `404` for anyone else's, as for one that is not there. |
 | `GET /api/spaces/:spaceId/github` | yes | GitHub Trending in the caller's own space (`src/github`): `{ on, off, languages, range, hideDescriptions, lists, hidden, run }`, the lists of the last good run of every language and of each one followed, without what the caller hid, and where the runs stand (`running`, `done` of `total` searches, `startedAt`, `updatedAt` when the lists were last replaced whole, `failedAt` when the last run failed or was cut off, and `due`: a look should ask for a run). Every GitHub route is `404` for a group, as for a space the caller is not in. |
 | `POST /api/spaces/:spaceId/github/run` | yes | A look asks for a run: `202` `{ started: true }` when none goes on and the last started an hour ago or more (or was cut off), else `200` `{ started: false }`; `{ now: true }` is Refresh now, `409` at `now` within 10 minutes of the last start or while one goes on. `409` at `on` while turned off. The run goes on after the answer, through the way out below. |
 | `PUT /api/spaces/:spaceId/github` | yes | `{ on, languages }`: turns it on or off with the languages followed, Trending's ten keys, each once; turned off, its Hide list, languages and ranges are kept. Answers as the `GET`. |
@@ -302,7 +306,9 @@ entry per log, added up when read, with `metric_people`, `budgets` and
 is in `src/numbers` alone (`docs/quantified.md`, "Data model");
 `github_spaces`, `github_repos`, `github_hidden` and `github_prefs`
 (migration 16), GitHub Trending in a person's own space, whose SQL is in
-`src/github/store.ts` alone. What the deleted apps left was moved by
+`src/github/store.ts` alone; and `rest_days` (migration 19), the runs of
+days a person's streaks skip, in their own space, whose SQL is in
+`src/numbers/store.ts`. What the deleted apps left was moved by
 migrations 15 (Money's, into Wealth) and 17 (each personal space's GitHub
 Trending), and migration 18 dropped the platform's last tables with a
 group's GitHub Trending.
@@ -323,6 +329,11 @@ Rules the database keeps by itself:
   `github_spaces` row of a group, and another moving one to another space;
   its lists, Hide list and ranges go with it (tested as SQL in
   `src/db/numbers-schema.test.ts`).
+- Rest days are in their person's own space alone: a trigger refuses a
+  `rest_days` row of a group or of anyone else's space
+  (`rest_days_personal`), and another moving one to another space or
+  person (`rest_days_keep_space`); a run for one metric goes with it
+  (tested as SQL in `src/db/numbers-schema.test.ts`).
 - No cascade from `spaces` reaches `metrics`, so a space that holds
   numbers is never deleted by accident: `deleteGroup` deletes a group's
   metrics first, and their entries go with them (`ON DELETE CASCADE`).

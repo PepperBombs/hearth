@@ -40,9 +40,13 @@ async function parsed<T>(response: Response, schema: z.ZodType<T>, what: string)
   return result.data;
 }
 
-/** GET .../wealth: a space's accounts, net worth and its line over `range`, as the person sees them. */
-export async function fetchWealth(spaceId: string, range: WealthRange, signal?: AbortSignal): Promise<Wealth> {
-  const response = await request(spaceAddress(spaceId, `wealth?range=${range}`), { signal });
+/**
+ * GET .../wealth: a space's accounts, net worth and its line over `range`, as the person sees them, with its
+ * Spending and Income over the person's month, or over `month` ("2026-11") where one is asked.
+ */
+export async function fetchWealth(spaceId: string, range: WealthRange, signal?: AbortSignal, month: string | null = null): Promise<Wealth> {
+  const query = month === null ? `range=${range}` : `range=${range}&month=${encodeURIComponent(month)}`;
+  const response = await request(spaceAddress(spaceId, `wealth?${query}`), { signal });
   return parsed(response, wealthSchema, "Wealth");
 }
 

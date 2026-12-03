@@ -15,44 +15,79 @@
  * many invitations it has pending. The people of a group no test set up
  * are drawn from the session. Each space's Wealth is answered as a test
  * sets it (`wealth`), with no account, Spending or Income where none did,
- * and the entries of its metrics as `entries` holds them (none where a
- * test set none). It answers for the chat too: the person's model
- * (`model`), their conversations in each space (`chats`), read, listed and
- * deleted, and a message, which its own made-up model answers with
- * "Noted: " and the message. All names and addresses are made up.
+ * an earlier month as `wealthMonths` holds it, the balances of a day from
+ * each account's own, and the entries of its metrics as `entries` holds
+ * them (none where a test set none). The person's numbers (step 10) are
+ * the metrics a test puts in `numbers`, with their entries in `entries`
+ * and the person's rest days in `restDays`: Today in one answer, in their
+ * own zone, a metric's days with its streaks, a metric made, changed,
+ * archived and deleted, an entry logged (once for a key sent twice),
+ * changed and deleted, and rest days added and taken away, worked out as
+ * ./numbers-stand-in.ts says; `numberChanges` holds what was asked of
+ * them. It answers for the chat too: the person's model (`model`), their
+ * conversations in each space (`chats`), read, listed and deleted, and a
+ * message, which its own made-up model answers with "Noted: " and the
+ * message. All names and addresses are made up.
  */
 import { expect, test as base, type Page, type Route } from "@playwright/test";
 import {
+  FLOW_KINDS,
+  KINDS,
+  MAX_REST_DAYS,
+  MAX_REST_RUNS,
+  WEALTH_KINDS,
   addMemberRequestSchema,
+  balancesOnDaySchema,
   chatListSchema,
   chatRequestSchema,
   chatSchema,
+  createMetricRequestSchema,
   createSpaceRequestSchema,
+  currencyOf,
+  dayValuesQuerySchema,
+  dayValuesSchema,
+  deleteMetricRequestSchema,
+  entryListQuerySchema,
   entryListSchema,
+  entryPatchSchema,
+  entrySchema,
   githubSchema,
   leaveGroupRequestSchema,
   memberPatchSchema,
   metricListSchema,
+  metricPatchSchema,
+  metricSchema,
   modelSettingsSchema,
+  newEntryRequestSchema,
+  newRestDaysRequestSchema,
   preferencesPatchSchema,
+  restDayListSchema,
+  restDaySchema,
   sessionSchema,
   spacePatchSchema,
   spacePeopleSchema,
+  timeZoneOf,
   wealthSchema,
   withdrawInvitationRequestSchema,
   type ApiErrorCode,
   type Chat,
   type ChatEvent,
   type ChatRequest,
+  type Currency,
   type Entry,
   type Github,
+  type Metric,
+  type MetricKind,
   type ModelSettings,
   type PreferencesPatch,
+  type RestDay,
   type Session,
   type SpaceMember,
   type SpacePeople,
   type Wealth,
+  type WealthMonth,
 } from "../packages/shared/src/index.ts";
+import { addDays, dayIn, dayValuesOf, freeColor, sampleNumbers, todayOf, type SampleNumbers } from "./numbers-stand-in.ts";
 
 export const PERSONAL_SPACE = "space-personal";
 export const FAMILY_SPACE = "space-family";
@@ -117,6 +152,11 @@ export function sessionWithFamily(overrides: Partial<Session["user"]> = {}): Ses
 
 type Failure = { status: number; code: ApiErrorCode; message: string };
 
+/** What a route answers: a body, a status, or both; or a refusal. */
+type Answer = { json?: unknown; status?: number } | Failure;
+
+const refused = (status: number, code: ApiErrorCode): Failure => ({ status, code, message: "Sample failure" });
+
 /** Someone the stand-in server knows by address: adding them to a group adds them at once. */
 export type KnownPerson = { id: string; name: string; email: string };
 
@@ -142,8 +182,28 @@ export class FakeApi {
   myEntries: Record<string, number> = {};
   /** What GET /api/spaces/:spaceId/wealth answers, by space ID: a Wealth with no account, Spending or Income where a test set none. Checked against the contract. */
   wealth: Record<string, Wealth> = {};
+  /**
+   * Other months of a space's Spending and Income than its Wealth's own, by space ID and month ("2026-11"), as
+   * GET .../wealth?month= answers them: where a test set none, nothing spent or earned, against the budgets as they are.
+   */
+  wealthMonths: Record<string, Record<string, WealthMonth>> = {};
   /** What GET /api/spaces/:spaceId/metrics/:metricId/entries answers, by metric ID, the newest first: none where a test set none. */
   entries: Record<string, Entry[]> = {};
+  /**
+   * The metrics of each space that are not Wealth's (sleep, steps, a count
+   * of one's own), by space ID, archived ones too, in their order: none
+   * where a test set none. GET .../metrics answers them before the space's
+   * Wealth's, and Today and Trends draw them. Checked against the contract.
+   */
+  numbers: Record<string, Metric[]> = {};
+  /** The person's rest days, as GET /api/me/rest-days answers them, the latest first. Checked against the contract. */
+  restDays: RestDay[] = [];
+  /** Every change asked of the routes of metrics, entries and rest days, as "METHOD path body". */
+  readonly numberChanges: string[] = [];
+  /** The entry kept for each key sent, by metric ID and key: the same key again is the same entry. */
+  private readonly keys = new Map<string, Entry>();
+  /** How many metrics, entries and rest days the stand-in made, for their IDs. */
+  private made = 0;
   /** What GET /api/spaces/:spaceId/github answers for a personal space, by space ID: turned off and never run where a test set none. Checked against the contract. */
   github: Record<string, Github> = {};
   people: KnownPerson[] = [];
@@ -181,12 +241,13 @@ export class FakeApi {
 
   private async handle(route: Route): Promise<void> {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
     const method = request.method();
     const body: unknown = request.postDataJSON();
     const fail = (failure: Failure) =>
       route.fulfill({ status: failure.status, json: { error: { code: failure.code, message: failure.message } } });
-    const answer = (result: { json?: unknown; status?: number } | Failure) => {
+    const answer = (result: Answer) => {
       if ("code" in result) return fail(result);
       return result.json === undefined ? route.fulfill({ status: result.status ?? 204 }) : route.fulfill({ status: result.status ?? 200, json: result.json });
     };
@@ -223,13 +284,22 @@ export class FakeApi {
       return route.fulfill({ status: 200, contentType: "text/event-stream", body: stream });
     }
 
-    const forWealth = /^\/api\/spaces\/([^/]+)\/(wealth|metrics|my-entries)$/.exec(path);
-    if (forWealth && method === "GET") return answer(this.answerForWealth(forWealth[1] ?? "", forWealth[2] ?? ""));
-    const forEntries = /^\/api\/spaces\/([^/]+)\/metrics\/([^/]+)\/entries$/.exec(path);
-    if (forEntries && method === "GET") {
-      if (!this.current.spaces.some((space) => space.id === forEntries[1])) return fail({ status: 404, code: "not_found", message: "Sample failure" });
-      return route.fulfill({ json: entryListSchema.parse({ entries: this.entries[forEntries[2] ?? ""] ?? [] }) });
+    const forWealth = /^\/api\/spaces\/([^/]+)\/(wealth|my-entries)$/.exec(path);
+    if (forWealth && method === "GET") return answer(this.answerForWealth(forWealth[1] ?? "", forWealth[2] ?? "", url.searchParams.get("month")));
+    const forBalances = /^\/api\/spaces\/([^/]+)\/balances$/.exec(path);
+    if (forBalances && method === "GET") return answer(this.answerBalancesOn(forBalances[1] ?? "", url.searchParams.get("day")));
+
+    // Today, in one answer, for the person's own space (step 10).
+    if (path === "/api/today" && method === "GET") {
+      const own = this.current.spaces.find((space) => space.kind === "personal");
+      if (!own) return fail(refused(404, "not_found"));
+      const today = todayOf({ user: this.current.user, spaceId: own.id, metrics: this.numbers[own.id] ?? [], entries: this.entries, rest: this.restDays, wealth: this.wealth[own.id] });
+      return route.fulfill({ json: today });
     }
+    const forRest = /^\/api\/me\/rest-days(?:\/([^/]+))?$/.exec(path);
+    if (forRest) return answer(this.answerForRestDays(forRest[1], method, body));
+    const forNumbers = this.answerForNumbers(path, url.searchParams, method, body);
+    if (forNumbers) return answer(forNumbers);
 
     // GitHub Trending, in a person's own space alone: 404 for a group, as the server answers.
     const forGithub = /^\/api\/spaces\/([^/]+)\/github$/.exec(path);
@@ -249,31 +319,293 @@ export class FakeApi {
   }
 
   /**
-   * A space's Wealth, its accounts as its metrics, and how many entries the
-   * person logged in a group's, as the server answers them: 404 for a space
-   * not theirs, 409 for the entries of a personal one.
+   * A space's Wealth, and how many entries the person logged in a group's,
+   * as the server answers them: 404 for a space not theirs, 409 for the
+   * entries of a personal one. With `month` asked ("2026-11", as a
+   * Spending's page reads earlier months), a month other than the one set
+   * is the test's (`wealthMonths`), or holds nothing but its budgets.
    */
-  private answerForWealth(spaceId: string, part: string): { json?: unknown; status?: number } | Failure {
+  private answerForWealth(spaceId: string, part: string, month: string | null): Answer {
     const space = this.current.spaces.find((candidate) => candidate.id === spaceId);
-    if (!space) return { status: 404, code: "not_found", message: "Sample failure" };
-    const today = new Date().toISOString().slice(0, 10);
-    const wealth = this.wealth[spaceId] ?? {
-      today,
-      rate: null,
-      accounts: [],
-      byCurrency: [],
-      worth: null,
-      line: null,
-      notices: [],
-      month: { ...monthOf(today), flows: [] },
-    };
-    if (part === "wealth") return { json: wealthSchema.parse(wealth) };
-    if (part === "metrics") {
-      const metrics = [...wealth.accounts.map((account) => account.metric), ...wealth.month.flows.map((flow) => flow.metric)];
-      return { json: metricListSchema.parse({ metrics }) };
+    if (!space) return refused(404, "not_found");
+    if (part === "wealth") {
+      const wealth = this.wealthOf(spaceId);
+      if (month === null || month === wealth.month.from.slice(0, 7)) return { json: wealthSchema.parse(wealth) };
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return refused(400, "invalid_request");
+      const set = this.wealthMonths[spaceId]?.[month];
+      if (set) return { json: wealthSchema.parse({ ...wealth, month: set }) };
+      return { json: wealthSchema.parse({ ...wealth, month: emptyMonth(wealth.month, month, currencyOf(this.current.user)) }) };
     }
-    if (space.kind !== "group") return { status: 409, code: "conflict", message: "Sample failure" };
+    if (space.kind !== "group") return refused(409, "conflict");
     return { json: { count: this.myEntries[spaceId] ?? 0 } };
+  }
+
+  /**
+   * What each account held at the end of a day, for "Update balances", as the
+   * server answers it: 404 for a space not theirs. The stand-in keeps one
+   * balance an account, held from its day on, and none before it.
+   */
+  private answerBalancesOn(spaceId: string, day: string | null): Answer {
+    if (!this.current.spaces.some((space) => space.id === spaceId)) return refused(404, "not_found");
+    if (day === null || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return refused(400, "invalid_request");
+    const balances = this.wealthOf(spaceId).accounts.map((account) => ({
+      metricId: account.metric.id,
+      value: account.day !== null && account.day <= day ? account.balance : null,
+    }));
+    return { json: balancesOnDaySchema.parse({ day, balances }) };
+  }
+
+  /** A space's Wealth as set, or one with no account, Spending or Income. */
+  private wealthOf(spaceId: string): Wealth {
+    const today = dayIn(timeZoneOf(this.current.user));
+    return (
+      this.wealth[spaceId] ?? {
+        today,
+        rate: null,
+        accounts: [],
+        byCurrency: [],
+        worth: null,
+        line: null,
+        notices: [],
+        month: { ...monthOf(today), flows: [] },
+      }
+    );
+  }
+
+  /** A space's metrics the person sees, archived ones too: its numbers, then its Wealth's accounts, Spending and Income. */
+  private metricsIn(spaceId: string): Metric[] {
+    const wealth = this.wealth[spaceId];
+    return [...(this.numbers[spaceId] ?? []), ...(wealth?.accounts.map((account) => account.metric) ?? []), ...(wealth?.month.flows.map((flow) => flow.metric) ?? [])];
+  }
+
+  /** The person's today, in their own zone, as the server works it out. */
+  private today(): string {
+    return dayIn(timeZoneOf(this.current.user));
+  }
+
+  /** A new ID of the server's shape: its prefix and ten letters and digits. */
+  private newId(prefix: "k" | "e" | "r"): string {
+    this.made += 1;
+    return `${prefix}-made${String(this.made).padStart(6, "0")}`;
+  }
+
+  /**
+   * The routes of a space's metrics and entries and of a metric's days, as
+   * the server answers them for the session's person: 404 for a space not
+   * theirs, or a metric or entry not in it; 403 for a member of a group
+   * changing its metrics. A metric made here is one of the person's own
+   * space, of any kind but Wealth's, which are made on Wealth's page and
+   * which no test here makes: that is no route of the stand-in's.
+   * Undefined for any other address.
+   */
+  private answerForNumbers(path: string, query: URLSearchParams, method: string, body: unknown): Answer | undefined {
+    const match = /^\/api\/spaces\/([^/]+)\/(metrics|entries)(?:\/([^/]+)(?:\/(entries|days))?)?$/.exec(path);
+    if (!match) return undefined;
+    const [, spaceId = "", part, id, sub] = match;
+    if (part === "entries" && (id === undefined || sub !== undefined)) return undefined;
+    const space = this.current.spaces.find((candidate) => candidate.id === spaceId);
+    if (!space) return refused(404, "not_found");
+    const owner = space.kind === "personal" || space.role === "owner";
+    const record = () => this.numberChanges.push(`${method} ${path} ${JSON.stringify(body ?? null)}`);
+    const now = new Date().toISOString();
+
+    if (part === "entries") {
+      const metric = this.metricsIn(spaceId).find((candidate) => (this.entries[candidate.id] ?? []).some((entry) => entry.id === id));
+      const list = metric ? (this.entries[metric.id] ?? []) : [];
+      const entry = list.find((candidate) => candidate.id === id);
+      // Another person's entry is not there, but for a group's owners.
+      if (!metric || !entry || (entry.createdBy !== this.current.user.id && !(space.kind === "group" && space.role === "owner"))) {
+        return method === "PATCH" || method === "DELETE" ? refused(404, "not_found") : undefined;
+      }
+      if (method === "DELETE") {
+        record();
+        this.entries[metric.id] = list.filter((candidate) => candidate.id !== id);
+        return { status: 204 };
+      }
+      if (method !== "PATCH") return undefined;
+      record();
+      const parsed = entryPatchSchema.safeParse(body);
+      if (!parsed.success) return refused(400, "invalid_request");
+      const patch = parsed.data;
+      if (patch.currency !== undefined && !(FLOW_KINDS as readonly MetricKind[]).includes(metric.kind)) return refused(400, "invalid_request");
+      if (patch.value !== undefined && !holds(metric.kind, patch.value)) return refused(400, "invalid_request");
+      if (patch.day !== undefined && patch.day > addDays(this.today(), 1)) return refused(400, "invalid_request");
+      const changed: Entry = entrySchema.parse({
+        ...entry,
+        ...patch,
+        note: patch.note === undefined ? entry.note : patch.note === null || patch.note.trim() === "" ? null : patch.note.trim(),
+        updatedAt: now,
+      });
+      this.entries[metric.id] = newestFirst(list.map((candidate) => (candidate.id === id ? changed : candidate)));
+      return { json: changed };
+    }
+
+    const metrics = this.metricsIn(spaceId);
+    if (id === undefined) {
+      if (method === "GET") return { json: metricListSchema.parse({ metrics }) };
+      if (method !== "POST") return undefined;
+      record();
+      const parsed = createMetricRequestSchema.safeParse(body);
+      if (!parsed.success) return refused(400, "invalid_request");
+      const asked = parsed.data;
+      if ((WEALTH_KINDS as readonly MetricKind[]).includes(asked.kind)) return undefined;
+      if (!owner) return refused(403, "forbidden");
+      if (space.kind === "group") return refused(400, "invalid_request");
+      const own = asked.kind === "own";
+      if (own ? asked.name === undefined : asked.unit !== undefined || asked.daily !== undefined) return refused(400, "invalid_request");
+      if (metrics.length >= 100) return refused(409, "conflict");
+      const made = metricSchema.parse({
+        id: this.newId("k"),
+        kind: asked.kind,
+        name: asked.name ?? null,
+        unit: own ? (asked.unit ?? null) : null,
+        daily: asked.daily ?? KINDS[asked.kind].daily ?? "sum",
+        better: asked.better ?? KINDS[asked.kind].better,
+        target: asked.target ?? null,
+        targetPer: asked.targetPer ?? "day",
+        color: asked.color ?? freeColor(metrics),
+        model: asked.model ?? "log",
+        position: metrics.length,
+        archivedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        currency: null,
+        account: null,
+        seenBy: "members",
+        loggers: "members",
+        people: [],
+      });
+      this.numbers[spaceId] = [...(this.numbers[spaceId] ?? []), made];
+      return { status: 201, json: { id: made.id } };
+    }
+
+    const metric = metrics.find((candidate) => candidate.id === id);
+    if (!metric) return refused(404, "not_found");
+    if (sub === "days") {
+      if (method !== "GET") return undefined;
+      const parsed = dayValuesQuerySchema.safeParse(Object.fromEntries(query));
+      if (!parsed.success || parsed.data.to < parsed.data.from) return refused(400, "invalid_request");
+      // Rest days are the person's own, in their own space: a group's metric has none.
+      const rest = space.kind === "personal" ? this.restDays : [];
+      const values = dayValuesOf(metric, this.entries[metric.id] ?? [], { ...parsed.data, by: parsed.data.by ?? "day" }, rest, this.today());
+      return { json: dayValuesSchema.parse(values) };
+    }
+    if (sub === "entries") {
+      if (method === "GET") {
+        const parsed = entryListQuerySchema.safeParse(Object.fromEntries(query));
+        if (!parsed.success) return refused(400, "invalid_request");
+        const { from = "0000-01-01", to = "9999-12-31" } = parsed.data;
+        const entries = (this.entries[metric.id] ?? []).filter((entry) => entry.day >= from && entry.day <= to).slice(0, 1000);
+        return { json: entryListSchema.parse({ entries }) };
+      }
+      if (method !== "POST") return undefined;
+      record();
+      const parsed = newEntryRequestSchema.safeParse(body);
+      if (!parsed.success) return refused(400, "invalid_request");
+      const asked = parsed.data;
+      const kept = this.keys.get(`${metric.id} ${asked.key}`);
+      if (kept) return kept.createdBy === this.current.user.id ? { json: kept } : refused(409, "conflict");
+      const flow = (FLOW_KINDS as readonly MetricKind[]).includes(metric.kind);
+      if (asked.day > addDays(this.today(), 1) || !holds(metric.kind, asked.value) || (asked.currency !== undefined && !flow)) {
+        return refused(400, "invalid_request");
+      }
+      const entry = entrySchema.parse({
+        id: this.newId("e"),
+        metricId: metric.id,
+        day: asked.day,
+        at: asked.at ?? null,
+        value: asked.value,
+        currency: flow ? (asked.currency ?? currencyOf(this.current.user)) : metric.kind === "balance" ? metric.currency : null,
+        tag: asked.tag ?? null,
+        note: asked.note === undefined || asked.note.trim() === "" ? null : asked.note.trim(),
+        source: "hand",
+        createdBy: this.current.user.id,
+        createdAt: now,
+        updatedAt: now,
+      });
+      this.keys.set(`${metric.id} ${asked.key}`, entry);
+      this.entries[metric.id] = newestFirst([...(this.entries[metric.id] ?? []), entry]);
+      return { status: 201, json: entry };
+    }
+
+    if (method !== "PATCH" && method !== "DELETE") return undefined;
+    record();
+    if (!owner) return refused(403, "forbidden");
+    if (method === "DELETE") {
+      const parsed = deleteMetricRequestSchema.safeParse(body ?? {});
+      if (!parsed.success) return refused(400, "invalid_request");
+      if (parsed.data.confirm?.trim() !== (metric.name ?? metric.kind)) return refused(409, "confirm_required");
+      this.forgetMetric(spaceId, metric.id);
+      return { status: 204 };
+    }
+    const parsed = metricPatchSchema.safeParse(body);
+    if (!parsed.success) return refused(400, "invalid_request");
+    const { archived, ...patch } = parsed.data;
+    if (patch.name === null && (metric.kind === "own" || metric.kind === "balance")) return refused(400, "invalid_request");
+    Object.assign(metric, metricSchema.parse({ ...metric, ...patch, archivedAt: archived === undefined ? metric.archivedAt : archived ? now : null, updatedAt: now }));
+    return { json: metric };
+  }
+
+  /** A metric deleted with its history: from the space's numbers or its Wealth, with its entries. */
+  private forgetMetric(spaceId: string, metricId: string): void {
+    const numbers = this.numbers[spaceId];
+    if (numbers) this.numbers[spaceId] = numbers.filter((metric) => metric.id !== metricId);
+    const wealth = this.wealth[spaceId];
+    if (wealth) {
+      this.wealth[spaceId] = {
+        ...wealth,
+        accounts: wealth.accounts.filter((account) => account.metric.id !== metricId),
+        month: { ...wealth.month, flows: wealth.month.flows.filter((flow) => flow.metric.id !== metricId) },
+      };
+    }
+    delete this.entries[metricId];
+    this.restDays = this.restDays.filter((run) => run.metricId !== metricId);
+  }
+
+  /**
+   * The person's rest days, as the server answers them: listed, the latest
+   * first; added, at most 366 days a run and 50 runs, for a metric of their
+   * own space or every one; and taken away, 404 for one not theirs.
+   */
+  private answerForRestDays(id: string | undefined, method: string, body: unknown): Answer {
+    if (id === undefined && method === "GET") {
+      const listed = [...this.restDays].sort((a, b) => b.from.localeCompare(a.from) || b.createdAt.localeCompare(a.createdAt));
+      return { json: restDayListSchema.parse({ restDays: listed }) };
+    }
+    this.numberChanges.push(`${method} /api/me/rest-days${id === undefined ? "" : `/${id}`} ${JSON.stringify(body ?? null)}`);
+    if (id !== undefined) {
+      if (method !== "DELETE") return refused(404, "not_found");
+      const before = this.restDays.length;
+      this.restDays = this.restDays.filter((run) => run.id !== id);
+      return this.restDays.length === before ? refused(404, "not_found") : { status: 204 };
+    }
+    if (method !== "POST") return refused(404, "not_found");
+    const parsed = newRestDaysRequestSchema.safeParse(body);
+    if (!parsed.success) return refused(400, "invalid_request");
+    const { from, to, metricId, reason } = parsed.data;
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+    if (days < 1 || days > MAX_REST_DAYS) return refused(400, "invalid_request");
+    const own = this.current.spaces.find((space) => space.kind === "personal");
+    if (metricId !== undefined && !(own && (this.numbers[own.id] ?? []).some((metric) => metric.id === metricId))) return refused(404, "not_found");
+    if (this.restDays.length >= MAX_REST_RUNS) return refused(409, "conflict");
+    const run = restDaySchema.parse({ id: this.newId("r"), from, to, metricId: metricId ?? null, reason: reason ?? null, createdAt: new Date().toISOString() });
+    this.restDays = [...this.restDays, run];
+    return { status: 201, json: run };
+  }
+
+  /**
+   * Two months of the person's numbers in their own space, to their today,
+   * with their rest days (`sampleNumbers` in ./numbers-stand-in.ts): for
+   * pages that should look lived in.
+   */
+  giveSampleNumbers(): SampleNumbers {
+    const own = this.current.spaces.find((space) => space.kind === "personal");
+    if (!own) throw new Error("The session has no space of the person's own.");
+    const sample = sampleNumbers(this.today(), this.current.user.id);
+    this.numbers[own.id] = sample.metrics;
+    Object.assign(this.entries, sample.entries);
+    this.restDays = sample.rest;
+    return sample;
   }
 
   /** The person's conversations in a space of theirs, or undefined when they are not in it. */
@@ -475,7 +807,9 @@ export class FakeApi {
 
   /** A group its only member left: it goes with everything in it, its metrics, the person's conversations and its invitations. */
   private deleteGroup(spaceId: string): void {
+    for (const metric of this.metricsIn(spaceId)) delete this.entries[metric.id];
     delete this.groups[spaceId];
+    delete this.numbers[spaceId];
     delete this.wealth[spaceId];
     delete this.myEntries[spaceId];
     delete this.chats[spaceId];
@@ -501,6 +835,32 @@ function monthOf(day: string): { from: string; to: string } {
   const first = new Date(`${day.slice(0, 7)}-01T00:00:00Z`);
   const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
   return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+}
+
+/** Another month ("2026-11") of a space's Spending and Income: nothing spent or earned in it, against the budgets as they are. */
+function emptyMonth(month: WealthMonth, asked: string, currency: Currency): WealthMonth {
+  const nothing = { byCurrency: [], sum: { currency, amount: 0, approximate: false } };
+  return {
+    ...monthOf(`${asked}-01`),
+    flows: month.flows.map((flow) => ({
+      ...flow,
+      total: nothing,
+      categories: flow.categories.filter((category) => category.budget !== null).map((category) => ({ ...category, spent: nothing })),
+      budgets: flow.budgets && { limit: flow.budgets.limit, spent: nothing },
+      outside: flow.outside && nothing,
+    })),
+  };
+}
+
+/** Whether one entry of a kind may hold a value, as the server checks it. */
+function holds(kind: MetricKind, value: number): boolean {
+  const rules = KINDS[kind];
+  return value >= rules.min && value <= rules.max && (!rules.whole || Number.isInteger(value));
+}
+
+/** Entries the newest first, by day and then as written, as the routes give them. */
+function newestFirst(entries: readonly Entry[]): Entry[] {
+  return [...entries].sort((a, b) => b.day.localeCompare(a.day) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
 }
 
 /**

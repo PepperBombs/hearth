@@ -22,7 +22,7 @@ function draw(compact = false) {
       summary="From −$5.00 to $10.00."
       formatValue={(value) => `${value / 100}`}
       formatDay={(day) => day.slice(5)}
-      labels={{ values: "Values by day", day: "Day", value: "Net worth" }}
+      labels={{ values: "Values by day", period: "Day", value: "Net worth" }}
     />,
   );
 }

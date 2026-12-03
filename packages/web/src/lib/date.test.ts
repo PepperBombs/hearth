@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayGroup, formatListTime } from "./date";
+import { dayGroup, formatListTime, formatToday } from "./date";
 
 /** A time on this device's clock, as the reader sees it. */
 const at = (year: number, month: number, day: number, hours: number, minutes: number) => new Date(year, month - 1, day, hours, minutes);
@@ -36,5 +36,16 @@ describe("formatListTime", () => {
     expect(formatListTime(at(2026, 11, 22, 23, 50), now, "en")).toBe("Nov 22");
     expect(formatListTime(at(2026, 11, 3, 12, 0), now, "zh")).toBe("11月3日");
     expect(formatListTime(at(2025, 11, 3, 12, 0), now, "en")).toBe("Nov 3, 2025");
+  });
+});
+
+describe("formatToday", () => {
+  it("writes the person's day as it is, in either language, whatever zone the device is in", () => {
+    const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
+    for (const zone of ["UTC", "America/Los_Angeles", "Asia/Shanghai"]) {
+      env.TZ = zone;
+      expect(formatToday("2026-11-10", "en")).toBe("Tuesday, November 10");
+      expect(formatToday("2026-11-10", "zh")).toBe("11月10日 星期二");
+    }
   });
 });

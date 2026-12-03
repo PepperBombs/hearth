@@ -1,8 +1,9 @@
 /**
  * The routes of numbers (docs/quantified.md, "Routes"): a space's metrics,
- * a metric's entries, and its values by day, week or month. The shapes are
- * in `@hearth/shared`. Wealth's own routes (net worth, "Update balances",
- * the rate) are in src/wealth/routes.ts.
+ * a metric's entries, its values by day, week or month with its streaks,
+ * a person's rest days, and Today in one answer (./today.ts). The shapes
+ * are in `@hearth/shared`. Wealth's own routes (net worth, "Update
+ * balances", the rate) are in src/wealth/routes.ts.
  *
  * - Reads go through `SEEN` (./seen.ts): a metric the person does not see
  *   whole is 404, as one that is not there, and so is anyone else's entry.
@@ -18,6 +19,10 @@
  * - Values travel in their kind's stored unit; the web app converts them.
  * - A day is the writer's own date, at most one day after their today in
  *   their own zone (`src/days.ts`).
+ * - Rest days are the person's own, in their own space, for one metric of
+ *   it or every one: at most 50 runs, each at most 366 days, before or
+ *   after today. Streaks are counted up to the viewer's today
+ *   (./streaks.ts).
  *
  * Each check and the change it allows are one immediate transaction, and
  * each read one deferred transaction.
@@ -30,9 +35,13 @@ import {
   entryListQuerySchema,
   entryPatchSchema,
   KINDS,
+  MAX_REST_DAYS,
+  MAX_REST_RUNS,
   METRIC_COLORS,
   metricPatchSchema,
   newEntryRequestSchema,
+  newRestDaysRequestSchema,
+  timeZoneOf,
   type CreateMetricResponse,
   type DayValues,
   type Entry,
@@ -41,11 +50,15 @@ import {
   type MetricColor,
   type MetricList,
   type MyEntries,
+  type RestDay,
+  type RestDayList,
+  type Today,
   WEALTH_KINDS,
 } from "@hearth/shared";
 import type { Hono } from "hono";
+import { dayNumber, localTime } from "../days";
 import type { Db } from "../db/database";
-import { findUserById, membershipOf, type Membership } from "../db/people";
+import { findUserById, membershipOf, personalSpaceOf, type Membership } from "../db/people";
 import { readBody, readOptionalBody, readQuery } from "../http/body";
 import type { Env, RequireMember } from "../http/env";
 import { notFound, Refusal } from "../http/errors";
@@ -54,20 +67,26 @@ import { dayValues, MAX_PERIODS, rangeFor } from "./series";
 import { seenEntry, seenMetric, seenMetrics } from "./seen";
 import {
   addEntry,
+  addRestDays,
   colorsInUse,
   countEntriesBy,
   countMetrics,
+  countRestDays,
   createMetric,
   deleteEntry,
   deleteMetric,
+  deleteRestDays,
   entryByKey,
   findEntry,
   listEntries,
+  listRestDays,
   MAX_METRICS,
   setMetricPeople,
   updateEntry,
   updateMetric,
 } from "./store";
+import { readStreak, restFor } from "./streaks";
+import { readToday } from "./today";
 
 export type NumbersRoutesOptions = {
   db: Db;
@@ -121,6 +140,13 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
     const metric = seenMetric(db, { viewer, spaceId, metricId });
     if (!metric) throw notFound();
     return metric;
+  };
+
+  /** The person's own space, which every person on the server has. */
+  const ownSpace = (userId: string): string => {
+    const spaceId = personalSpaceOf(db, userId);
+    if (spaceId === null) throw new Error("A person on the server has no space of their own.");
+    return spaceId;
   };
 
   /** 400 unless each person named is a member of the group who is not an owner, who sees and logs every metric of it already. */
@@ -349,6 +375,9 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
     const entry = db
       .transaction((): Entry => {
         const entry = changeableEntry(viewer, spaceId, entryId);
+        if (patch.currency !== undefined && !isFlow(entry.kind)) {
+          throw new Refusal(400, "invalid_request", "currency: Only spending and income take a currency of their own.", "currency");
+        }
         if (patch.value !== undefined) checkValue(entry.kind, patch.value);
         if (patch.day !== undefined) {
           // The day is the writer's own, whoever changes it.
@@ -392,7 +421,7 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
     return c.json(body);
   });
 
-  // A metric's values by day, week or month.
+  // A metric's values by day, week or month, the days read added up, and its streaks up to the viewer's today.
   app.get("/api/spaces/:spaceId/metrics/:metricId/days", requireMember, (c) => {
     const query = readQuery(c, dayValuesQuerySchema);
     const by = query.by ?? "day";
@@ -400,14 +429,68 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
     if (rangeFor(by, query.from, query.to).periods > MAX_PERIODS) {
       throw new Refusal(400, "invalid_request", `from: One read holds at most ${MAX_PERIODS} periods.`, "from");
     }
-    const viewer = c.get("user").id;
+    const user = c.get("user");
     const { spaceId, metricId } = c.req.param();
+    const today = localTime(timeZoneOf(user), now()).day;
     const body: DayValues = db
-      .transaction(() => {
-        const metric = metricFor(viewer, spaceId, metricId);
-        return dayValues(db, metric, { spaceId, from: query.from, to: query.to, by });
+      .transaction((): DayValues => {
+        const metric = metricFor(user.id, spaceId, metricId);
+        // The viewer's rest days, which are in their own space alone: none for a group's metric.
+        const rest = restFor(listRestDays(db, { spaceId, userId: user.id }), metric.id);
+        return { ...dayValues(db, metric, { spaceId, from: query.from, to: query.to, by }), streak: readStreak(db, { spaceId, metric, rest, today }) };
       })
       .deferred();
     return c.json(body);
+  });
+
+  // Today in one answer: the person's tiles, "Not logged yet", their net worth and "This week".
+  app.get("/api/today", requireMember, (c) => {
+    const user = c.get("user");
+    const instant = now();
+    const body: Today = db.transaction(() => readToday(db, user, instant)).deferred();
+    return c.json(body);
+  });
+
+  // The person's rest days, the latest first.
+  app.get("/api/me/rest-days", requireMember, (c) => {
+    const viewer = c.get("user").id;
+    const body: RestDayList = db.transaction(() => ({ restDays: listRestDays(db, { spaceId: ownSpace(viewer), userId: viewer }) })).deferred();
+    return c.json(body);
+  });
+
+  // Days the person rests, for one metric of their own space or every one, with a reason or none.
+  app.post("/api/me/rest-days", requireMember, async (c) => {
+    const request = await readBody(c, newRestDaysRequestSchema);
+    if (request.from > request.to) throw new Refusal(400, "invalid_request", "to: The last day comes before the first.", "to");
+    if (dayNumber(request.to) - dayNumber(request.from) + 1 > MAX_REST_DAYS) {
+      throw new Refusal(400, "invalid_request", `to: A run of rest days holds at most ${MAX_REST_DAYS} days.`, "to");
+    }
+    const viewer = c.get("user").id;
+    const run = db
+      .transaction((): RestDay => {
+        const spaceId = ownSpace(viewer);
+        // A metric of their own space alone: a group's, or anyone else's, is not there.
+        if (request.metricId !== undefined) metricFor(viewer, spaceId, request.metricId);
+        if (countRestDays(db, { spaceId, userId: viewer }) >= MAX_REST_RUNS) {
+          throw new Refusal(409, "conflict", `A person keeps at most ${MAX_REST_RUNS} runs of rest days. Delete one to add another.`);
+        }
+        return addRestDays(
+          db,
+          { spaceId, createdBy: viewer, from: request.from, to: request.to, metricId: request.metricId ?? null, reason: request.reason ?? null },
+          now().toISOString(),
+        );
+      })
+      .immediate();
+    return c.json(run satisfies RestDay, 201);
+  });
+
+  // One run of the person's rest days deleted.
+  app.delete("/api/me/rest-days/:restDayId", requireMember, (c) => {
+    const viewer = c.get("user").id;
+    const restDayId = c.req.param("restDayId");
+    db.transaction(() => {
+      if (!deleteRestDays(db, { spaceId: ownSpace(viewer), userId: viewer, restDayId })) throw notFound();
+    }).immediate();
+    return c.body(null, 204);
   });
 }

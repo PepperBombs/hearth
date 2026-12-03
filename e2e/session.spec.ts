@@ -23,7 +23,7 @@ test("someone who is signed in but not invited sees the not-a-member screen", as
   // Once the owner has sent the invitation, trying again lets them in.
   api.setSession(api.session);
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 });
 
@@ -38,7 +38,7 @@ test("a language picked before being let in is kept, and saved once there is a s
   api.setSession(api.session);
   expect(api.session.user.locale).toBe("en");
   await page.getByRole("button", { name: "重试" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "仪表盘" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "今天" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
   await expect.poll(() => api.saved).toEqual([{ locale: "zh" }]);
   expect(await page.evaluate(() => localStorage.getItem("hearth.locale"))).toBe("zh");

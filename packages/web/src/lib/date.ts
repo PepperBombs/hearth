@@ -1,13 +1,18 @@
 import type { Locale } from "@hearth/shared";
 
-/** Today as shown in the dashboard's top bar: "Tuesday, November 10" or "11月10日 星期二". */
-export function formatToday(date: Date, locale: Locale): string {
+/**
+ * A person's day as Today's top bar shows it: "Tuesday, November 10" or
+ * "11月10日 星期二". The day is their own date ("2026-11-10"), written as it
+ * is, whatever zone this device is in.
+ */
+export function formatToday(day: string, locale: Locale): string {
+  const date = new Date(`${day}T12:00:00Z`);
   if (locale === "zh") {
-    const day = new Intl.DateTimeFormat("zh-Hans-CN", { month: "numeric", day: "numeric" }).format(date);
-    const weekday = new Intl.DateTimeFormat("zh-Hans-CN", { weekday: "long" }).format(date);
-    return `${day} ${weekday}`;
+    const monthDay = new Intl.DateTimeFormat("zh-Hans-CN", { month: "long", day: "numeric", timeZone: "UTC" }).format(date);
+    const weekday = new Intl.DateTimeFormat("zh-Hans-CN", { weekday: "long", timeZone: "UTC" }).format(date);
+    return `${monthDay} ${weekday}`;
   }
-  return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(date);
+  return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }).format(date);
 }
 
 const INTL: Record<Locale, string> = { en: "en-US", zh: "zh-Hans-CN" };

@@ -4,18 +4,22 @@
  * `entries_by_day`, then weeks (from Monday) and months (from the 1st) made
  * from the days, and whether each met the metric's target. Nothing is
  * stored beside the entries, so a new rule or target needs no rewrite.
- * Streaks and rest days come with Today (step 10). Wealth reads its
- * accounts' balances here too (`balanceDays`), for src/wealth/worth.ts, and
- * its spending and income over a month (`flowTotals`), for
- * src/wealth/month.ts.
+ * Streaks are worked out from the days too, with the person's rest days
+ * (./streaks.ts, step 10), and Today's tiles and "This week" from the
+ * periods made here (./today.ts). Wealth reads its accounts' balances here
+ * too (`balanceDays`), for src/wealth/worth.ts, and its spending and income
+ * over a month (`flowTotals`), for src/wealth/month.ts.
  */
-import type { Currency, DayValuePeriod, DayValues, Metric, Period } from "@hearth/shared";
+import type { Currency, DayValuePeriod, DayValues, DayValuesSummary, Metric, Period } from "@hearth/shared";
 import { addDays, dayNumber, monthEnd, monthsBetween, monthStart, weekStart } from "../days";
 import type { Db } from "../db/database";
 import { SEEN, type Looking } from "./seen";
 
 /** The most periods one read gives: ten years of days. */
 export const MAX_PERIODS = 3700;
+
+/** The first day a day can be ("0000-01-01"): a metric's whole history is read from it. */
+export const FIRST_DAY = "0000-01-01";
 
 /**
  * Each day's entries of one metric, added up every way a day can be: on a
@@ -69,10 +73,17 @@ export function rangeFor(by: Period, from: string, to: string): { from: string; 
 }
 
 /** Whether a value meets a target, the way that is better; null when neither way is. */
-function meets(value: number, target: number, better: Metric["better"]): boolean | null {
+export function meets(value: number, target: number, better: Metric["better"]): boolean | null {
   if (better === "higher") return value >= target;
   if (better === "lower") return value <= target;
   return null;
+}
+
+/** How many of some days' values met a target per day, when the metric has one and one way is better; else null. */
+function daysMetOf(values: readonly number[], metric: Pick<Metric, "better" | "target" | "targetPer">): number | null {
+  const { target, better, targetPer } = metric;
+  if (target === null || targetPer !== "day" || better === "neither") return null;
+  return values.filter((day) => meets(rounded(day), target, better)).length;
 }
 
 /**
@@ -99,30 +110,44 @@ export function periodsOf(
     const total = values.reduce((sum, value) => sum + value, 0);
     const mean = total / values.length;
     const value = rounded(metric.daily === "sum" ? total : mean);
-    const daysMet =
-      target === null || targetPer !== "day" || better === "neither"
-        ? null
-        : values.filter((day) => meets(rounded(day), target, better)).length;
     return {
       start,
       value,
       mean: rounded(mean),
       days: values.length,
       met: target === null || targetPer !== by ? null : meets(value, target, better),
-      daysMet,
+      daysMet: daysMetOf(values, metric),
     };
   });
 }
 
-/** A metric's values from `from` to `to` by day, week or month, as the days route answers. */
+/**
+ * Days added up whole, rounded as a period is: the mean of their values,
+ * how many they are, and how many met a target per day (null without one).
+ */
+export function summaryOf(rows: readonly DayRow[], metric: Pick<Metric, "daily" | "better" | "target" | "targetPer">): DayValuesSummary {
+  const values = rows.map((row) => dayValueOf(row, metric.daily));
+  const total = values.reduce((sum, value) => sum + value, 0);
+  return {
+    average: values.length === 0 ? null : rounded(total / values.length),
+    days: values.length,
+    daysMet: daysMetOf(values, metric),
+  };
+}
+
+/**
+ * A metric's values from `from` to `to` by day, week or month, and the
+ * days read added up whole, as the days route answers them; the route adds
+ * the streak (./streaks.ts).
+ */
 export function dayValues(
   db: Db,
   metric: Pick<Metric, "id" | "daily" | "better" | "target" | "targetPer">,
   range: { spaceId: string; from: string; to: string; by: Period },
-): DayValues {
+): Omit<DayValues, "streak"> {
   const { from, to } = rangeFor(range.by, range.from, range.to);
   const rows = dayRows(db, { spaceId: range.spaceId, metricId: metric.id, from, to });
-  return { by: range.by, from, to, periods: periodsOf(rows, metric, range.by) };
+  return { by: range.by, from, to, periods: periodsOf(rows, metric, range.by), summary: summaryOf(rows, metric) };
 }
 
 /**

@@ -103,7 +103,7 @@ describe("a person with no time zone yet", () => {
     await waitFor(() => expect(server.asked).toEqual([{ timeZone: "UTC" }]));
     // Moving between pages sends nothing more.
     fireEvent.click(screen.getAllByRole("link", { name: "Dashboard" })[0]!);
-    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await screen.findByRole("heading", { level: 1, name: "Today" });
     expect(server.asked).toHaveLength(1);
     expect(question()).toBeNull();
   });
@@ -123,7 +123,7 @@ describe("a device in another zone than the person's days", () => {
     // The next visit on this device asks nothing, for the same pair.
     first.unmount();
     start(server);
-    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await screen.findByRole("heading", { level: 1, name: "Today" });
     expect(question()).toBeNull();
 
     // Elsewhere again, it asks anew.
@@ -177,7 +177,7 @@ describe("a device in another zone than the person's days", () => {
     server.user = { ...server.user, timeZone: "Asia/Kolkata" };
     deviceIn("Asia/Calcutta");
     start(server);
-    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await screen.findByRole("heading", { level: 1, name: "Today" });
     expect(question()).toBeNull();
     expect(server.asked).toEqual([]);
   });

@@ -13,19 +13,19 @@ test("the language toggle switches the interface to Chinese and it survives a re
   await expect(sidebar.getByRole("link", { name: "对话" })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "设置" })).toBeVisible();
   await expect(sidebar.getByRole("button", { name: /搜索或跳转/ })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "仪表盘" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "这里还没有内容" })).toBeVisible();
-  await expect(page).toHaveTitle("仪表盘 · Hearth");
-  await expect(page.getByText("Dashboard")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "今天" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "开始记录" })).toBeVisible();
+  await expect(page).toHaveTitle("今天 · Hearth");
+  for (const english of ["Dashboard", "Today", "Start tracking"]) await expect(page.getByText(english)).toHaveCount(0);
   await expect.poll(() => api.saved).toEqual([{ locale: "zh" }]);
 
   await page.reload();
   await expect(html).toHaveAttribute("lang", "zh-Hans");
-  await expect(page.getByRole("heading", { level: 1, name: "仪表盘" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "今天" })).toBeVisible();
 
   // And back again: the toggle is now labelled in English.
   await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: /English/ }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(html).toHaveAttribute("lang", "en");
 });
 

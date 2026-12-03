@@ -67,6 +67,7 @@ describe("migrate", () => {
       "metrics",
       "migrations",
       "moves",
+      "rest_days",
       "space_invitations",
       "space_members",
       "spaces",

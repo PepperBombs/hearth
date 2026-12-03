@@ -16,7 +16,23 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   accounts, Spending and Income answer `GET .../metrics`, `entries` holds a
   metric's entries by its ID (none where a test set none), and `myEntries`
   is what a person logged in a group's Wealth, which leaving with
-  `deleteMyEntries` deletes.
+  `deleteMyEntries` deletes. An earlier month's Spending and Income
+  (`?month=2026-11`) is `wealthMonths` (none set: its budgets alone), and
+  the balances of a day for "Update balances" are each account's balance
+  from its day on.
+- The person's numbers in the stand-in (step 10) are `numbers`, a space's
+  metrics that are not Wealth's, by space ID (none set: none, so `/` is a
+  first visit's Today), their entries in `entries`, and `restDays`;
+  `numberChanges` holds each change asked of them, as "METHOD path body".
+  Today, a metric's days and its streaks are worked out by
+  `e2e/numbers-stand-in.ts`, a plain copy of the server's rules, which also
+  gives a test `dayIn` (a date in a zone, as the server works it out),
+  `addDays`, `metricOf` and `entryOf`; `giveSampleNumbers()` fills the
+  person's own space with two months of a sample, to their today. A test
+  of the person's own today puts the session's `timeZone` and the
+  browser's `timezoneId` far apart (`today.spec.ts`: 25 hours, so their
+  dates always differ), and accepts the day `dayIn` gives before or after
+  the action, since a midnight may pass.
 - A phone test checks that nothing reaches past the screen's edge with
   `expectNothingPastTheEdge` (`e2e/fixtures.ts`), never with the document's
   width: the shell clips and the content area scrolls by itself, so the
@@ -32,10 +48,13 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   (`savePreferences` skips it). A test there that changes the owner's
   model, the assistant's switch of a space or its conversations puts them
   back when it ends, as the Wealth test does its accounts and the rate,
-  having first checked the owner's own Wealth holds none, and Lin's
-  spending test her Spending, her language and her place in its group. A group a test creates stays for the tests after it
-  unless its only member leaves it, which deletes it with the typed name:
-  give it a name of its own and do not count groups.
+  having first checked the owner's own Wealth holds none, Lin's spending
+  test her Spending, her language and her place in its group, and Lin's
+  test of Today the metrics it made, her language and her zone (which is
+  never unset: a person who had none is left in UTC) and its group, which
+  the owner then leaves. A group a test creates stays for the tests after
+  it unless its only member leaves it, which deletes it with the typed
+  name: give it a name of its own and do not count groups.
 - Three copies of the real server run: the owner's, a family member's (Lin,
   `MEMBER_URL` in `e2e/servers.ts`) and a stranger's. The owner's and Lin's
   share one database file in the system's temporary folder (`SHARED_DB`),
@@ -55,6 +74,20 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   so Lin's copy opens the keys the owner's sealed. A test may save any
   OpenAI-compatible model in Settings (`https://api.example.com/v1`, a
   made-up key): nothing reaches that host.
+- `e2e/screenshots.spec.ts` takes screenshots to look at, not a test: it
+  runs only with `HEARTH_SHOTS_DIR` set to the folder they go in, on a
+  desktop and Playwright's iPhone 13, in light and dark, English and
+  Chinese, at two device pixels to a CSS pixel (`HEARTH_SHOTS_SCALE=1` for
+  one). Today, Trends, a metric's page and rest days are drawn with
+  `giveSampleNumbers()`, and Today once more as a first visit; Wealth with
+  its dialogs (an account, Update balances) and the rate's form. Every form
+  of the charts and the number sheet is drawn side by side on
+  `packages/web/shots.html` (`src/shots/`, made-up numbers for the person
+  `ownAFamily` signs in), which `vite.config.ts` builds only while
+  `HEARTH_SHOTS_DIR` is set, so no release holds it. `--grep` takes one
+  test of it (`pnpm e2e e2e/screenshots.spec.ts --grep "Today, Trends"`).
+  Since the content area scrolls by itself, a part longer than the screen
+  is taken with the screen grown to fit it (`whole`).
 - Playwright's `serviceWorkers: "block"` (the default in `playwright.config.ts`) keeps the service worker away from every test but the one that checks it, which allows it (`test.use({ serviceWorkers: "allow" })`).
 - `pnpm e2e` builds the web app and the server itself, and runs every test
   in `e2e`; `pnpm e2e e2e/github.spec.ts` runs one spec alone. Outside CI, Playwright uses a server that already answers on one

@@ -4,7 +4,7 @@ test.describe("quick switcher", () => {
   test("Ctrl+K opens it, typing filters, and Enter goes to the page", async ({ page, api }) => {
     void api;
     await page.goto("/");
-    await page.getByRole("heading", { level: 1, name: "Dashboard" }).waitFor();
+    await page.getByRole("heading", { level: 1, name: "Today" }).waitFor();
 
     await page.keyboard.press("Control+K");
     const dialog = page.getByRole("dialog", { name: "Quick switcher" });
@@ -104,7 +104,7 @@ test.describe("quick switcher", () => {
     await expect(dialog.getByRole("option")).toHaveText([/Dashboard/]);
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   });
 
   test("does not open a result when Enter only confirms Chinese input", async ({ page, api }) => {
@@ -151,7 +151,7 @@ test.describe("quick switcher", () => {
     await page.keyboard.press("Control+K");
     await page.keyboard.type("language");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { level: 1, name: "仪表盘" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "今天" })).toBeVisible();
     await expect.poll(() => api.saved).toEqual([{ theme: "dark" }, { locale: "zh" }]);
 
     // Now in Chinese, with the wording to match.

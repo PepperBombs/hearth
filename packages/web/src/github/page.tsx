@@ -382,7 +382,8 @@ function Languages(props: { chosen: readonly GithubLanguage[]; disabled: boolean
       <p id={help} className="text-sm text-fg-3">
         {t("github.languagesHelp")}
       </p>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-5">
+      {/* Five a line where the page is wide enough for "TypeScript" in each; Tailwind's only breakpoint is md. */}
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1 @min-[640px]/main:grid-cols-5">
         {GITHUB_LANGUAGES.map((key) => (
           <Checkbox key={key} checked={props.chosen.includes(key)} disabled={props.disabled} onChange={(on) => props.onChange(key, on)}>
             {LANGUAGE_NAMES[key]}

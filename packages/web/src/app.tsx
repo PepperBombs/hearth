@@ -3,10 +3,12 @@ import { useState } from "react";
 import { Route, Routes } from "react-router";
 import { Shell } from "./components/shell/shell";
 import { GithubPage } from "./github/page";
-import { Dashboard } from "./pages/dashboard";
 import { NotFound } from "./pages/not-found";
 import { Settings } from "./pages/settings";
 import { Chat } from "./pages/chat";
+import { MetricPage } from "./numbers/metric-page";
+import { TodayPage } from "./numbers/today";
+import { TrendsPage } from "./numbers/trends";
 import { PreferencesProvider } from "./session/preferences";
 import { SessionGate } from "./session/session-gate";
 import { WealthPage } from "./wealth/page";
@@ -16,7 +18,9 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route element={<Shell />}>
-        <Route index element={<Dashboard />} />
+        <Route index element={<TodayPage />} />
+        <Route path="trends" element={<TrendsPage />} />
+        <Route path="trends/:spaceId/:metricId" element={<MetricPage />} />
         <Route path="chat" element={<Chat />} />
         <Route path="wealth" element={<WealthPage />} />
         <Route path="wealth/:spaceId" element={<WealthPage />} />

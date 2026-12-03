@@ -901,16 +901,20 @@ export type NewEntryRequest = z.infer<typeof newEntryRequestSchema>;
 /**
  * PATCH /api/spaces/:spaceId/entries/:entryId: any of these, and what is
  * left out stays; null takes away a time, a tag or a note (an empty note
- * too). Checked as a new entry is, the day against its writer's today.
- * Answers with the entry as it now is. DELETE on the same address deletes
- * it, answering 204. Either is for its writer, or an owner of a group;
- * anyone else's entry is 404, as one that is not there.
+ * too). Checked as a new entry is, the day against its writer's today, and
+ * `currency` for Spending and Income alone (400 at `currency` for any other
+ * kind: a balance's is its account's), from step 10, whose metric page
+ * changes an amount and its currency together. Answers with the entry as it
+ * now is. DELETE on the same address deletes it, answering 204. Either is
+ * for its writer, or an owner of a group; anyone else's entry is 404, as
+ * one that is not there.
  */
 export const entryPatchSchema = z
   .strictObject({
     day: daySchema,
     at: z.iso.datetime({ offset: true }).max(40).nullable(),
     value: z.number(),
+    currency: currencySchema,
     tag: tagSchema.nullable(),
     note: noteSchema.nullable(),
   })
@@ -933,7 +937,9 @@ export type EntryList = z.infer<typeof entryListSchema>;
  * metric's values from `from` to `to` by day (where `by` is left out), by
  * week or by month. A week or a month is read whole, so the range read
  * grows to the Monday before `from` and the Sunday after `to`, or to their
- * months' first and last days. At most 3,700 periods (400 at `from`).
+ * months' first and last days. At most 3,700 periods (400 at `from`). With
+ * them, the days read added up whole (`summary`: "Average", "On target")
+ * and the metric's streaks (`streak`, from step 10), whatever the days read.
  */
 export const dayValuesQuerySchema = z.strictObject({
   from: daySchema,
@@ -968,6 +974,40 @@ export const dayValuePeriodSchema = z.object({
 });
 export type DayValuePeriod = z.infer<typeof dayValuePeriodSchema>;
 
+/**
+ * A metric's streaks (docs/quantified.md, "Numbers", "Streaks and rest"),
+ * worked out when read over its whole history up to the person's today, in
+ * their own zone: nothing after today counts, and a day logged later mends
+ * a streak. They count the periods of its target that met it, where one way
+ * is better (days, weeks from Monday or months from the 1st), else the days
+ * that have a value. A period is judged by its days that are not rest days
+ * of the person's for the metric; one that did not meet its target is
+ * skipped, neither breaking a streak nor counting in it, when it holds a
+ * rest day or is the current one (today, this week, this month), and any
+ * other breaks it. A rest day is the person's own, in their own space: a
+ * group's metric has none.
+ */
+export const streakSchema = z.object({
+  /** What it counts: days, or the weeks or months of a target per week or per month. */
+  per: periodSchema,
+  /** The run the current period is in or follows: 0 when a break came after the last period that counted. */
+  current: z.number().int().nonnegative(),
+  /** The longest run up to today, `current` among them. */
+  best: z.number().int().nonnegative(),
+});
+export type Streak = z.infer<typeof streakSchema>;
+
+/** The days read added up whole, rounded as a period is: what a metric's page shows as "Average" and "On target". */
+export const dayValuesSummarySchema = z.object({
+  /** The mean of the values of the days read that have one; null when none has. */
+  average: z.number().nullable(),
+  /** How many of the days read have a value. */
+  days: z.number().int().nonnegative(),
+  /** How many of those met a target per day, when one way is better; else null. */
+  daysMet: z.number().int().nonnegative().nullable(),
+});
+export type DayValuesSummary = z.infer<typeof dayValuesSummarySchema>;
+
 export const dayValuesSchema = z.object({
   by: periodSchema,
   /** The days read, grown to whole weeks or months. */
@@ -975,6 +1015,10 @@ export const dayValuesSchema = z.object({
   to: z.string(),
   /** Only the periods with a value, the oldest first. */
   periods: z.array(dayValuePeriodSchema),
+  /** The days read, from `from` to `to`, added up whole. */
+  summary: dayValuesSummarySchema,
+  /** The metric's streaks up to the viewer's today, over its whole history, whatever the days read. */
+  streak: streakSchema,
 });
 export type DayValues = z.infer<typeof dayValuesSchema>;
 
@@ -988,8 +1032,16 @@ export const WEALTH_RANGES = ["3m", "1y", "all"] as const;
 export const wealthRangeSchema = z.enum(WEALTH_RANGES);
 export type WealthRange = z.infer<typeof wealthRangeSchema>;
 
-/** GET /api/spaces/:spaceId/wealth?range=: the line over `range`, "1y" when left out. */
-export const wealthQuerySchema = z.strictObject({ range: wealthRangeSchema.optional() });
+/** A month, "2026-11": its days are its own, by the person's dates. */
+export const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "A month is written 2026-11.");
+
+/**
+ * GET /api/spaces/:spaceId/wealth?range=&month=: the line over `range`, "1y"
+ * when left out, and Spending and Income over `month`, the one the person's
+ * today is in when left out (step 10: a Spending's page reads earlier
+ * months' categories against its budgets).
+ */
+export const wealthQuerySchema = z.strictObject({ range: wealthRangeSchema.optional(), month: monthSchema.optional() });
 export type WealthQuery = z.infer<typeof wealthQuerySchema>;
 
 /** One account with what it held at the end of the viewer's today. */
@@ -1107,7 +1159,7 @@ export const monthFlowSchema = z.object({
 });
 export type MonthFlow = z.infer<typeof monthFlowSchema>;
 
-/** A space's spending and income over the person's month, the one their today is in. */
+/** A space's spending and income over the month asked, else the person's month, the one their today is in. */
 export const wealthMonthSchema = z.object({
   /** The month's first and last days. */
   from: z.string(),
@@ -1140,8 +1192,8 @@ export type WealthMonth = z.infer<typeof wealthMonthSchema>;
  *   `worth`.
  * - `notices`: for the space's owners, what each move of Money's data did,
  *   until one of them closes them; empty for anyone else.
- * - `month`: its Spending and Income over the person's month, with
- *   Spending's budgets and what was spent outside them.
+ * - `month`: its Spending and Income over the person's month, or the one
+ *   asked, with Spending's budgets and what was spent outside them.
  */
 export const wealthSchema = z.object({
   /** The person's today, which balances are read up to. */
@@ -1245,6 +1297,144 @@ export type BudgetRequest = z.infer<typeof budgetRequestSchema>;
  */
 export const myEntriesSchema = z.object({ count: z.number().int().nonnegative() });
 export type MyEntries = z.infer<typeof myEntriesSchema>;
+
+// ---------------------------------------------------------------------------
+// Today and rest days (docs/quantified.md, "Numbers" and "Pages", step 10):
+// each person's day in one answer, and the days their streaks skip.
+// ---------------------------------------------------------------------------
+
+/** Why a person rests: "Ill" / "生病" or "Travelling" / "出行"; a run of rest days may give no reason. */
+export const REST_REASONS = ["ill", "travel"] as const;
+export const restReasonSchema = z.enum(REST_REASONS);
+export type RestReason = z.infer<typeof restReasonSchema>;
+
+/** How many runs of rest days a person keeps at most (docs/quantified.md, "Limits"). */
+export const MAX_REST_RUNS = 50;
+/** How many days one run of rest days holds at most. */
+export const MAX_REST_DAYS = 366;
+
+/**
+ * A run of days a person rests, both days included, kept in their own
+ * space: for one metric of it, or for every metric. The person's streaks
+ * skip them (`streakSchema`).
+ */
+export const restDaySchema = z.object({
+  /** "r-" and ten letters and digits. */
+  id: z.string(),
+  /** The first day and the last, the person's own dates. */
+  from: z.string(),
+  to: z.string(),
+  /** The metric it is for; null: every metric of the person's own space. */
+  metricId: z.string().nullable(),
+  /** Why, or null for no reason given. */
+  reason: restReasonSchema.nullable(),
+  createdAt: z.string(),
+});
+export type RestDay = z.infer<typeof restDaySchema>;
+
+/** GET /api/me/rest-days: the person's rest days, the latest first (by their first day, then as written). */
+export const restDayListSchema = z.object({ restDays: z.array(restDaySchema) });
+export type RestDayList = z.infer<typeof restDayListSchema>;
+
+/**
+ * POST /api/me/rest-days: days the person rests, from `from` to `to`, both
+ * included and at most 366, before or after today; for one metric of their
+ * own space (`metricId`), or for every metric when it is left out; with a
+ * reason or none. Answers 201 with the run kept. Refused: 400 at `to` for a
+ * last day before the first or more than 366 days, 404 for a metric that is
+ * not of their own space, 409 when they keep 50 runs already. DELETE
+ * /api/me/rest-days/:restDayId deletes one of theirs, answering 204; 404
+ * for any other.
+ */
+export const newRestDaysRequestSchema = z.strictObject({
+  from: daySchema,
+  to: daySchema,
+  metricId: z.string().min(1).max(100).optional(),
+  reason: restReasonSchema.optional(),
+});
+export type NewRestDaysRequest = z.infer<typeof newRestDaysRequestSchema>;
+
+/**
+ * One tile of Today: an open metric of the person's own space of any kind
+ * but Wealth's (its accounts are "Net worth", its Spending and Income
+ * Wealth's page), with what the tile and its sheet show. Values are in the
+ * kind's stored unit, rounded to a thousandth, as the days route gives them.
+ */
+export const todayTileSchema = z.object({
+  metric: metricSchema,
+  /** Today's value, the metric's way; null before anything is logged today. */
+  value: z.number().nullable(),
+  /** The days of the last seven, today the last of them, that have a value, the oldest first, by day as the days route gives them. */
+  days: z.array(dayValuePeriodSchema),
+  /**
+   * The current period of its target so far, by `targetPer`, as the days
+   * route gives it: today, this week from Monday or this month from the
+   * 1st, up to today. Null without a target, or before anything is logged
+   * in it.
+   */
+  period: dayValuePeriodSchema.nullable(),
+  /** The value logged last up to today (on the latest day, the one written last), which the sheet starts at; null for none. */
+  last: z.number().nullable(),
+  streak: streakSchema,
+});
+export type TodayTile = z.infer<typeof todayTileSchema>;
+
+/**
+ * One line of "This week", Monday to today, from the days of one tile's
+ * metric (`series.ts`), worded by the page. A tile with a value this week
+ * gives an "average" line, then an "onTarget" line where its target is per
+ * day and one way is better; Today keeps the first three, in the tiles'
+ * order.
+ */
+export const weekLineSchema = z.discriminatedUnion("kind", [
+  /** "Sleep: 6.9 h a night, 0.4 h less than last week": the mean of this week's days with a value, and of last week's (null: none). */
+  z.object({ kind: z.literal("average"), metricId: z.string(), mean: z.number(), lastWeek: z.number().nullable() }),
+  /** "On target 5 of 7 days": this week's days that met the target, of its days with a value. */
+  z.object({
+    kind: z.literal("onTarget"),
+    metricId: z.string(),
+    daysMet: z.number().int().nonnegative(),
+    days: z.number().int().positive(),
+  }),
+]);
+export type WeekLine = z.infer<typeof weekLineSchema>;
+
+/** The most lines "This week" holds. */
+export const MAX_WEEK_LINES = 3;
+
+/**
+ * The person's own net worth on Today, as their own space's Wealth gives
+ * it with its line over three months (`wealthSchema`): how many accounts
+ * they keep (0: none yet, when net worth is 0 in their currency and its
+ * line has no points), the space's rate, and net worth ≈ in their currency
+ * (null, with its line, for two currencies and no rate).
+ */
+export const todayWealthSchema = wealthSchema.pick({ rate: true, worth: true, line: true }).extend({
+  accounts: z.number().int().nonnegative(),
+});
+export type TodayWealth = z.infer<typeof todayWealthSchema>;
+
+/**
+ * GET /api/today: Today in one answer, for slow networks
+ * (docs/quantified.md, "Pages"), read through `SEEN` and in the person's
+ * own zone: their tiles, those not logged today ("Not logged yet"), their
+ * own net worth and "This week". GitHub Trending's card keeps its own
+ * request.
+ */
+export const todaySchema = z.object({
+  /** The person's today, in their own zone. */
+  today: z.string(),
+  /** Their own space, which every tile's metric is of. */
+  spaceId: z.string(),
+  /** Their tiles, in their metrics' order. */
+  tiles: z.array(todayTileSchema),
+  /** The tiles with nothing logged today, by metric ID, in the tiles' order: "Not logged yet". */
+  notLogged: z.array(z.string()),
+  wealth: todayWealthSchema,
+  /** At most three lines. */
+  thisWeek: z.array(weekLineSchema).max(MAX_WEEK_LINES),
+});
+export type Today = z.infer<typeof todaySchema>;
 
 // ---------------------------------------------------------------------------
 // GitHub Trending, as Hearth's own (docs/quantified.md, "GitHub Trending, as

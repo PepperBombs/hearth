@@ -19,6 +19,7 @@ import { Card, CardHeader } from "../components/card";
 import { AssistantCard } from "../assistant/assistant-card";
 import { ModelCard } from "../chat/model-card";
 import { GroupsSection } from "../groups/groups";
+import { RestDaysCard } from "../numbers/rest-days";
 import type { PlainMessageKey } from "../i18n";
 import { HTML_LANG, LOCALE_NAMES } from "../i18n/locale";
 import { sameZone, useDeviceZone } from "../lib/zone";
@@ -51,10 +52,14 @@ type OwnChoices = Pick<PreferencesPatch, "units" | "jin" | "currency" | "timeZon
 
 export function Settings() {
   const { t } = usePreferences();
+  const { spaces } = useSession();
+  const own = spaces.find((space) => space.kind === "personal") ?? null;
   return (
     <Page title={t("settings.title")} note={t("settings.autosave")}>
       <div className="flex max-w-[760px] flex-col gap-4">
         <AppearanceCard />
+        {/* The days the person's streaks skip (step 10), theirs whatever space is read. */}
+        {own ? <RestDaysCard own={own} /> : null}
         <AccountCard />
         <ModelCard />
         <AssistantCard />
