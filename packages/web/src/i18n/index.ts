@@ -81,3 +81,15 @@ const CLAUSE_SEPARATOR: Readonly<Record<Locale, string>> = { en: ", ", zh: "，"
 export function joinClauses(clauses: readonly string[], locale: Locale): string {
   return clauses.join(CLAUSE_SEPARATOR[locale]);
 }
+
+/** What follows a label before what it labels: a colon and a space in English, a full-width colon in Chinese. */
+const LABEL_SEPARATOR: Readonly<Record<Locale, string>> = { en: ": ", zh: "：" };
+
+/**
+ * What goes between a label drawn apart from its text, such as in bold, and
+ * that text: "Waiting to send: 2 entries are kept on this device." and
+ * "等待发送：有 2 条记录保存在这台设备上。".
+ */
+export function labelSeparator(locale: Locale): string {
+  return LABEL_SEPARATOR[locale];
+}

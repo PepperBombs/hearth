@@ -14,12 +14,13 @@ export type PageProps = {
    * conversation's name here where its list is not beside it.
    */
   heading?: string;
-  /** A short note next to the title, hidden on phones. */
+  /** A short note right after the title, hidden on phones, such as Today's date. */
   note?: ReactNode;
   /**
-   * A tag right after the title, on phones too, such as the group an app's
-   * page belongs to. It gets the room the title leaves, and is cut short if
-   * that is not enough.
+   * A tag after the title, on phones too, such as the group an app's page
+   * belongs to or Today's "Offline": after the note, where that shows. It
+   * gets the room the title and the note leave, and is cut short if that is
+   * not enough.
    */
   tag?: ReactNode;
   /** Buttons at the right end of the top bar, on phones too, such as an app's settings. */
@@ -56,9 +57,10 @@ export function Page({ title, heading, note, tag, actions, children, className, 
         )}
       >
         <h1 className="clip min-w-0 text-xl font-semibold">{heading ?? title}</h1>
+        {/* Before the tag, which takes the rest of the room: the note stays beside the title, with a tag or without. */}
+        {note ? <span className="flex-none text-xs text-fg-3 max-md:hidden">{note}</span> : null}
         {/* Starting from no width, this takes what is left and never squeezes the title. */}
         {tag ? <span className="flex min-w-7 flex-1">{tag}</span> : null}
-        {note ? <span className="flex-none text-xs text-fg-3 max-md:hidden">{note}</span> : null}
         <div className="ml-auto flex flex-none items-center gap-1">
           {actions}
           <IconButton label={t("topbar.search")} className="md:hidden" onClick={() => switcher.setOpen(true)}>

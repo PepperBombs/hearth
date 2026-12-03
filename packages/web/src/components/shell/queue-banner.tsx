@@ -1,5 +1,6 @@
 import { CloudOff, LogIn, TriangleAlert, X } from "lucide-react";
 import { useLocation } from "react-router";
+import { labelSeparator } from "../../i18n";
 import { useDevice, useQueueState, useSignInEnded } from "../../session/device";
 import { useI18n } from "../../session/preferences";
 import { IconButton, buttonClass } from "../../ui";
@@ -12,7 +13,7 @@ import { IconButton, buttonClass } from "../../ui";
  * after they were logged here, until the person has read it.
  */
 export function QueueBanner() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { queue } = useDevice();
   const state = useQueueState();
   const ended = useSignInEnded();
@@ -35,7 +36,9 @@ export function QueueBanner() {
           <span className="min-w-0 flex-1 basis-60">
             {count > 0 ? (
               <>
-                <span className="font-medium">{t("queue.signIn")}</span> {kept}
+                <span className="font-medium">{t("queue.signIn")}</span>
+                {labelSeparator(locale)}
+                {kept}
               </>
             ) : (
               t("queue.ended")
@@ -54,7 +57,9 @@ export function QueueBanner() {
         >
           <CloudOff size={16} aria-hidden="true" className="flex-none" />
           <span className="min-w-0 flex-1">
-            <span className="font-medium">{t("queue.waiting")}</span> {kept}
+            <span className="font-medium">{t("queue.waiting")}</span>
+            {labelSeparator(locale)}
+            {kept}
           </span>
         </div>
       ) : null}

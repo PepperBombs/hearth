@@ -92,14 +92,14 @@ test("a cold start offline logs, and the entry is kept once back online", async 
   days.push(dayIn("UTC"));
   await expect(page.getByText("Saved on this device. It is sent once Hearth reaches the server.", { exact: true })).toBeVisible();
   const waiting = page.getByTestId("queue-waiting");
-  await expect(waiting).toHaveText("Waiting to send 1 entry is kept on this device.");
+  await expect(waiting).toHaveText("Waiting to send: 1 entry is kept on this device.");
   await expect(mine.getByTestId("tile")).toContainText("Waiting to send: 7.5 h");
   expect((await onDevice(page)).waiting).toHaveLength(1);
 
   // Started again, still offline: the entry waits on the device.
   await page.reload();
   await expect(page.getByText("Offline", { exact: true })).toBeVisible();
-  await expect(waiting).toHaveText("Waiting to send 1 entry is kept on this device.");
+  await expect(waiting).toHaveText("Waiting to send: 1 entry is kept on this device.");
   await expect(mine.getByTestId("tile")).toContainText("Waiting to send: 7.5 h");
   expect(api.numberChanges).toEqual([]);
 
@@ -108,7 +108,7 @@ test("a cold start offline logs, and the entry is kept once back online", async 
   await goOnline(page, context, api);
   await expect.poll(() => api.numberChanges.length).toBe(1);
   await expect(page.getByText("Offline", { exact: true })).toBeHidden();
-  await expect(waiting).toHaveText("Waiting to send 1 entry is kept on this device.");
+  await expect(waiting).toHaveText("Waiting to send: 1 entry is kept on this device.");
 
   // The connection drops and comes back: the device sends it again, with its key, and the server has it once.
   await context.setOffline(true);
@@ -134,7 +134,7 @@ test("signing out with entries waiting asks first, then forgets them, the copy, 
   );
   await logSleep(page, "7.5");
   await logSleep(page, "8");
-  await expect(page.getByTestId("queue-waiting")).toHaveText("Waiting to send 2 entries are kept on this device.");
+  await expect(page.getByTestId("queue-waiting")).toHaveText("Waiting to send: 2 entries are kept on this device.");
   expect((await onDevice(page)).waiting).toHaveLength(2);
 
   // Cloudflare Access's sign-out, on Hearth's own address; a stand-in, so that what is left can be read after.

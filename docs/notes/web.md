@@ -8,7 +8,10 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
   (the " + " between two currencies, the "≈ " before a converted sum; "{spent}
   of {limit}" is "已花 {spent}，预算 {limit}", not Money's "{spent} / {limit}"):
   `joinNames` (`packages/web/src/i18n/index.ts`) joins names that are the
-  same in both languages, such as host names, with ", " or "、". Words in
+  same in both languages, such as host names, with ", " or "、"; a label
+  drawn apart from its text, such as the queue banner's bold "Waiting to
+  send", is followed by `labelSeparator(locale)` (": " or "："), never by a
+  space in the JSX, which ran the two together in both languages. Words in
   [brackets] name a page and are drawn as a link to it by `LinkedText`
   (`packages/web/src/components/linked-text.tsx`), wherever they fall in
   each language; an i18n test checks that both languages mark the same
@@ -194,6 +197,7 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
 - Every request sends `X-Requested-With: XMLHttpRequest` (`session/api.ts`), so an ended sign-in answers 401, and `onAnswer` hears every status: the shell's `QueueBanner` says "Sign in again" with a link that loads the page anew, which Access answers with its sign-in. "Sign out" is `session/sign-out.ts`, which forgets the person on the device (waiting entries, copy, `forgetKept`, its `KEPT_KEYS`, session storage, caches, the worker) for `FORGET_WAIT_MS` at most, then leaves with `leaveFor` (`lib/reload.ts`, which tests mock): a new key the browser keeps for Hearth goes in `KEPT_KEYS`. Whether to ask first is `waitingToSend`, which reads the device again, since another tab may have kept entries the page has not seen.
 - "Sign out" is a button, never a link to `/cdn-cgi/access/logout`, which opened in a new tab ends the session with nothing forgotten. `signOut` tells Hearth's other pages in the browser on the `BroadcastChannel` `SIGN_OUT_CHANNEL`, and `followSignOuts` (in `DeviceProvider`) takes a page whose queue shows that person out too, without telling again; a page hears its own message, which `device.isLeaving()` turns away. Once `forget` began, a device keeps no copy, so a late answer (a save's, and the session read anew after it) cannot put one back.
 - `SessionGate` leaves the copy once the session is answered `not_a_member`: the copy is someone else's, and the not-member screen shows, as it does when that answer is quick.
+- The top bar (`components/shell/page.tsx`) draws a screen's `note` (Today's date) before its `tag` (Today's "Offline", a group's name), since the tag takes the room left: drawn after the tag, the note was pushed to the far end of the bar, beside the buttons.
 - Today drawn from the copy (no answer to the session, or to Today for want of a network) says "Offline" and "Hearth cannot reach the server", with a tile for each kept metric under "Your metrics": its definition alone, no value, streak or line, and no Wealth, "This week" or GitHub Trending. Its +1 has no Undo, which is for an entry the server has; a tile says what of it waits on the device ("Waiting to send: 7.5 h") while the queue is stuck or Hearth runs on the copy. Today keeps its answer's metrics in the copy only when `spaceId` is the drawn person's own space: a page left open after someone else signed in is answered as them.
 - A unit test of a slow start fakes timers with `shouldAdvanceTime: true` (`session/offline.test.tsx`), so that testing-library's `waitFor` still runs; `vi.useFakeTimers({ toFake: ["Date"] })` fakes the clock alone, so a component's timers stay real.
 - A test that the queue is tried again on a trigger (back online, shown again, an answer after a 401) keeps real timers and waits a second at most (`session/device.test.tsx`): only the trigger can send before `RETRY_MS`, so a test that advances fake timers past it proves nothing of the trigger.

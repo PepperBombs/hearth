@@ -42,6 +42,17 @@ describe("Page", () => {
     expect(document.title).toBe("Plan the week · Hearth");
   });
 
+  it("keeps the note right after the title when a tag shows, as Today's date with \"Offline\", and gives the tag the room left", () => {
+    const { bar } = draw({ title: "Today", note: "Thursday, December 3", tag: <span>Offline</span>, actions: <button type="button">Ask</button> });
+    const heading = within(bar).getByRole("heading", { level: 1, name: "Today" });
+    const note = within(bar).getByText("Thursday, December 3");
+    const tag = within(bar).getByText("Offline").parentElement;
+    expect(heading.nextElementSibling).toBe(note);
+    expect(note.nextElementSibling).toBe(tag);
+    expect(classes(note)).toEqual(expect.arrayContaining(["flex-none", "max-md:hidden"]));
+    expect(tag === null ? [] : classes(tag)).toEqual(expect.arrayContaining(["flex-1", "min-w-7"]));
+  });
+
   it("scrolls its content as a whole, with the page's padding, by default", () => {
     const { content } = draw({ title: "Apps" });
     expect(within(content).getByText("Content")).toBeTruthy();

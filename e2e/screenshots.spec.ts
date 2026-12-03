@@ -9,12 +9,15 @@
  * sample numbers, and besides them workouts against a target per week and
  * a mood against one per day; a metric's page in each of its periods, an
  * entry's Change, and Spending's month with an earlier one, over a budget.
- * The charts and every form of the number sheet of step 9 are drawn side by
- * side too, on a page built for the screenshots alone
+ * Step 11's states are drawn too: Today started offline from what the device
+ * kept, logging into the queue, the banner while entries wait, once the
+ * sign-in has ended and once Hearth turned them down, and signing out with
+ * entries unsent. The charts and every form of the number sheet of step 9
+ * are drawn side by side too, on a page built for the screenshots alone
  * (packages/web/shots.html, built only while HEARTH_SHOTS_DIR is set).
  */
 import { join } from "node:path";
-import { devices, type Page } from "@playwright/test";
+import { devices, type Page, type Route } from "@playwright/test";
 import type { Entry, Money, WealthMonth } from "../packages/shared/src/index.ts";
 import { FAMILY_SPACE, PERSONAL_SPACE, expect, ownAFamily, sampleGithub, sampleWealth, sessionWithFamily, test, type FakeApi } from "./fixtures.ts";
 import { addDays, entryOf, metricOf } from "./numbers-stand-in.ts";
@@ -117,6 +120,44 @@ function giveNumbers(api: FakeApi): void {
   };
   api.wealthMonths[PERSONAL_SPACE] = { [earlier]: month };
 }
+
+/**
+ * How many metrics the copy this browser keeps for a start offline holds
+ * (IndexedDB `hearth`, `kept`, packages/web/src/session/device-store.ts), or
+ * null while it keeps none.
+ */
+async function keptMetrics(page: Page): Promise<number | null> {
+  return page.evaluate(async () => {
+    if (!(await indexedDB.databases()).some((database) => database.name === "hearth")) return null;
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open("hearth");
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error ?? new Error("IndexedDB could not be opened."));
+    });
+    const kept = await new Promise<{ metrics: unknown[] }[]>((resolve, reject) => {
+      const request = db.transaction("kept").objectStore("kept").getAll();
+      request.onsuccess = () => resolve(request.result as { metrics: unknown[] }[]);
+      request.onerror = () => reject(request.error ?? new Error("IndexedDB could not be read."));
+    });
+    db.close();
+    return kept[0]?.metrics.length ?? null;
+  });
+}
+
+/** No answer to anything the page asks: the network is gone, Hearth's own files still served, as the service worker serves them. */
+const noNetwork = (route: Route) => route.abort("internetdisconnected");
+
+/** Cloudflare Access's answer once a sign-in has ended, to a request that says it is the page's own: 401, in no shape of Hearth's. */
+const signInEnded = (route: Route) => route.fulfill({ status: 401, contentType: "text/plain", body: "Unauthorized" });
+
+/** Hearth turning a log down, as it does one for a metric deleted since it was logged. */
+const turnedDown = (route: Route) => route.fulfill({ status: 404, json: { error: { code: "not_found", message: "Sample failure" } } });
+
+/** Where a value is logged, on the sheet or with +1. */
+const ENTRIES = "**/api/spaces/*/metrics/*/entries";
+
+/** Answers what is logged there by `answer`, and anything else as before. */
+const logsAnswered = (answer: (route: Route) => Promise<void>) => (route: Route) => (route.request().method() === "POST" ? answer(route) : route.fallback());
 
 /** A metric's chart and figures once they show what was picked last, not dimmed while it comes, nor "…" while a second read does. */
 async function metricShown(page: Page, before: string | null = null): Promise<string> {
@@ -356,6 +397,130 @@ test.describe("screenshots", () => {
             await family.getByRole("button", { name: /Leave the group|退出群组/ }).click();
             await page.getByRole("dialog").getByRole("listitem").first().waitFor();
             await shot(page, file("group-delete"));
+          });
+
+          test("offline, entries waiting, a sign-in that has ended, refusals and signing out", async ({ page, api }) => {
+            test.slow();
+            // Sam's own numbers, as on Today with numbers, kept on the device once Today has been read online.
+            api.setSession(sessionWithFamily({ theme, locale }));
+            giveNumbers(api);
+            const zh = locale === "zh";
+            const tile = (metric: string) => page.locator(`[data-testid="tile"][data-metric="${metric}"]`);
+            const dialog = page.getByRole("dialog");
+            const logSleep = async (hours: string, take?: string) => {
+              await tile(SLEEP).locator("[data-log]").click();
+              await dialog.locator("[data-sheet-focus]").first().waitFor();
+              await dialog.getByRole("textbox").fill(hours);
+              if (take) await shot(page, file(take));
+              await dialog.getByRole("button", { name: zh ? "记录" : "Log", exact: true }).click();
+              await dialog.waitFor({ state: "hidden" });
+            };
+            await page.goto("/");
+            await page.getByTestId("tile").first().waitFor();
+            await expect.poll(() => keptMetrics(page)).toBe(6);
+
+            // Started again with no network: Today from what the device kept, marked Offline, a tile for each metric.
+            await page.route("**/api/**", noNetwork);
+            await page.reload();
+            await page.getByTestId("offline-card").waitFor();
+            await whole(page, () => shot(page, file("today-offline")));
+            // A night's sleep logged on the sheet, which holds no last value offline; then Water's +1, twice.
+            await logSleep("7.5", "today-offline-sheet");
+            for (const count of ["2", "3"]) {
+              await tile(WATER).locator("[data-add-one]").click();
+              await expect(page.getByTestId("queue-waiting")).toContainText(count);
+            }
+            await whole(page, () => shot(page, file("today-offline-waiting")));
+
+            // The network back, but the sign-in ended meanwhile: Access answers 401 to everything, and the copy stays.
+            await page.unroute("**/api/**", noNetwork);
+            await page.route("**/api/**", signInEnded);
+            await page.evaluate(() => window.dispatchEvent(new Event("online")));
+            await page.getByTestId("queue-sign-in").waitFor();
+            await whole(page, () => shot(page, file("today-offline-signin")));
+            // Started again so: the first answer is 401, and Hearth says to sign in again.
+            await page.reload();
+            await page.getByRole("heading", { level: 1 }).waitFor();
+            await shot(page, file("signin-start"));
+
+            // Signed in on load, Access then answering 401 to what is sent: Today drawn, each tile saying what waits for a sign-in.
+            await page.unroute("**/api/**", signInEnded);
+            await page.route(ENTRIES, logsAnswered(signInEnded));
+            await page.reload();
+            await page.getByTestId("queue-sign-in").waitFor();
+            await page.getByTestId("github-card").getByRole("list").waitFor();
+            await page.getByTestId("wealth-card").getByRole("img").waitFor();
+            await page.route("**/api/**", signInEnded);
+            await whole(page, () => shot(page, file("today-signin")));
+
+            // Signed in again: Hearth turns the three down, as it does entries for a metric deleted since, and says so until dismissed.
+            await page.unroute("**/api/**", signInEnded);
+            await page.unroute(ENTRIES);
+            await page.route(ENTRIES, logsAnswered(turnedDown));
+            await page.reload();
+            await page.getByTestId("queue-refused").waitFor();
+            await page.getByTestId("tile").first().waitFor();
+            await shot(page, file("today-refused"));
+            await page.getByTestId("queue-refused").getByRole("button").click();
+            await page.getByTestId("queue-refused").waitFor({ state: "hidden" });
+
+            // Two nights logged online with no answer: they wait on the device, and the sleep tile says so.
+            await page.unroute(ENTRIES);
+            await page.route(ENTRIES, logsAnswered(noNetwork));
+            await logSleep("7.5");
+            await logSleep("8");
+            await expect(page.getByTestId("queue-waiting")).toContainText("2");
+            await whole(page, () => shot(page, file("today-waiting")));
+            // "Update balances" with no answer either: kept on the device, and said so on Wealth's page.
+            await page.route("**/api/spaces/*/balances", (route) => (route.request().method() === "POST" ? noNetwork(route) : route.fallback()));
+            await page.goto("/wealth");
+            await page.getByTestId("worth-total").waitFor();
+            await page.getByRole("button", { name: zh ? "更新余额" : "Update balances" }).first().click();
+            // The first account's balance, after the day.
+            const balance = dialog.locator('input[inputmode="decimal"]').first();
+            await expect(balance).toBeEnabled();
+            await balance.fill("52000");
+            await dialog.getByRole("button", { name: zh ? "保存" : "Save", exact: true }).click();
+            await dialog.waitFor({ state: "hidden" });
+            await expect(page.getByTestId("queue-waiting")).toContainText("3");
+            await shot(page, file("wealth-waiting"));
+
+            // Signing out with the three unsent: Settings' sign-out, then what it asks.
+            await page.goto("/settings");
+            const signOut = page.getByRole("main").getByRole("button", { name: zh ? "退出登录" : "Sign out", exact: true });
+            await signOut.scrollIntoViewIfNeeded();
+            await expect(page.getByTestId("queue-waiting")).toContainText("3");
+            await shot(page, file("settings-signout"));
+            await signOut.click();
+            await dialog.waitFor();
+            await shot(page, file("signout-unsent"));
+            await dialog.getByRole("button", { name: zh ? "取消" : "Cancel" }).click();
+          });
+
+          test("a sign-in that has ended with nothing waiting", async ({ page, api }) => {
+            // Trends asks three times more before it says it could not load.
+            test.slow();
+            api.setSession(sessionWithFamily({ theme, locale }));
+            giveNumbers(api);
+            await page.goto("/");
+            await page.getByTestId("tile").first().waitFor();
+            // Access answers 401 to everything from now on: Trends cannot be read, and the shell says why.
+            await page.route("**/api/**", signInEnded);
+            await page.getByRole("link", { name: locale === "zh" ? "全部趋势" : "All trends" }).click();
+            await page.getByTestId("queue-sign-in").waitFor();
+            await page.getByRole("button", { name: locale === "zh" ? "重试" : "Try again" }).first().waitFor();
+            await shot(page, file("trends-ended"));
+          });
+
+          test("a start offline with no metric kept", async ({ page, api }) => {
+            api.setSession({ ...api.session, user: { ...api.session.user, theme, locale } });
+            await page.goto("/");
+            await page.getByTestId("start-card").waitFor();
+            await expect.poll(() => keptMetrics(page)).toBe(0);
+            await page.route("**/api/**", noNetwork);
+            await page.reload();
+            await page.getByTestId("offline-card").waitFor();
+            await shot(page, file("today-offline-empty"));
           });
         });
       }

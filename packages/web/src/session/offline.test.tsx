@@ -219,7 +219,7 @@ describe("a cold start with no network", () => {
 
     await logSleep("7.5");
     expect(await screen.findByText("Saved on this device. It is sent once Hearth reaches the server.")).toBeTruthy();
-    expect(screen.getByTestId("queue-waiting").textContent).toBe("Waiting to send 1 entry is kept on this device.");
+    expect(screen.getByTestId("queue-waiting").textContent).toBe("Waiting to send: 1 entry is kept on this device.");
     expect(within(mine).getByText("Waiting to send: 7.5 h")).toBeTruthy();
     expect(server.sent).toEqual([]);
 

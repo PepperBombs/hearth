@@ -80,7 +80,13 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   Chinese, at two device pixels to a CSS pixel (`HEARTH_SHOTS_SCALE=1` for
   one). Today, Trends, a metric's page and rest days are drawn with
   `giveSampleNumbers()`, and Today once more as a first visit; Wealth with
-  its dialogs (an account, Update balances) and the rate's form. Every form
+  its dialogs (an account, Update balances) and the rate's form. Step 11's
+  states (`--grep "offline|ended with nothing"`): Today offline from the
+  copy, with and without kept metrics, the sheet and +1 logging into the
+  queue, the banner waiting, asking to sign in again (on a start too) and
+  saying what Hearth turned down, Wealth's balances waiting, and signing
+  out with entries unsent; a test makes a state by routing `/api` to
+  `noNetwork`, `signInEnded` (401) or `turnedDown`. Every form
   of the charts and the number sheet is drawn side by side on
   `packages/web/shots.html` (`src/shots/`, made-up numbers for the person
   `ownAFamily` signs in), which `vite.config.ts` builds only while

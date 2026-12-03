@@ -6,6 +6,7 @@ import {
   joinClauses,
   joinNames,
   joinSentences,
+  labelSeparator,
   placeholdersOf,
   translate,
   type MessageKey,
@@ -122,6 +123,13 @@ describe("joinClauses", () => {
     expect(joinClauses(["Sleep: 6.9 h a night", "0.4 h less than last week"], "en")).toBe("Sleep: 6.9 h a night, 0.4 h less than last week");
     expect(joinClauses(["睡眠：每晚 6.9 小时", "比上周少 0.4 小时"], "zh")).toBe("睡眠：每晚 6.9 小时，比上周少 0.4 小时");
     expect(joinClauses(["Sleep: 6.9 h a night"], "en")).toBe("Sleep: 6.9 h a night");
+  });
+});
+
+describe("labelSeparator", () => {
+  it("puts a label before its text as each language writes it: a colon and a space in English, a full-width colon and no space in Chinese", () => {
+    expect(`Waiting to send${labelSeparator("en")}2 entries are kept on this device.`).toBe("Waiting to send: 2 entries are kept on this device.");
+    expect(`等待发送${labelSeparator("zh")}有 2 条记录保存在这台设备上。`).toBe("等待发送：有 2 条记录保存在这台设备上。");
   });
 });
 

@@ -71,9 +71,9 @@ describe("the queue's banner", () => {
     const status = renderBanner(device);
     await act(() => device.queue.show(LIN, true));
     await act(() => log(device));
-    expect(within(status).getByTestId("queue-waiting").textContent).toBe("Waiting to send 1 entry is kept on this device.");
+    expect(within(status).getByTestId("queue-waiting").textContent).toBe("Waiting to send: 1 entry is kept on this device.");
     await act(() => log(device));
-    expect(within(status).getByTestId("queue-waiting").textContent).toBe("Waiting to send 2 entries are kept on this device.");
+    expect(within(status).getByTestId("queue-waiting").textContent).toBe("Waiting to send: 2 entries are kept on this device.");
     expect(within(status).queryByTestId("queue-sign-in")).toBeNull();
     expect(within(status).queryByRole("link")).toBeNull();
   });
@@ -83,7 +83,7 @@ describe("the queue's banner", () => {
     const status = renderBanner(device);
     await act(() => device.queue.show(LIN, false));
     await act(() => log(device));
-    expect(within(status).getByTestId("queue-waiting").textContent).toBe("Waiting to send 1 entry is kept on this device.");
+    expect(within(status).getByTestId("queue-waiting").textContent).toBe("Waiting to send: 1 entry is kept on this device.");
   });
 
   it("says \"Sign in again to send\" when Access answered 401, with a way back in to the page the person is on", async () => {
@@ -93,7 +93,7 @@ describe("the queue's banner", () => {
     await act(() => log(device));
     await act(() => log(device));
     const banner = within(status).getByTestId("queue-sign-in");
-    expect(banner.textContent).toBe("Sign in again to send 2 entries are kept on this device.Sign in again");
+    expect(banner.textContent).toBe("Sign in again to send: 2 entries are kept on this device.Sign in again");
     // A page load, which Access answers with its sign-in page, and then brings the person back.
     expect(within(banner).getByRole("link", { name: "Sign in again" }).getAttribute("href")).toBe("/wealth?space=space-lin");
     expect(within(status).queryByTestId("queue-waiting")).toBeNull();
@@ -135,7 +135,7 @@ describe("the queue's banner", () => {
     let status = renderBanner(waiting);
     await act(() => waiting.queue.show(LIN, true));
     await act(() => log(waiting));
-    expect(within(status).getByTestId("queue-waiting").textContent).toBe("等待发送 有 1 条记录保存在这台设备上。");
+    expect(within(status).getByTestId("queue-waiting").textContent).toBe("等待发送：有 1 条记录保存在这台设备上。");
     cleanup();
 
     const signIn = deviceSending(ended);
@@ -144,7 +144,7 @@ describe("the queue's banner", () => {
     await act(() => log(signIn));
     await act(() => log(signIn));
     const banner = within(status).getByTestId("queue-sign-in");
-    expect(banner.textContent).toBe("重新登录后发送 有 2 条记录保存在这台设备上。重新登录");
+    expect(banner.textContent).toBe("重新登录后发送：有 2 条记录保存在这台设备上。重新登录");
     expect(within(banner).getByRole("link", { name: "重新登录" })).toBeTruthy();
     cleanup();
 
