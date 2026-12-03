@@ -55,6 +55,22 @@ export async function clearDevice(device: Device, userId: string): Promise<void>
 }
 
 /**
+ * How many of the person's entries wait on the device, to ask before they
+ * are forgotten: read afresh, as another tab may have kept some since this
+ * page last looked, within `wait` at most, after which what the page knows
+ * is the answer.
+ */
+export async function waitingToSend(device: Device, wait = FORGET_WAIT_MS): Promise<number> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, wait);
+  });
+  await Promise.race([device.queue.refresh(), late]);
+  clearTimeout(timer);
+  return device.queue.getState().waiting.length;
+}
+
+/**
  * Forgets the person on this device, waiting `wait` at most, then signs
  * them out of Cloudflare Access: the page leaves Hearth.
  */

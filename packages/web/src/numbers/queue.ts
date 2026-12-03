@@ -57,10 +57,14 @@ export type QueueState = {
 /** Sends one waiting log; resolves with the entry the server gave back for one value, null for balances. */
 export type Send = (item: Waiting, signal: AbortSignal) => Promise<Entry | null>;
 
-/** Sends a waiting log as Hearth's routes take it. */
+/**
+ * Sends a waiting log as Hearth's routes take it, naming the person who
+ * logged it: under anyone else's sign-in, as when someone else signed in on
+ * the device since, the server answers 401 and the log waits for theirs.
+ */
 export const sendWaiting: Send = async (item, signal) => {
-  if (item.send.kind === "entry") return postEntry(item.spaceId, item.send.metricId, item.send.body, signal);
-  await postBalances(item.spaceId, item.send.body, signal);
+  if (item.send.kind === "entry") return postEntry(item.spaceId, item.send.metricId, item.send.body, signal, item.userId);
+  await postBalances(item.spaceId, item.send.body, signal, item.userId);
   return null;
 };
 
@@ -107,6 +111,8 @@ export class Queue {
   private stopped = false;
   /** Counts each change of person, so that what was read or sent for an earlier one is not taken for theirs. */
   private turn = 0;
+  /** The logs this page knows the device's store held: one gone from it since was sent, dismissed or forgotten in another tab. */
+  private readonly stored = new Set<string>();
 
   constructor(
     private readonly store: DeviceStore,
@@ -152,11 +158,18 @@ export class Queue {
     if (live && this.state.waiting.length > 0) void this.flush();
   }
 
+  /** Reads the person's entries afresh, as another tab may have kept or sent some since: before signing out, say. */
+  refresh(): Promise<void> {
+    return this.reload();
+  }
+
   /**
    * Reads the person's entries from the store, which another tab may have
-   * added to, with those this page holds that the store does not: one it
-   * could not write, or one another tab sent (sent again, it is the same
-   * entry).
+   * added to or taken from, with those this page holds that the store never
+   * had: one it could not write, which is sent while the page is open. One
+   * the store held and holds no more was sent, dismissed or forgotten at a
+   * sign-out in another tab, and is not sent again: an entry deleted since
+   * would be back.
    */
   private async reload(): Promise<void> {
     const turn = this.turn;
@@ -168,8 +181,10 @@ export class Queue {
       return;
     }
     if (turn !== this.turn || userId === null) return;
-    const known = new Map(all.filter((item) => item.userId === userId).map((item) => [item.id, item]));
-    for (const item of [...this.state.waiting, ...this.state.refused]) if (!known.has(item.id)) known.set(item.id, item);
+    const kept = all.filter((item) => item.userId === userId);
+    const known = new Map(kept.map((item) => [item.id, item]));
+    for (const item of [...this.state.waiting, ...this.state.refused]) if (!known.has(item.id) && !this.stored.has(item.id)) known.set(item.id, item);
+    for (const item of kept) this.stored.add(item.id);
     const theirs = [...known.values()].sort(byTime);
     this.set({ waiting: theirs.filter((item) => item.refused === undefined), refused: theirs.filter((item) => item.refused !== undefined) });
   }
@@ -206,6 +221,7 @@ export class Queue {
   private async keep(item: Waiting): Promise<void> {
     try {
       await this.store.putWaiting(item);
+      this.stored.add(item.id);
     } catch {
       // Not kept past this page: it is still sent while the page is open.
     }
@@ -307,6 +323,7 @@ export class Queue {
     const refused: Waiting = { ...item, refused: code };
     try {
       await this.store.putWaiting(refused);
+      this.stored.add(item.id);
     } catch {
       // Said for as long as the page is open.
     }

@@ -15,7 +15,7 @@ import { THEME_STORAGE_KEY } from "../theme/theme";
 import { Device } from "./device";
 import { memoryStore, type DeviceStore, type Waiting } from "./device-store";
 import { KEPT_ZONES_STORAGE_KEY } from "./kept-zones";
-import { FORGET_WAIT_MS, SIGN_OUT_PATH, clearDevice, signOut } from "./sign-out";
+import { FORGET_WAIT_MS, SIGN_OUT_PATH, clearDevice, signOut, waitingToSend } from "./sign-out";
 import { UNSAVED_STORAGE_KEY } from "./unsaved";
 
 vi.mock("../lib/reload", async (original) => ({ ...(await original<typeof import("../lib/reload")>()), leaveFor: vi.fn() }));
@@ -151,5 +151,20 @@ describe("signing out", () => {
     expect(vi.mocked(leaveFor).mock.calls).toEqual([[SIGN_OUT_PATH]]);
     // What could be forgotten was.
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+  });
+
+  it("counts the person's waiting entries afresh before asking, another tab's among them, or what the page knows when the device is slow", async () => {
+    vi.useFakeTimers();
+    const store = memoryStore();
+    const device = await linsDevice(store);
+    // Another tab of Lin's kept one more since this page read the device.
+    await store.putWaiting(waiting(LIN, "key-lin3"));
+    expect(device.queue.getState().waiting).toHaveLength(2);
+    expect(await waitingToSend(device)).toBe(3);
+    // A store that never answers, as IndexedDB held by another tab: what the page knows, once the wait is over.
+    store.waiting = () => new Promise(() => undefined);
+    const counting = waitingToSend(device);
+    await vi.advanceTimersByTimeAsync(FORGET_WAIT_MS);
+    expect(await counting).toBe(3);
   });
 });

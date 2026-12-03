@@ -218,6 +218,16 @@ export const apiErrorSchema = z.object({
 export type ApiError = z.infer<typeof apiErrorSchema>;
 export type ApiErrorCode = ApiError["error"]["code"];
 
+/**
+ * The header a device sends with each log it kept for a person and sends
+ * later (docs/quantified.md, "Offline, a cold start, and signing in"): the
+ * ID of the person who logged it. Answered 401 (`unauthenticated`), as a
+ * sign-in that has ended, when the request is signed in as anyone else,
+ * such as someone who signed in on the device since: the log waits there
+ * for its own person, rather than be kept as another's or turned down.
+ */
+export const LOGGED_BY_HEADER = "X-Hearth-Logged-By";
+
 /** GET /api/health */
 export const healthSchema = z.object({ ok: z.literal(true), version: z.string() });
 export type Health = z.infer<typeof healthSchema>;

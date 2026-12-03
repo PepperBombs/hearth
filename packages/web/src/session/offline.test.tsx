@@ -19,6 +19,7 @@ import { App } from "../app";
 import { ROUTER_OPTIONS } from "../lib/router";
 import { Device } from "./device";
 import { memoryStore } from "./device-store";
+import { SESSION_QUERY_KEY } from "./session";
 import { COPY_WAIT_MS, RECHECK_MS } from "./session-gate";
 
 const PERSONAL = "space-personal";
@@ -50,11 +51,22 @@ function metricOf(id: string, kind: Metric["kind"], rest: Partial<Metric> = {}):
 
 const SLEEP = metricOf("k-sleep00001", "sleep", { target: 480, color: "purple" });
 const WATER = metricOf("k-water00001", "own", { name: "Cups of water", unit: "cups", color: "teal", position: 1 });
+/** Lin's, who shares the device. */
+const STEPS = metricOf("k-steps00001", "steps", { color: "green" });
 
 /** Sam, whose days follow Asia/Shanghai. */
 const SAMS_SESSION: Session = {
   user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "light", timeZone: "Asia/Shanghai", units: "metric", jin: false, currency: null },
   spaces: [{ id: PERSONAL, kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: "u1", name: "Sam Example", role: "owner" }] }],
+  canCreateGroups: false,
+  canInvitePeople: false,
+  version: "test",
+};
+
+/** Lin, who signs in on the same device. */
+const LINS_SESSION: Session = {
+  user: { id: "u2", email: "lin@example.com", name: "Lin Example", locale: "en", theme: "light", timeZone: "Asia/Shanghai", units: "metric", jin: false, currency: null },
+  spaces: [{ id: "space-lin", kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: "u2", name: "Lin Example", role: "owner" }] }],
   canCreateGroups: false,
   canInvitePeople: false,
   version: "test",
@@ -68,6 +80,8 @@ class Server {
   down = true;
   /** How many requests for the session wait for ever, as on a network that drops them, until given up. */
   hangSessions = 0;
+  /** Who is signed in on the device: Sam, unless Lin signed in since. */
+  signedIn: "sam" | "lin" = "sam";
   /** What was logged, as "path body", in order. */
   readonly sent: string[] = [];
   /** Entries kept, by key, once each. */
@@ -82,10 +96,11 @@ class Server {
         this.hangSessions -= 1;
         return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
       }
-      return json(SAMS_SESSION);
+      return json(this.signedIn === "sam" ? SAMS_SESSION : LINS_SESSION);
     }
-    if (path === "/api/today") return json(this.today());
+    if (path === "/api/today") return json(this.signedIn === "sam" ? this.today() : this.linsToday());
     if (path === `/api/spaces/${PERSONAL}/github`) return json({ error: { code: "not_found", message: "Sample" } }, 404);
+    if (path === "/api/me/rest-days") return json({ restDays: [] });
     const logged = new RegExp(`^/api/spaces/${PERSONAL}/metrics/([^/]+)/entries$`).exec(path);
     if (logged && method === "POST") {
       this.sent.push(`${path} ${String(init.body)}`);
@@ -114,6 +129,18 @@ class Server {
     return json({ error: { code: "not_found", message: "No such route." } }, 404);
   };
 
+  /** Lin's Today on 3 December: nothing logged. */
+  private linsToday(): Today {
+    return {
+      today: "2026-12-03",
+      spaceId: "space-lin",
+      tiles: [{ metric: STEPS, value: null, days: [], period: null, last: null, streak: { per: "day", current: 0, best: 0 } }],
+      notLogged: [STEPS.id],
+      wealth: { accounts: 0, rate: null, worth: null, line: null },
+      thisWeek: [],
+    };
+  }
+
   /** Sam's Today on 3 December, with what was kept. */
   private today(): Today {
     const tiles: TodayTile[] = [SLEEP, WATER].map((metric) => {
@@ -141,10 +168,10 @@ async function samsDevice(): Promise<Device> {
   return device;
 }
 
-function start(server: Server, device: Device) {
+function start(server: Server, device: Device, at = "/") {
   vi.stubGlobal("fetch", server.fetch);
   render(
-    <MemoryRouter {...ROUTER_OPTIONS} initialEntries={["/"]}>
+    <MemoryRouter {...ROUTER_OPTIONS} initialEntries={[at]}>
       <App queryClient={new QueryClient()} device={device} />
     </MemoryRouter>,
   );
@@ -264,5 +291,53 @@ describe("a start whose first answer is long in coming", () => {
     expect(server.sent[0]).toMatch(/"day":"2026-12-03","value":480\}$/);
     await waitFor(() => expect(screen.queryByText("Offline")).toBeNull());
     expect(server.sent).toHaveLength(1);
+  });
+});
+
+describe("the server answering after a start from the copy", () => {
+  it("reads anew what a page asked while the server could not be reached, without the person asking again", async () => {
+    // The device is online, but the server cannot be reached: Hearth starts on Me from the copy, and its rest days cannot load.
+    online = true;
+    const server = new Server();
+    const device = await samsDevice();
+    devices.push(device);
+    start(server, device, "/settings");
+    expect(await screen.findByText("Rest days could not be loaded.", undefined, { timeout: 8000 })).toBeTruthy();
+
+    // The session, asked again, is answered: the rest days are read anew.
+    server.down = false;
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(await screen.findByText("No rest days yet.", undefined, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByText("Rest days could not be loaded.")).toBeNull();
+  }, 20_000);
+});
+
+describe("a device two people use", () => {
+  it("keeps the metrics of the person drawn alone: a Today answered for someone who signed in since, in another tab, is not kept as theirs", async () => {
+    const server = new Server();
+    server.down = false;
+    online = true;
+    const store = memoryStore();
+    const device = new Device(store);
+    devices.push(device);
+    const client = new QueryClient();
+    vi.stubGlobal("fetch", server.fetch);
+    render(
+      <MemoryRouter {...ROUTER_OPTIONS} initialEntries={["/"]}>
+        <App queryClient={client} device={device} />
+      </MemoryRouter>,
+    );
+    // Sam's page keeps his session and his Today's metrics for a start offline.
+    await waitFor(async () => expect((await store.kept())?.metrics.map((metric) => metric.id)).toEqual([SLEEP.id, WATER.id]));
+
+    // His sign-in ends, and Lin signs in on the device in another tab, which keeps her copy.
+    server.signedIn = "lin";
+    await store.keep({ userId: LINS_SESSION.user.id, session: LINS_SESSION, metrics: [STEPS] });
+    // Sam's page, still open, reads Today again, and the server answers as Lin.
+    await act(() => client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== SESSION_QUERY_KEY[0] }));
+    await screen.findByRole("button", { name: "Log Steps" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    // Her copy is as her tab kept it: her metrics are not kept as Sam's, nor his session in place of hers.
+    expect(await store.kept()).toEqual({ userId: LINS_SESSION.user.id, session: LINS_SESSION, metrics: [STEPS] });
   });
 });

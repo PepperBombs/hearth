@@ -246,6 +246,21 @@ describe("signing out", () => {
     expect(within(asked).getByRole("button", { name: "退出登录" })).toBeTruthy();
   });
 
+  it("asks of an entry another tab kept on the device after this page last read it", async () => {
+    const device = await deviceHolding([]);
+    startSettings(new FakeServer(), device);
+    const link = await signOutLink();
+    await waitFor(() => expect(device.queue.getState().live).toBe(true));
+    // Sam logs in another tab of Hearth while the connection is down: it waits on the device this page shares.
+    await device.store.putWaiting(waiting("key-other-tab"));
+    fireEvent.click(link);
+    const asked = await screen.findByRole("dialog", { name: "1 entry has not been sent. Sign out anyway?" });
+    fireEvent.click(within(asked).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(leaveFor).not.toHaveBeenCalled();
+    expect((await device.store.waiting()).map((item) => item.id).sort()).toEqual(["key-lin", "key-other-tab"]);
+  });
+
   it("signs out at once when nothing waits", async () => {
     const device = await deviceHolding([]);
     startSettings(new FakeServer(), device);

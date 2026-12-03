@@ -16,6 +16,7 @@ import {
   myEntriesSchema,
   wealthSchema,
   entrySchema,
+  LOGGED_BY_HEADER,
   type BalancesOnDay,
   type BalancesRequest,
   type BudgetRequest,
@@ -32,6 +33,10 @@ import type { z } from "zod";
 import { ApiRequestError, request } from "../session/api";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
+
+/** A log's headers, naming the person it was kept for when the device's queue sends it: the server keeps it for them alone. */
+const logHeaders = (loggedBy: string | undefined): Record<string, string> =>
+  loggedBy === undefined ? JSON_HEADERS : { ...JSON_HEADERS, [LOGGED_BY_HEADER]: loggedBy };
 
 const spaceAddress = (spaceId: string, rest: string) => `/api/spaces/${encodeURIComponent(spaceId)}/${rest}`;
 
@@ -59,10 +64,11 @@ export async function fetchBalancesOn(spaceId: string, day: string, signal?: Abo
 
 /**
  * POST .../balances: "Update balances", all of them or none; the same keys again are the same entries. Answers the
- * entries, which say the server took them: an answer of another shape came from something in front of it.
+ * entries, which say the server took them: an answer of another shape came from something in front of it. Sent by
+ * the queue, they carry the person they were logged by (`loggedBy`).
  */
-export async function postBalances(spaceId: string, body: BalancesRequest, signal?: AbortSignal): Promise<Entry[]> {
-  const response = await request(spaceAddress(spaceId, "balances"), { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body), signal });
+export async function postBalances(spaceId: string, body: BalancesRequest, signal?: AbortSignal, loggedBy?: string): Promise<Entry[]> {
+  const response = await request(spaceAddress(spaceId, "balances"), { method: "POST", headers: logHeaders(loggedBy), body: JSON.stringify(body), signal });
   return (await parsed(response, balancesResponseSchema, "The balances")).entries;
 }
 
@@ -107,11 +113,14 @@ export async function deleteMetric(spaceId: string, metric: Pick<Metric, "id" | 
   });
 }
 
-/** POST .../metrics/:metricId/entries: one value logged by hand; the same key again is the same entry. */
-export async function postEntry(spaceId: string, metricId: string, body: NewEntryRequest, signal?: AbortSignal): Promise<Entry> {
+/**
+ * POST .../metrics/:metricId/entries: one value logged by hand; the same key again is the same entry. Sent by the
+ * queue, it carries the person it was logged by (`loggedBy`).
+ */
+export async function postEntry(spaceId: string, metricId: string, body: NewEntryRequest, signal?: AbortSignal, loggedBy?: string): Promise<Entry> {
   const response = await request(spaceAddress(spaceId, `metrics/${encodeURIComponent(metricId)}/entries`), {
     method: "POST",
-    headers: JSON_HEADERS,
+    headers: logHeaders(loggedBy),
     body: JSON.stringify(body),
     signal,
   });

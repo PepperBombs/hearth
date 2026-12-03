@@ -146,5 +146,16 @@ describe("the queue's banner", () => {
     const banner = within(status).getByTestId("queue-sign-in");
     expect(banner.textContent).toBe("重新登录后发送 有 2 条记录保存在这台设备上。重新登录");
     expect(within(banner).getByRole("link", { name: "重新登录" })).toBeTruthy();
+    cleanup();
+
+    const turnedDown = deviceSending(refused);
+    for (const key of ["key-earlier1", "key-earlier2"]) {
+      await turnedDown.store.putWaiting({ id: key, userId: LIN, spaceId: LINS, at: 1, send: { kind: "entry", metricId: "k-sleep00001", body: { key, day: "2026-12-01", value: 420 } } });
+    }
+    status = renderBanner(turnedDown);
+    await act(() => turnedDown.queue.show(LIN, true));
+    await act(() => turnedDown.queue.flush());
+    expect(within(status).getByTestId("queue-refused").textContent).toBe("这台设备上有 2 条记录被 Hearth 拒绝，没有保存。");
+    expect(within(status).getByRole("button", { name: "关闭提示" })).toBeTruthy();
   });
 });

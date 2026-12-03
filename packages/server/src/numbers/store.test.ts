@@ -15,6 +15,7 @@ import {
   entryListSchema,
   entrySchema,
   KINDS,
+  LOGGED_BY_HEADER,
   METRIC_COLORS,
   METRIC_KINDS,
   metricListSchema,
@@ -522,6 +523,22 @@ describe("logging a value", () => {
       .run(w.linsSpace, sleep, w.kim.id, "2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
     await expectRefusal(await post({ key: "shared-key", day: "2026-12-01", value: 390 }), 409, "conflict", "key");
     expect(rows("SELECT id FROM entries")).toEqual([{ id: "e-someone001" }]);
+  });
+
+  it("keeps a log a device sent for the person signed in, and answers one it kept for anyone else as an ended sign-in, keeping nothing", async () => {
+    const spending = await w.define(SAM, w.family, { kind: "spending" });
+    const loggedBy = (userId: string) => ({ [LOGGED_BY_HEADER]: userId });
+    // Lin logged on a tablet Sam has signed in on since: her logs are neither turned down in her own space nor kept as his in Family's.
+    await expectRefusal(await w.call(SAM, "POST", `${metricPath(w.linsSpace, sleep)}/entries`, { key: "device-1", day: "2026-12-01", value: 390 }, loggedBy(w.lin.id)), 401, "unauthenticated");
+    await expectRefusal(await w.call(SAM, "POST", `${metricPath(w.family, spending)}/entries`, { key: "device-2", day: "2026-12-01", value: 3500 }, loggedBy(w.lin.id)), 401, "unauthenticated");
+    expect(rows("SELECT id FROM entries")).toEqual([]);
+    // Signed in again as Lin, they are kept, as hers.
+    expect((await w.call(LIN, "POST", `${metricPath(w.linsSpace, sleep)}/entries`, { key: "device-1", day: "2026-12-01", value: 390 }, loggedBy(w.lin.id))).status).toBe(201);
+    expect((await w.call(LIN, "POST", `${metricPath(w.family, spending)}/entries`, { key: "device-2", day: "2026-12-01", value: 3500 }, loggedBy(w.lin.id))).status).toBe(201);
+    expect(rows("SELECT source_key, created_by FROM entries ORDER BY source_key")).toEqual([
+      { source_key: "device-1", created_by: w.lin.id },
+      { source_key: "device-2", created_by: w.lin.id },
+    ]);
   });
 
   it("takes a day up to one day after the writer's own today, in their own zone, and any day before", async () => {

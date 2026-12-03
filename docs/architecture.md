@@ -109,18 +109,24 @@ connection the page keeps itself, in IndexedDB on Hearth's own origin
   it is sent, then sent oldest first with the key it was logged with,
   which the server keeps once. A person's entries are sent only once the
   server has answered their own session, never another person's; one that
-  Hearth turns down is not sent again, and the page says so.
+  Hearth turns down is not sent again, and the page says so. Each send
+  names who logged it (`X-Hearth-Logged-By`, `LOGGED_BY_HEADER` in
+  `packages/shared`), and the server answers 401 to it under anyone else's
+  sign-in (`requireMember`), so that a page left open for one person after
+  another signed in on the device sends nothing of theirs as the other's.
 - **The kept copy**: the last session the server answered and the
-  definitions of that person's Today's metrics, one copy a device. With no
-  answer to the session, `SessionGate` starts from it, marked "Offline",
-  and Today logs into the queue.
+  definitions of that person's Today's metrics, one copy a device, kept
+  only from a Today whose space is the drawn person's own. With no answer
+  to the session, `SessionGate` starts from it, marked "Offline", and
+  Today logs into the queue.
 
-"Sign out" (`packages/web/src/session/sign-out.ts`) forgets the person's
-waiting entries, the copy, their answers to the time zone's question, the
-theme and language the browser remembered, session storage, every cache
-and the service worker, then sends the page to Access's sign-out. Another
-person's waiting entries and answers stay on a shared device; theirs are
-sent once they sign in again.
+"Sign out" (`packages/web/src/session/sign-out.ts`) counts the person's
+waiting entries on the device afresh and asks first when there are any,
+then forgets them, the copy, their answers to the time zone's question,
+the theme and language the browser remembered, session storage, every
+cache and the service worker, and sends the page to Access's sign-out.
+Another person's waiting entries and answers stay on a shared device;
+theirs are sent once they sign in again.
 
 ## Checks
 

@@ -176,8 +176,8 @@ export const zh: Dictionary = {
   "queue.keptMany": "有 {count} 条记录保存在这台设备上。",
   "queue.signInButton": "重新登录",
   "queue.ended": "你的登录已失效。",
-  "queue.refusedOne": "这台设备上记录的 1 条记录没有保存：Hearth 没有接受它。",
-  "queue.refusedMany": "这台设备上记录的 {count} 条记录没有保存：Hearth 没有接受它们。",
+  "queue.refusedOne": "这台设备上有 1 条记录被 Hearth 拒绝，没有保存。",
+  "queue.refusedMany": "这台设备上有 {count} 条记录被 Hearth 拒绝，没有保存。",
   "queue.dismiss": "关闭提示",
 
   "switcher.label": "快速切换",

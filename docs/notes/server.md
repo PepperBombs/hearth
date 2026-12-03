@@ -17,6 +17,11 @@
   as in `src/groups/members.ts`, so that a revoke cannot land between them.
 - Every email address goes through `normaliseEmail` (`src/email.ts`) before
   it is compared or stored.
+- `requireMember` (`src/app.ts`) answers 401 `unauthenticated`, changing
+  nothing, to a request whose `X-Hearth-Logged-By` (`LOGGED_BY_HEADER` in
+  `packages/shared`) names anyone but the person signed in: the web app's
+  queue sends it with each log a device kept, so that a log waits there
+  for its own person rather than be kept as whoever signed in since.
 - With `HEARTH_AUTH=dev` the server answers only requests addressed to this
   machine (`localhost`, `127.0.0.1`, `::1`) and refuses any that a proxy or
   tunnel passed on. Reach it by one of those names, also in tests.

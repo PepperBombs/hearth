@@ -1,5 +1,5 @@
 import { LogOut, Moon, UserRound } from "lucide-react";
-import { useEffect, useId, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import {
   CURRENCIES,
   LOCALES,
@@ -23,11 +23,11 @@ import { RestDaysCard } from "../numbers/rest-days";
 import type { PlainMessageKey } from "../i18n";
 import { HTML_LANG, LOCALE_NAMES } from "../i18n/locale";
 import { sameZone, useDeviceZone } from "../lib/zone";
-import { useDevice, useQueueState } from "../session/device";
+import { useDevice } from "../session/device";
 import { usePreferences } from "../session/preferences";
 import { useSaveMe } from "../session/save-me";
 import { useSession } from "../session/session";
-import { SIGN_OUT_PATH, signOut } from "../session/sign-out";
+import { SIGN_OUT_PATH, signOut, waitingToSend } from "../session/sign-out";
 import { Button, Checkbox, Dialog, DialogBody, Field, Input, Segmented, buttonClass } from "../ui";
 
 const THEME_LABELS: Readonly<Record<Theme, PlainMessageKey>> = {
@@ -292,16 +292,17 @@ function AccountCard() {
 /**
  * "Sign out": the device forgets what it keeps of the person, then
  * Cloudflare Access ends their session (`../session/sign-out.ts`). With
- * entries not yet sent, it asks first, since they are forgotten with the rest.
+ * entries not yet sent, it asks first, since they are forgotten with the rest:
+ * those on the device, read afresh, as another tab may have kept some.
  */
 function SignOut() {
   const { t } = usePreferences();
   const { user } = useSession();
   const device = useDevice();
-  const { waiting } = useQueueState();
   // How many entries waited when the person was asked: what they answered to.
   const [asked, setAsked] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const counting = useRef(false);
 
   const leave = () => {
     setAsked(null);
@@ -311,9 +312,13 @@ function SignOut() {
 
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
-    if (leaving) return;
-    if (waiting.length > 0) setAsked(waiting.length);
-    else leave();
+    if (leaving || counting.current) return;
+    counting.current = true;
+    void waitingToSend(device).then((waiting) => {
+      counting.current = false;
+      if (waiting > 0) setAsked(waiting);
+      else leave();
+    });
   };
 
   const question = asked === 1 ? t("settings.signOutUnsentOne") : t("settings.signOutUnsentMany", { count: asked ?? 0 });

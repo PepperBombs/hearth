@@ -9,25 +9,34 @@
  * entries are never sent; what Hearth turns down is said until dismissed;
  * and signing out forgets the person's entries, and sends no more.
  */
-import type { BalancesRequest, Entry, NewEntryRequest, Session } from "@hearth/shared";
+import { LOGGED_BY_HEADER, type BalancesRequest, type Entry, type NewEntryRequest, type Session } from "@hearth/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Device } from "../session/device";
 import { memoryStore, type DeviceStore, type Waiting } from "../session/device-store";
-import { ANSWER_WAIT_MS, RETRY_MS, Queue, balancesLog, entryLog, logId, type Send } from "./queue";
+import { ANSWER_WAIT_MS, RETRY_MS, SEND_TIMEOUT_MS, Queue, balancesLog, entryLog, logId, type Send } from "./queue";
 
 const LIN = "u2";
 const SAM = "u1";
 const LINS = "space-lin";
 const SAMS = "space-sam";
+/** Family, a group both are in. */
+const FAMILY = "space-family";
 const SLEEP = "k-sleep00001";
 const CASH = "k-cash000001";
 
-/** What a request meets on the way: no answer, an answer lost after the server kept it, Access's 401, a refusal, a network's page. */
-type Trouble = "drop" | "lose" | "ended" | "refuse" | "page";
+/**
+ * What a request meets on the way: no answer, a network that takes it and drops it (it never ends, until given up),
+ * an answer lost after the server kept it, Access's 401, a refusal, a network's page.
+ */
+type Trouble = "drop" | "hang" | "lose" | "ended" | "refuse" | "page";
 
 const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 
-/** Stands in for the server: keeps each entry once by its key, and answers with the one it kept when a key comes again. */
+/**
+ * Stands in for the server: keeps each entry once by its key, and answers
+ * with the one it kept when a key comes again; as the person signed in on
+ * the device, who writes it, and to whom Lin's own space is not there.
+ */
 class Server {
   /** Every request that reached it, as "path body", in order. */
   readonly reached: string[] = [];
@@ -35,16 +44,25 @@ class Server {
   readonly entries = new Map<string, Entry>();
   /** What the next requests meet, one each; once none is left, they are answered. */
   readonly troubles: Trouble[] = [];
+  /** Who is signed in on the device, as Access tells Hearth with each request: Lin, unless someone else signed in since. */
+  signedIn = LIN;
 
   fetch = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
     const trouble = this.troubles.shift();
     if (trouble === "drop") throw new TypeError("Failed to fetch");
+    if (trouble === "hang") {
+      return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError"))));
+    }
     const path = String(input);
     this.reached.push(`${path} ${String(init.body)}`);
     // With X-Requested-With, Access answers an ended sign-in with 401, in no shape of Hearth's.
     if (trouble === "ended") return new Response("Unauthorized", { status: 401 });
     if (trouble === "page") return new Response("<html>Bad gateway</html>", { status: 502, headers: { "Content-Type": "text/html" } });
     if (trouble === "refuse") return json(403, { error: { code: "forbidden", message: "Sample failure" } });
+    // A log kept for someone other than the person signed in is not theirs: answered as an ended sign-in, as Hearth does.
+    const loggedBy = new Headers(init.headers).get(LOGGED_BY_HEADER);
+    if (loggedBy !== null && loggedBy !== this.signedIn) return json(401, { error: { code: "unauthenticated", message: "Sample failure" } });
+    if (path.startsWith(`/api/spaces/${LINS}/`) && this.signedIn !== LIN) return json(404, { error: { code: "not_found", message: "Sample failure" } });
 
     const logged = /^\/api\/spaces\/[^/]+\/metrics\/([^/]+)\/entries$/.exec(path);
     if (logged) {
@@ -75,7 +93,7 @@ class Server {
       tag: null,
       note: null,
       source: "hand",
-      createdBy: LIN,
+      createdBy: this.signedIn,
       createdAt: "2026-12-03T08:00:00.000Z",
       updatedAt: "2026-12-03T08:00:00.000Z",
     };
@@ -201,6 +219,26 @@ describe("the queue of logs", () => {
     expect(queue.getState()).toMatchObject({ waiting: [], stuck: null });
   });
 
+  it("gives up a request that never ends, as on a network that drops what it sends, and tries again half a minute later", async () => {
+    vi.useFakeTimers();
+    const server = serve();
+    const queue = new Queue(memoryStore());
+    await queue.show(LIN, true);
+    server.troubles.push("hang");
+    const log = sleep("2026-12-03", 450);
+    const logged = queue.log(log);
+    await vi.advanceTimersByTimeAsync(ANSWER_WAIT_MS);
+    expect(await logged).toEqual({ outcome: "waiting" });
+
+    // Half a minute after it was sent, the request is given up: the log waits, to be tried again half a minute later.
+    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS - ANSWER_WAIT_MS);
+    expect(queue.getState().stuck).toBe("network");
+    expect(server.reached).toEqual([]);
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(server.keys()).toEqual([logId(log)]);
+    expect(queue.getState()).toMatchObject({ waiting: [], stuck: null });
+  });
+
   it("says the log waits on the device when no answer comes within a few seconds, and sends it all the same", async () => {
     vi.useFakeTimers();
     let answer: (entry: Entry) => void = () => undefined;
@@ -277,6 +315,7 @@ describe("the queue of logs", () => {
     // Lin logs while the connection is down, and Sam signs in on the tablet: only his is sent.
     server.troubles.push("drop");
     expect(await queue.log(sleep("2026-12-03", 400, "key-lin2"))).toEqual({ outcome: "waiting" });
+    server.signedIn = SAM;
     await queue.show(SAM, true);
     await vi.waitFor(() => expect(server.keys()).toEqual(["key-lin1", "key-sam1"]));
     await queue.flush();
@@ -337,6 +376,89 @@ describe("the queue of logs", () => {
     expect(server.reached[0]).toBe(server.reached[1]);
     expect(server.entries.size).toBe(2);
     expect(queue.getState().waiting).toEqual([]);
+  });
+
+  it("sends Lin's entries under her own sign-in alone: once someone else signed in on the device, they wait for hers", async () => {
+    const server = serve();
+    const store = memoryStore();
+    const queue = new Queue(store);
+    await queue.show(LIN, true);
+    // Lin logs her sleep, then Family's balances, while the connection is down.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-03T12:00:00.000Z"));
+    server.troubles.push("drop", "drop");
+    const own = sleep("2026-12-03", 450);
+    const family = balancesLog(FAMILY, { day: "2026-12-03", balances: [{ metricId: CASH, value: 120000, key: "key-cash" }] });
+    expect(await queue.log(own)).toEqual({ outcome: "waiting" });
+    vi.setSystemTime(new Date("2026-12-03T12:01:00.000Z"));
+    expect(await queue.log(family)).toEqual({ outcome: "waiting" });
+
+    // Her sign-in ends, and Sam signs in on the device in another tab; her page, still drawn, tries again.
+    server.signedIn = SAM;
+    await queue.flush();
+    // Neither turned down in her space, which is not his, nor kept as his in Family: both wait for her.
+    expect(server.entries.size).toBe(0);
+    expect(queue.getState()).toMatchObject({ refused: [], stuck: "signIn" });
+    expect(queue.getState().waiting.map((item) => item.id)).toEqual([logId(own), logId(family)]);
+    expect((await store.waiting()).map((item) => [item.id, item.userId, item.refused])).toEqual([
+      [logId(own), LIN, undefined],
+      [logId(family), LIN, undefined],
+    ]);
+
+    // Lin signs in again: both are sent, as hers.
+    server.signedIn = LIN;
+    await queue.flush();
+    expect(queue.getState()).toMatchObject({ waiting: [], refused: [], stuck: null });
+    expect([...server.entries.entries()].map(([key, entry]) => [key, entry.createdBy])).toEqual([
+      [logId(own), LIN],
+      ["key-cash", LIN],
+    ]);
+  });
+
+  it("does not send again what another tab sent: an entry deleted since stays deleted", async () => {
+    const server = serve();
+    const store = memoryStore();
+    // Two tabs of Hearth on one device, one store between them.
+    const first = new Queue(store);
+    const second = new Queue(store);
+    await first.show(LIN, true);
+    await second.show(LIN, true);
+    // The connection is down: Lin logs in the first tab, and the second, trying too, reads the entry from the device.
+    server.troubles.push("drop", "drop");
+    const log = sleep("2026-12-03", 450);
+    expect(await first.log(log)).toEqual({ outcome: "waiting" });
+    await second.flush();
+    expect(second.getState().waiting.map((item) => item.id)).toEqual([logId(log)]);
+
+    // Back online, the first tab sends it, and Lin deletes it on its metric's page.
+    await first.flush();
+    expect(server.keys()).toEqual([logId(log)]);
+    server.entries.delete(logId(log));
+
+    // The second tab tries again: the entry is no longer on the device, and is not sent again.
+    await second.flush();
+    expect(server.keys()).toEqual([logId(log)]);
+    expect(server.entries.size).toBe(0);
+    expect(second.getState().waiting).toEqual([]);
+  });
+
+  it("does not send what another tab forgot as Lin signed out there", async () => {
+    const server = serve();
+    const store = memoryStore();
+    const first = new Device(store);
+    const second = new Queue(store);
+    await first.queue.show(LIN, true);
+    await second.show(LIN, true);
+    server.troubles.push("drop", "drop");
+    expect(await first.queue.log(sleep("2026-12-03", 450, "key-lin1"))).toEqual({ outcome: "waiting" });
+    await second.flush();
+    expect(second.getState().waiting.map((item) => item.id)).toEqual(["key-lin1"]);
+
+    // "Sign out anyway" in the first tab: what waited is forgotten, so the second tab sends nothing of it.
+    await first.forget(LIN);
+    await second.flush();
+    expect(server.keys()).toEqual([]);
+    expect(second.getState().waiting).toEqual([]);
   });
 
   it("goes on sending from the page what the device could not keep", async () => {

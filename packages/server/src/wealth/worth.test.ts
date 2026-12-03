@@ -5,7 +5,7 @@
  * debts by sign, never across spaces; "Update balances", all or none; the
  * rate; the notice of a move, for owners. Sample people and numbers only.
  */
-import { balancesOnDaySchema, balancesResponseSchema, wealthSchema, type Wealth } from "@hearth/shared";
+import { balancesOnDaySchema, balancesResponseSchema, LOGGED_BY_HEADER, wealthSchema, type Wealth } from "@hearth/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { BalanceDay } from "../numbers/series";
 import { expectRefusal, numbersWorld, type NumbersWorld } from "../numbers/test-numbers";
@@ -222,6 +222,16 @@ describe("Wealth's routes", () => {
     expect((await update(LIN, w.family, "2026-12-01", [{ metricId: joint, value: 100, key: "lin-1" }])).status).toBe(201);
     await expectRefusal(await update(KIM, w.family, "2026-12-01", [{ metricId: joint, value: 100, key: "kim-1" }]), 403, "forbidden");
     await expectRefusal(await update(SAM, w.family, "2026-12-01", [{ metricId: joint, value: 100, key: "lin-1" }]), 409, "conflict", "balances.0.key");
+  });
+
+  it("answers balances a device kept for someone other than the person signed in as an ended sign-in, keeping none", async () => {
+    const joint = await w.define(SAM, w.family, { kind: "balance", name: "Joint", currency: "USD" });
+    const body = { day: "2026-12-01", balances: [{ metricId: joint, value: 100, key: "lin-1" }] };
+    const send = (who: string) => w.call(who, "POST", `/api/spaces/${w.family}/balances`, body, { [LOGGED_BY_HEADER]: w.lin.id });
+    await expectRefusal(await send(SAM), 401, "unauthenticated");
+    expect(w.db.prepare("SELECT count(*) AS n FROM entries").get()).toEqual({ n: 0 });
+    expect((await send(LIN)).status).toBe(201);
+    expect(w.db.prepare("SELECT source_key, created_by FROM entries").all()).toEqual([{ source_key: "lin-1", created_by: w.lin.id }]);
   });
 
   it("sets a space's rate for its owners alone, in range, or none", async () => {

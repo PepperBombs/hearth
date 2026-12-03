@@ -171,8 +171,9 @@ function TodayNumbers({ own, day, today, offline }: TodayNumbersProps) {
     setRefocus(null);
   }, [refocus, data, client, own.id, day]);
 
-  // What a start offline draws: the metrics of the person's Today, their definitions alone.
-  const answered = data?.tiles;
+  // What a start offline draws: the metrics of the person's Today, their definitions alone. Theirs only: a Today
+  // the server answered for someone who signed in on the device since, in another tab, is not kept under their name.
+  const answered = data?.spaceId === own.id ? data.tiles : undefined;
   useEffect(() => {
     if (answered) void device.keepMetrics(user.id, answered.map((tile) => tile.metric));
   }, [device, user.id, answered]);

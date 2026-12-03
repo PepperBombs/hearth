@@ -20,9 +20,9 @@ export function numbersWorld(start = "2026-12-01T04:00:00.000Z") {
   let instant = new Date(start);
   const { app, errors } = testApp({ db: world.db, now: () => new Date(instant) });
 
-  /** A request as a person, with a JSON body when one is given (a string is sent as it is). */
-  const call = (who: string, method: string, path: string, body?: unknown) => {
-    const headers: Record<string, string> = as(who);
+  /** A request as a person, with a JSON body when one is given (a string is sent as it is), and any other headers. */
+  const call = (who: string, method: string, path: string, body?: unknown, more: Record<string, string> = {}) => {
+    const headers: Record<string, string> = as(who, more);
     if (body !== undefined) headers["content-type"] = "application/json";
     return app.request(`${BASE}${path}`, {
       method,

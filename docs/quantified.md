@@ -670,6 +670,7 @@ checks two taps and a number.
   signing out `session/sign-out.ts` and the banner above every screen
   `components/shell/queue-banner.tsx`. No migration, table or route was
   added: the server already keeps an entry, or a balance, once by its key.
+  Its one change is a header, below.
 - The queue takes a value logged on the sheet, money's included, Today's
   +1 and "Update balances", all of them or none. Changing or deleting an
   entry, Undo, defining a metric (Spending's or Income's first log in a
@@ -694,9 +695,20 @@ checks two taps and a number.
   Hearth's own shape, a 5xx among them, is its refusal, and final: the
   entry is not sent again, and when nobody waits on the sheet for it the
   banner says "1 entry logged on this device was not saved: Hearth turned
-  it down." / "这台设备上记录的 1 条记录没有保存：Hearth 没有接受它。" until
+  it down." / "这台设备上有 1 条记录被 Hearth 拒绝，没有保存。" until
   dismissed. An answer of any other shape, such as a page from Cloudflare
   when the server is down, is no answer.
+- Each send names the person who logged it, in the header
+  `X-Hearth-Logged-By` (`LOGGED_BY_HEADER` in `packages/shared`), and the
+  server answers 401 and changes nothing when the request is signed in as
+  anyone else (`requireMember` in `packages/server/src/app.ts`): a page
+  still open for Lin after Sam signed in on the device, in another tab,
+  leaves her entries waiting for her, where they were turned down in her
+  own space and kept as Sam's in a group. Each time it starts sending, the
+  page reads the queue from the device afresh, keeping what it holds that
+  the device never had; an entry the device held and holds no more was
+  sent, dismissed or forgotten at a sign-out in another tab, and is not
+  sent again.
 - A cold start: `SessionGate` starts from the copy when `/api/session`
   gets no answer, or none within 4 seconds (a network that drops what is
   sent never answers), and stays on it, asking again every 30 seconds, when
@@ -709,7 +721,9 @@ checks two taps and a number.
   card are left out, and Today asks the server nothing meanwhile. Other
   pages show their own errors offline. With no copy (a device that never
   reached the server, or one signed out of), Hearth says it could not
-  load, as before.
+  load, as before. Today keeps the metrics of an answer only when its space
+  is the drawn person's own: a page still open for one person after
+  another signed in on the device keeps nothing of the other's.
 - An ended sign-in: a 401 to any request shows "Your sign-in has ended." /
   "你的登录已失效。", or with entries waiting "Sign in again to send" /
   "重新登录后发送" and how many, with "Sign in again" / "重新登录": a load
@@ -717,19 +731,24 @@ checks two taps and a number.
   then brings them back to. A 401 to the first request of a start shows
   the error screen that says to reload, as before.
 - "Sign out" asks "2 entries have not been sent. Sign out anyway?" when
-  the person's own entries wait, then forgets on the device their waiting
-  entries and the copy, their answers to the time zone's question, the
-  theme and language the browser remembered and any not yet saved, session
-  storage, every cache and the service worker, for 3 seconds at most, and
-  goes to Access's `/cdn-cgi/access/logout`. Another person's waiting
-  entries and answers stay, sent when they sign in again on that device.
-  The guide for people in mainland China is in `docs/self-hosting.md`
-  (section 6).
+  the person's own entries wait, counted on the device afresh (another tab
+  may have kept some) for 3 seconds at most, then forgets on the device
+  their waiting entries and the copy, their answers to the time zone's
+  question, the theme and language the browser remembered and any not yet
+  saved, session storage, every cache and the service worker, for 3
+  seconds at most, and goes to Access's `/cdn-cgi/access/logout`. Another
+  person's waiting entries and answers stay, sent when they sign in again
+  on that device. The guide for people in mainland China is in
+  `docs/self-hosting.md` (section 6).
 - The tests: `session/offline.test.tsx` starts Hearth with no network from
   a copy, logs, and finds the entry sent once back online, on the day it
-  was logged in the person's zone; `numbers/queue.test.ts`,
+  was logged in the person's zone, and what a page could not load read
+  anew once the server answers; `numbers/queue.test.ts`,
   `components/shell/queue-banner.test.tsx` and `session/sign-out.test.ts`
-  are the queue's that "Tests" names. `e2e/offline.spec.ts`, with the
+  are the queue's that "Tests" names; `session/device.test.tsx` finds the
+  queue tried again at once when the device is back online, when Hearth
+  is shown again and when the person is signed in again, and the copy
+  kept for one person alone. `e2e/offline.spec.ts`, with the
   service worker allowed, runs against the stand-in (`e2e/fixtures.ts`,
   which keeps an entry once by its key, as the server does): it loads
   Hearth, goes offline, starts it again, logs, starts it again with the

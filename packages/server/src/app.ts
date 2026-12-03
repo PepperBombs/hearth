@@ -1,4 +1,5 @@
 import {
+  LOGGED_BY_HEADER,
   preferencesPatchSchema,
   type Health,
   type Session,
@@ -71,6 +72,12 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
     if (!user) {
       return apiError(c, 403, "not_a_member", "This account has not been invited to this server.");
+    }
+    // A log a device kept and sends later names who logged it: under anyone else's sign-in, as when someone else
+    // signed in on the device since, it is answered as an ended sign-in and waits there for its own person.
+    const loggedBy = c.req.header(LOGGED_BY_HEADER);
+    if (loggedBy !== undefined && loggedBy !== user.id) {
+      return apiError(c, 401, "unauthenticated", "This was logged by someone other than the person signed in.");
     }
     c.set("user", user);
     return next();
