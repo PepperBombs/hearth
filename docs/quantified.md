@@ -684,9 +684,9 @@ colour marks its line and icon.
   and under a line or bars stand its first and last days. A year of dots
   names its months over their columns, every other month on a narrow
   screen. A chart with no values says so under its image, "No values
-  yet." / "还没有数值。", with no empty table to open. Bars leave room
-  past the longest, below zero as above it, so none ends at the image's
-  edge as if cut off there.
+  yet." / "还没有数值。", with no empty table to open, nor one for screen
+  readers on a card or a tile. Bars leave room past the longest, below
+  zero as above it, so none ends at the image's edge as if cut off there.
 - The number sheet is `NumberSheet`. It takes the metric, the person's
   today, the last value and yesterday's from its page, which names its
   dialog with `numberSheetLabel` ("Log Sleep" / "记录睡眠"). `openSheet`

@@ -476,4 +476,29 @@ describe("a chart with no values", () => {
       cleanup();
     }
   });
+
+  it("has no table on a card or a tile either, not even for screen readers, its image described by the sentence, in both languages", () => {
+    for (const locale of ["en", "zh"] as const) {
+      const { t, name, values } = words("study", locale);
+      const labels = chartLabels("day", name, t);
+      const summary = chartSummary([], { by: "day", target: null, format: values.format }, t, locale);
+      const empty = t("chart.empty");
+      const day = (value: string) => formatShortDay(value, locale);
+      const shared = { color: "purple", summary, formatValue: values.format, labels } as const;
+      render(
+        <>
+          <LineChart {...shared} compact points={[]} from={FROM} to={TO} title="Line" formatDay={day} />
+          <BarChart {...shared} compact bars={[{ start: TO, value: null }]} title="Bars" formatPeriod={day} />
+          <YearDots {...shared} compact days={[]} from={FROM} to={TO} title="Dots" summary={dotsSummary([], t, locale)} formatDay={day} />
+          <Sparkline {...shared} points={[]} from={FROM} to={TO} title="Sparkline" formatDay={day} />
+        </>,
+      );
+      for (const chart of ["Line", "Bars", "Dots", "Sparkline"]) {
+        const figure = screen.getByRole("figure", { name: chart });
+        expect(within(figure).getByRole("img", { name: chart, description: empty })).toBeTruthy();
+        expect(within(figure).queryByRole("table")).toBeNull();
+      }
+      cleanup();
+    }
+  });
 });

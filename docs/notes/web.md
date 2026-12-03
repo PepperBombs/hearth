@@ -108,8 +108,10 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   colour, `fill-accent-soft` for a band, `stroke-fg-3` for a target's
   line), and `tests/contrast.test.ts` holds each mark at 3:1 in both
   themes; a year of dots tells a missed day by its shape, a ring, not by
-  colour alone. A chart with no values shows its sentence ("No values
-  yet.") where its table would open, and has no table.
+  colour alone. A chart with no values has no table, not even for screen
+  readers on a card or a tile: its sentence ("No values yet.") describes
+  the image, and on a chart that is not compact stands where its table
+  would open.
 - The kit's `Chip` is 36px tall on phones, for a row of choices (GitHub
   Trending's languages). One whose tap does something at once is `tall`
   (`chipClass(className, { tall: true })`): at least the 44px every button is
