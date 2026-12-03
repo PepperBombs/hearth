@@ -97,6 +97,8 @@ class Server {
   file: FileAnswer = "named";
   /** Whether "Delete all my numbers" fails on the server. */
   failDelete = false;
+  /** Until it settles, "Delete all my numbers" is not answered. */
+  holdDelete: Promise<void> | null = null;
   rest: RestDay[] = [TRIP];
 
   constructor(readonly session: Session) {}
@@ -115,6 +117,7 @@ class Server {
       return this.answerFile();
     }
     if (path === "/api/me/numbers" && method === "DELETE") {
+      if (this.holdDelete) await this.holdDelete;
       if (this.failDelete) return json({ error: { code: "internal", message: "Sample failure" } }, 500);
       this.rest = [];
       return new Response(null, { status: 204 });
@@ -182,13 +185,11 @@ const saved = async () =>
 
 const bytesOf = (text: string) => Array.from(new TextEncoder().encode(text));
 
-/** The card's own status line: its dialog, drawn inside it, has another while it is open. */
-function statusOf(card: HTMLElement): HTMLElement {
-  const status = within(card)
-    .getAllByRole("status")
-    .find((line) => !line.closest("dialog"));
-  if (!status) throw new Error("The card has no status line of its own.");
-  return status;
+/** The status line of the part of the card a button is in: what came of what that button did is said there, under it. */
+function saidBy(button: HTMLElement): HTMLElement {
+  const part = button.parentElement;
+  if (!part) throw new Error("The button is in no part of the card.");
+  return within(part).getByRole("status");
 }
 
 /** Opens "Delete all my numbers" from the card: its dialog. */
@@ -220,12 +221,14 @@ describe("Your data on Me", () => {
     expect(within(card).getByText("Kept on this Hearth server. Whoever runs it can read its database and its backups.")).toBeTruthy();
     expect(within(card).getByText("Everything logged in your own space, as one CSV file.")).toBeTruthy();
 
-    fireEvent.click(within(card).getByRole("button", { name: "Download my numbers" }));
+    const download = within(card).getByRole("button", { name: "Download my numbers" });
+    fireEvent.click(download);
     await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
     // As bytes, with the mark that tells a spreadsheet the file is UTF-8.
     expect(await saved()).toEqual([[[...BOM, ...bytesOf(HEADER + LINE)], "hearth-numbers-sample.csv"]]);
     expect(server.accepted).toEqual(["text/csv"]);
-    expect(statusOf(card).textContent).toBe("");
+    expect(saidBy(download).textContent).toBe("");
+    expect(saidBy(within(card).getByRole("button", { name: "Delete all my numbers" })).textContent).toBe("");
   });
 
   it("names the file by the person's own today when the server gives it no name", async () => {
@@ -242,10 +245,15 @@ describe("Your data on Me", () => {
     const server = start();
     server.file = "refused";
     const card = await screen.findByTestId("your-data");
-    const status = statusOf(card);
     const download = within(card).getByRole("button", { name: "Download my numbers" });
+    const remove = within(card).getByRole("button", { name: "Delete all my numbers" });
+    const status = saidBy(download);
     fireEvent.click(download);
     await waitFor(() => expect(status.textContent).toBe("Your numbers could not be downloaded. Try again."));
+    // Under the download, above the line that parts it from the deletion, whose own line says nothing: it is not the deletion that failed.
+    expect(download.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(status.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(saidBy(remove).textContent).toBe("");
 
     server.file = "cut";
     await waitFor(() => expect(download.getAttribute("aria-disabled")).toBeNull());
@@ -265,6 +273,7 @@ describe("Your data on Me", () => {
   it("deletes all of the person's numbers only once they ticked that it cannot be undone, and says what it does not reach", async () => {
     const server = start();
     const card = await screen.findByTestId("your-data");
+    const remove = within(card).getByRole("button", { name: "Delete all my numbers" });
     const rest = await screen.findByTestId("rest-days");
     await waitFor(() => expect(within(rest).queryAllByRole("listitem")).toHaveLength(1));
 
@@ -297,7 +306,8 @@ describe("Your data on Me", () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.sent).toEqual(['DELETE /api/me/numbers {"confirm":true}']);
-    expect(statusOf(card).textContent).toBe("All your numbers were deleted.");
+    expect(saidBy(remove).textContent).toBe("All your numbers were deleted.");
+    expect(saidBy(within(card).getByRole("button", { name: "Download my numbers" })).textContent).toBe("");
     // Read again: her rest days went with them.
     expect(await within(rest).findByText("No rest days yet.")).toBeTruthy();
   });
@@ -333,6 +343,8 @@ describe("Your data on Me", () => {
     const server = start({ device });
     server.failDelete = true;
     const card = await screen.findByTestId("your-data");
+    const download = within(card).getByRole("button", { name: "Download my numbers" });
+    const remove = within(card).getByRole("button", { name: "Delete all my numbers" });
     await waitFor(() => expect(device.queue.getState().live).toBe(true));
     const dialog = await askToDelete(card);
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "I understand this cannot be undone" }));
@@ -342,12 +354,21 @@ describe("Your data on Me", () => {
     expect(screen.getByRole("dialog", { name: "Delete all your numbers?" })).toBe(dialog);
     expect((await store.waiting()).map((item) => item.id).sort()).toEqual(["key-fam1", "key-lin1", "key-lin2", "key-sam1"]);
     expect((await store.kept())?.metrics).toEqual([SLEEP]);
-    expect(statusOf(card).textContent).toBe("");
+    expect([saidBy(download).textContent, saidBy(remove).textContent]).toEqual(["", ""]);
 
     server.failDelete = false;
+    let answer = () => {};
+    server.holdDelete = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
     await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(false));
     fireEvent.click(confirm);
+    // While it is sent the button says so, and only that: the word it said before stays in it, hidden, to keep its width.
+    expect(await within(dialog).findByRole("button", { name: "Deleting…" })).toBe(confirm);
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    answer();
     expect(await within(card).findByText("All your numbers were deleted.")).toBeTruthy();
+    expect(saidBy(remove).textContent).toBe("All your numbers were deleted.");
     expect(server.sent).toEqual(['DELETE /api/me/numbers {"confirm":true}', 'DELETE /api/me/numbers {"confirm":true}']);
     await waitFor(async () => expect((await store.waiting()).map((item) => item.id).sort()).toEqual(["key-fam1", "key-sam1"]));
   });

@@ -3,8 +3,9 @@
  * (fixtures.ts): "Download my numbers" saves the file of the person's own
  * numbers in the browser byte for byte as it was sent, named by their
  * today; and on a phone, "Delete all my numbers", sent only once "I
- * understand this cannot be undone" is ticked, after which their rest days
- * are gone, Today is a first visit's, and what waited on the device to be
+ * understand this cannot be undone" is ticked, and saying so while it is
+ * sent with neither it nor Cancel beside it moving, after which their rest
+ * days are gone, Today is a first visit's, and what waited on the device to be
  * sent for their own space is forgotten, with the metrics of their Today
  * that the device kept, so that nothing brings a number back. In Chinese,
  * the card and its dialog fit the phone's screen, and Cancel deletes
@@ -49,7 +50,8 @@ test("Download my numbers saves the file of the person's own numbers as it was s
   expect(lines[0]).toBe(`\uFEFF${NUMBERS_CSV_COLUMNS.join(",")}`);
   expect(lines).toHaveLength(Object.values(sample.entries).flat().length + 2);
   expect(lines.at(-1)).toBe("");
-  await expect(card.getByRole("status")).toHaveText("");
+  // Nothing said under either button, the download's or the deletion's.
+  await expect(card.getByRole("status")).toHaveText(["", ""]);
 });
 
 test.describe("on a phone", () => {
@@ -95,8 +97,25 @@ test.describe("on a phone", () => {
 
     await dialog.getByRole("checkbox", { name: "I understand this cannot be undone" }).tap();
     await expect(confirm).toBeEnabled();
+    // While it is sent, the button says so, and neither it nor Cancel beside it moves under the finger that pressed it.
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route("**/api/me/numbers", async (route) => {
+      if (route.request().method() === "DELETE") await answered;
+      await route.fallback();
+    });
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    const boxes = [await cancel.boundingBox(), await confirm.boundingBox()];
     await confirm.tap();
+    const deleting = dialog.getByRole("button", { name: "Deleting…" });
+    await expect(deleting).toBeDisabled();
+    await expect(deleting).toHaveAccessibleName("Deleting…");
+    expect([await cancel.boundingBox(), await deleting.boundingBox()]).toEqual(boxes);
+    answer();
     await expect(dialog).toBeHidden();
+    await page.unroute("**/api/me/numbers");
     await expect(card.getByText("All your numbers were deleted.", { exact: true })).toBeVisible();
     expect(api.numberChanges).toEqual(['DELETE /api/me/numbers {"confirm":true}']);
     expect(api.numbers[PERSONAL_SPACE]).toBeUndefined();

@@ -25,8 +25,12 @@ import { useSession } from "../session/session";
 import { Button, Checkbox, Dialog, DialogBody } from "../ui";
 import { deleteAllMyNumbers, fetchNumbersFile } from "./api";
 
-/** What came of the last action, said under the buttons. */
-type Said = { key: PlainMessageKey; bad: boolean };
+/**
+ * What came of the last action, said in the part of the card it was taken
+ * in, under its own button: the download's failure beside the download,
+ * never across the line under it, where it read as the deletion's.
+ */
+type Said = { part: "download" | "delete"; key: PlainMessageKey; bad: boolean };
 
 export function YourDataCard({ own }: { own: Space }) {
   const { t } = usePreferences();
@@ -53,7 +57,7 @@ export function YourDataCard({ own }: { own: Space }) {
     setSaid(null);
     download.mutate(undefined, {
       onSuccess: ({ file, name }) => saveFile(file, name ?? numbersCsvName(today)),
-      onError: () => setSaid({ key: "data.downloadFailed", bad: true }),
+      onError: () => setSaid({ part: "download", key: "data.downloadFailed", bad: true }),
     });
   };
 
@@ -69,7 +73,7 @@ export function YourDataCard({ own }: { own: Space }) {
     remove.mutate(undefined, {
       onSuccess: () => {
         setAsking(false);
-        setSaid({ key: "data.deleted", bad: false });
+        setSaid({ part: "delete", key: "data.deleted", bad: false });
       },
     });
   };
@@ -85,22 +89,35 @@ export function YourDataCard({ own }: { own: Space }) {
             {download.isPending ? t("data.downloading") : t("data.download")}
           </Button>
           <span className="text-xs text-fg-3">{t("data.downloadHint")}</span>
+          <SaidLine said={said} part="download" />
         </div>
-        <div className="flex flex-col items-start border-t border-line pt-4">
+        <div className="flex flex-col items-start gap-1.5 border-t border-line pt-4">
           <Button onClick={ask} aria-disabled={remove.isPending || undefined}>
             <Trash2 size={16} aria-hidden="true" />
             {t("data.delete")}
           </Button>
+          <SaidLine said={said} part="delete" />
         </div>
-        {/* In the tree when empty: a live region that appears with its words is not announced. */}
-        <p role="status" className={cx("text-xs empty:-mt-4", said?.bad ? "text-down" : "text-fg-2")}>
-          {said ? t(said.key) : ""}
-        </p>
       </div>
       <Dialog open={asking} onClose={() => setAsking(false)} label={t("data.deleteTitle")}>
         <DeleteAllForm pending={remove.isPending} failed={remove.isError} onCancel={() => setAsking(false)} onConfirm={confirm} />
       </Dialog>
     </Card>
+  );
+}
+
+/**
+ * A part's status line, under its button: what the last action said there,
+ * or nothing. In the tree when empty, where it takes no room: a live region
+ * that appears with its words is not announced.
+ */
+function SaidLine({ said, part }: { said: Said | null; part: Said["part"] }) {
+  const { t } = usePreferences();
+  const here = said?.part === part ? said : null;
+  return (
+    <p role="status" className={cx("text-xs empty:-mt-1.5", here?.bad ? "text-down" : "text-fg-2")}>
+      {here ? t(here.key) : ""}
+    </p>
   );
 }
 
@@ -145,7 +162,15 @@ function DeleteAllForm({ pending, failed, onCancel, onConfirm }: DeleteAllFormPr
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={onCancel}>{t("data.cancel")}</Button>
           <Button type="submit" variant="danger" disabled={!understood || pending}>
-            {pending ? t("data.deleting") : t("data.delete")}
+            {/* Both words in one cell, the one not said hidden: the button keeps the wider's width, so Cancel does not move under the finger as it is pressed. */}
+            <span className="grid justify-items-center">
+              <span aria-hidden={pending || undefined} className={cx("col-start-1 row-start-1", pending && "invisible")}>
+                {t("data.delete")}
+              </span>
+              <span aria-hidden={!pending || undefined} className={cx("col-start-1 row-start-1", !pending && "invisible")}>
+                {t("data.deleting")}
+              </span>
+            </span>
           </Button>
         </div>
       </DialogBody>

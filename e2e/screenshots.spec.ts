@@ -12,7 +12,11 @@
  * Step 11's states are drawn too: Today started offline from what the device
  * kept, logging into the queue, the banner while entries wait, once the
  * sign-in has ended and once Hearth turned them down, and signing out with
- * entries unsent. The charts and every form of the number sheet of step 9
+ * entries unsent. Step 12's "Your data" on Me is drawn with the same numbers:
+ * the card, downloading and a download that failed; the dialog of "Delete
+ * all my numbers" before and after its tick, deleting, and a deletion that
+ * failed; then the card once they were deleted, and Today, Trends and Wealth
+ * after. The charts and every form of the number sheet of step 9
  * are drawn side by side too, on a page built for the screenshots alone
  * (packages/web/shots.html, built only while HEARTH_SHOTS_DIR is set).
  */
@@ -521,6 +525,100 @@ test.describe("screenshots", () => {
             await page.reload();
             await page.getByTestId("offline-card").waitFor();
             await shot(page, file("today-offline-empty"));
+          });
+
+          test("Your data: downloading, deleting all of it, then Today, Trends and Wealth", async ({ page, api }) => {
+            test.slow();
+            // Sam's own numbers, as on Today with numbers; Trends read first, as a person who looked at it before going to Me.
+            api.setSession(sessionWithFamily({ theme, locale }));
+            giveNumbers(api);
+            const zh = locale === "zh";
+            const dialog = page.getByRole("dialog");
+            const card = page.getByTestId("your-data");
+            // What the card says under its two buttons, the download's and the deletion's.
+            const said = card.getByRole("status");
+            await page.goto("/");
+            await page.getByTestId("tile").first().waitFor();
+            await page.getByRole("link", { name: zh ? "全部趋势" : "All trends" }).click();
+            await page.getByTestId("trends").getByRole("listitem").first().waitFor();
+            await page.locator('nav a[href="/settings"]:visible').click();
+            await page.getByTestId("rest-days").locator("li[data-rest]").first().waitFor();
+            await card.scrollIntoViewIfNeeded();
+            await card.screenshot({ path: file("your-data"), animations: "disabled" });
+            await shot(page, file("settings-your-data"));
+
+            // "Download my numbers" while the file comes, then once it could not be read.
+            const download = card.getByRole("button").first();
+            let send = () => {};
+            const sending = new Promise<void>((resolve) => (send = resolve));
+            await page.route("**/api/me/numbers.csv", async (route) => {
+              await sending;
+              await route.fallback();
+            });
+            const saved = page.waitForEvent("download");
+            await download.click();
+            await expect(download).toHaveText(zh ? "正在下载…" : "Downloading…");
+            await card.screenshot({ path: file("your-data-downloading"), animations: "disabled" });
+            send();
+            await saved;
+            await expect(download).toHaveText(zh ? "下载我的数据" : "Download my numbers");
+            await page.unroute("**/api/me/numbers.csv");
+            await page.route("**/api/me/numbers.csv", (route) => route.fulfill({ status: 500, json: { error: { code: "internal", message: "Sample failure" } } }));
+            await download.click();
+            await expect(said).toHaveText([zh ? "无法下载你的数据，请重试。" : "Your numbers could not be downloaded. Try again.", ""]);
+            await card.screenshot({ path: file("your-data-download-failed"), animations: "disabled" });
+            await page.unroute("**/api/me/numbers.csv");
+
+            // "Delete all my numbers": its dialog as it opens, unticked, then ticked; the whole screen of a phone, and the dialog on a desktop.
+            const take = async (name: string) => {
+              await shot(page, file(name));
+              if (!size.phone) await dialog.screenshot({ path: file(`${name}-dialog`), animations: "disabled" });
+            };
+            await card.getByRole("button", { name: zh ? "删除我的所有数据" : "Delete all my numbers" }).click();
+            const tick = dialog.getByRole("checkbox");
+            await tick.waitFor();
+            const confirm = dialog.getByRole("button").last();
+            await expect(confirm).toBeDisabled();
+            await take("your-data-delete");
+            await tick.check();
+            await expect(confirm).toBeEnabled();
+            await take("your-data-delete-ticked");
+            // Sent, with no answer yet; then turned down, which the dialog says and stays.
+            let refuse = () => {};
+            const refusing = new Promise<void>((resolve) => (refuse = resolve));
+            await page.route("**/api/me/numbers", async (route) => {
+              if (route.request().method() !== "DELETE") return route.fallback();
+              await refusing;
+              return route.fulfill({ status: 500, json: { error: { code: "internal", message: "Sample failure" } } });
+            });
+            await confirm.click();
+            await expect(confirm).toHaveAccessibleName(zh ? "正在删除…" : "Deleting…");
+            await take("your-data-deleting");
+            refuse();
+            await expect(dialog.getByRole("status")).toHaveText(zh ? "你的数据没有删除，请重试。" : "Your numbers were not deleted. Try again.");
+            await expect(confirm).toBeEnabled();
+            await take("your-data-delete-failed");
+            await page.unroute("**/api/me/numbers");
+            // Deleted: the card says so, and Rest days, read again, holds none.
+            await confirm.click();
+            await dialog.waitFor({ state: "hidden" });
+            await expect(said).toHaveText(["", zh ? "你的所有数据都已删除。" : "All your numbers were deleted."]);
+            await expect(page.getByTestId("rest-days").locator("li[data-rest]")).toHaveCount(0);
+            await card.screenshot({ path: file("your-data-deleted"), animations: "disabled" });
+            await whole(page, () => shot(page, file("settings-deleted")));
+
+            // Back to Trends as the page reads it again, then Today and Wealth, each reached as a person reaches it.
+            await page.goBack();
+            await expect(page).toHaveURL(/\/trends$/);
+            await page.getByRole("main").getByRole("button", { name: zh ? "添加指标" : "Add a metric" }).waitFor();
+            await whole(page, () => shot(page, file("trends-deleted")));
+            await page.locator('nav a[href="/"]:visible').click();
+            await page.getByTestId("start-card").waitFor();
+            await page.getByTestId("github-card").getByRole("list").waitFor();
+            await whole(page, () => shot(page, file("today-deleted")));
+            await page.getByTestId("wealth-card").getByRole("link").click();
+            await page.getByRole("main").getByRole("button", { name: zh ? "添加账户" : "Add an account" }).first().waitFor();
+            await whole(page, () => shot(page, file("wealth-deleted")));
           });
         });
       }

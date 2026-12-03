@@ -86,7 +86,11 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   queue, the banner waiting, asking to sign in again (on a start too) and
   saying what Hearth turned down, Wealth's balances waiting, and signing
   out with entries unsent; a test makes a state by routing `/api` to
-  `noNetwork`, `signInEnded` (401) or `turnedDown`. Every form
+  `noNetwork`, `signInEnded` (401) or `turnedDown`. Step 12's
+  (`--grep "Your data"`): Me's "Your data" card, downloading and a
+  download that failed, the dialog of "Delete all my numbers" before and
+  after its tick, deleting and a deletion that failed, then the card,
+  Today, Trends and Wealth once all was deleted. Every form
   of the charts and the number sheet is drawn side by side on
   `packages/web/shots.html` (`src/shots/`, made-up numbers for the person
   `ownAFamily` signs in), which `vite.config.ts` builds only while
