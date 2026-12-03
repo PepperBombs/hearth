@@ -4,6 +4,7 @@ import {
   createTranslator,
   dictionaries,
   joinNames,
+  joinSentences,
   placeholdersOf,
   translate,
   type MessageKey,
@@ -104,6 +105,14 @@ describe("joinNames", () => {
     expect(joinNames(["api.github.com", "feeds.example.com"], "zh")).toBe("api.github.com、feeds.example.com");
     expect(joinNames(["api.github.com"], "zh")).toBe("api.github.com");
     expect(joinNames([], "en")).toBe("");
+  });
+});
+
+describe("joinSentences", () => {
+  it("joins sentences as each language writes them: a space after an English full stop, none after a Chinese one", () => {
+    expect(joinSentences(["Lowest 6.5 h.", "Target: 8 h or more."], "en")).toBe("Lowest 6.5 h. Target: 8 h or more.");
+    expect(joinSentences(["最低 6.5 小时。", "目标：不少于 8 小时。"], "zh")).toBe("最低 6.5 小时。目标：不少于 8 小时。");
+    expect(joinSentences([], "en")).toBe("");
   });
 });
 

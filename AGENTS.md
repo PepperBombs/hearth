@@ -34,11 +34,12 @@ file and secrets live outside it.
 ## Where it stands
 
 `docs/quantified.md` is the plan the owner approved: Hearth becomes a
-family's numbers over time, in the build steps it lists. Steps 1 to 8 are
-built; step 9 is next. Money's data was moved into Wealth by migration 15,
-each personal space's GitHub Trending into its own page by 17, and 18
-dropped the platform's last tables; the chat only talks until step 13
-gives it tools. The history is in git.
+family's numbers over time, in the build steps it lists. Steps 1 to 9 are
+built; step 10, Today and Trends, is next, and draws with step 9's charts
+and sheet (`packages/web/src/numbers`). Money's data was moved into Wealth
+by migration 15, each personal space's GitHub Trending into its own page by
+17, and 18 dropped the platform's last tables; the chat only talks until
+step 13 gives it tools. The history is in git.
 
 ## Layout, and the notes to read before you touch it
 

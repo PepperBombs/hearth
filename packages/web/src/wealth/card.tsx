@@ -49,7 +49,7 @@ export function WealthCard({ space }: { space: Space }) {
               summary={t("wealth.chartSummary", { start: formatMoney(first.value, currency, locale), end: formatMoney(last.value, currency, locale) })}
               formatValue={(value) => formatMoney(value, currency, locale)}
               formatDay={day}
-              labels={{ values: t("wealth.chartValues"), day: t("wealth.chartDay"), value: t("wealth.netWorth") }}
+              labels={{ values: t("chart.valuesByDay"), period: t("chart.day"), value: t("wealth.netWorth") }}
             />
           ) : null}
         </div>

@@ -57,6 +57,11 @@ test.describe("screenshots", () => {
             await page.goto("/wealth");
             await page.getByTestId("worth-total").waitFor();
             await shot(page, file("wealth"));
+            // The sheet's money form, opened by a tap with its amount focused, the keypad's field on a phone.
+            await page.getByRole("button", { name: locale === "zh" ? "记支出" : "Log spending" }).click();
+            await page.getByRole("dialog").getByRole("textbox").first().waitFor();
+            await shot(page, file("wealth-sheet"));
+            await page.keyboard.press("Escape");
             await page.goto("/github");
             await page.getByTestId("github-lists").getByRole("list").waitFor();
             await shot(page, file("github"));

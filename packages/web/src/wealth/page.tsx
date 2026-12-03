@@ -281,7 +281,7 @@ function HistoryCard({ wealth, range, onRange, loading }: { wealth: Wealth; rang
               })}
               formatValue={(value) => formatMoney(value, line.currency, locale)}
               formatDay={day}
-              labels={{ values: t("wealth.chartValues"), day: t("wealth.chartDay"), value: t("wealth.netWorth") }}
+              labels={{ values: t("chart.valuesByDay"), period: t("chart.day"), value: t("wealth.netWorth") }}
             />
           </div>
         ) : (

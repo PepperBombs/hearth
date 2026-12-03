@@ -1,27 +1,63 @@
 /**
  * The sheet a number is logged on (docs/quantified.md, "Logging in
- * seconds"). Its first form, from step 7, is money's: what was spent or
- * earned, in the person's own currency (or the other, a tap away), with
- * their last category chosen, on today or any day up to tomorrow, with a
- * note. Step 9 adds the rest of the sheet: the other kinds, the chips, a
- * mood's faces, and the focus raised in the tap's own handler.
+ * seconds"), opened in a dialog by a tap.
  *
- * In the person's own space, the first log of Spending or Income defines
- * it; in a group its owners do, and the sheet logs to one the person may.
- * Each log carries a key made on the device for what it says: sent again,
- * it is the same entry. Mounted each time its dialog opens.
+ * - Money's form (`MoneySheet`, from step 7): what was spent or earned, in
+ *   the person's own currency (or the other, a tap away), with their last
+ *   category chosen, on today or any day up to tomorrow, with a note. In
+ *   the person's own space, the first log of Spending or Income defines it;
+ *   in a group its owners do, and the sheet logs to one the person may.
+ * - Every other kind's (`NumberSheet`, from step 9): one number in the
+ *   person's own units, holding the last value, selected; "Same as
+ *   yesterday (7.5 h)", which logs yesterday's value for today in one tap;
+ *   "Yesterday", for a day missed; then "Log". Sleep belongs to the day it
+ *   ends, so its today is "Last night" and its yesterday "The night before
+ *   last". A mood is five faces, a tap each.
+ *
+ * `openSheet` opens either from a tap: it draws the sheet at once and
+ * focuses its field inside the tap's own handler, the only place iOS raises
+ * its keypad from (`inputmode="decimal"`). Each log carries a key made on
+ * the device for what it says: sent again, it is the same entry. A sheet is
+ * mounted each time its dialog opens.
  */
 import { CURRENCIES, currencyOf, type Currency, type FlowKind, type Metric, type Space } from "@hearth/shared";
+import { Angry, Frown, Laugh, Meh, Smile, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import type { PlainMessageKey } from "../i18n";
+import { flushSync } from "react-dom";
+import type { PlainMessageKey, Translate } from "../i18n";
 import { failureCode } from "../session/api";
 import { usePreferences } from "../session/preferences";
 import { useSession } from "../session/session";
-import { Button, DialogBody, Field, Input, Segmented } from "../ui";
+import { Button, Chip, DialogBody, Field, Input, Segmented, chipClass } from "../ui";
 import { createMetric, postEntry } from "../wealth/api";
-import { parseAmount } from "../wealth/money";
+import { formatDayOf, parseAmount } from "../wealth/money";
 import { useWealthChange } from "../wealth/queries";
 import { KIND_LABELS, categoriesOf, categoryName, flowName, newKey, nextDay } from "../wealth/rules";
+import { colorStyle } from "./chart";
+import { addDays } from "./days";
+import { metricName, shownValues } from "./describe";
+import { useNumbersChange } from "./queries";
+import { formatNumber, parseNumber, rangeOf, toStored, typedNumber, unitLabel, type NumberKind } from "./units";
+
+/**
+ * Opens a sheet from a tap: `show` opens its dialog, drawn at once
+ * (`flushSync`), and the sheet's field is then focused, what it holds
+ * selected, all inside the tap's own handler: iOS raises its keypad for a
+ * focus given there and nowhere else. Call it from the tap's handler itself.
+ */
+export function openSheet(show: () => void): void {
+  flushSync(show);
+  const open = document.querySelectorAll("dialog[open]");
+  focusSheet(open[open.length - 1] ?? null);
+}
+
+/** Focuses what a sheet marks to be focused first (`data-sheet-focus`), selecting what a field holds. */
+function focusSheet(root: ParentNode | null): void {
+  const target = root?.querySelector<HTMLElement>("[data-sheet-focus]");
+  if (!target) return;
+  if (document.activeElement !== target) target.focus();
+  if (target instanceof HTMLInputElement) target.select();
+}
 
 const CURRENCY_LABELS: Readonly<Record<Currency, PlainMessageKey>> = {
   USD: "settings.currencyUsd",
@@ -124,6 +160,7 @@ export function MoneySheet({ space, kind, metrics, today, lastCategory, onClose,
             <Input
               id={id}
               ref={amountRef}
+              data-sheet-focus=""
               value={amount}
               inputMode="decimal"
               autoComplete="off"
@@ -203,6 +240,185 @@ export function MoneySheet({ space, kind, metrics, today, lastCategory, onClose,
           <Button type="submit" variant="primary" disabled={save.isPending}>
             {t("sheet.log")}
           </Button>
+        </div>
+      </DialogBody>
+    </form>
+  );
+}
+
+/** A metric whose values are numbers, not money: every kind but Wealth's. */
+export type NumberMetric = Metric & { kind: NumberKind };
+
+/** What the dialog a number sheet opens in is called: "Log Sleep" / "记录睡眠". */
+export function numberSheetLabel(metric: Pick<Metric, "kind" | "name">, t: Translate): string {
+  return t("sheet.logNamed", { name: metricName(metric, t) });
+}
+
+export type NumberSheetProps = {
+  /** The person's own space, the only one that keeps these kinds. */
+  space: Space;
+  metric: NumberMetric;
+  /** The person's today, the day logged unless they choose yesterday. */
+  today: string;
+  /** The last value logged, in the stored unit, which the field starts at, selected; null for none. */
+  last: number | null;
+  /** Yesterday's value, in the stored unit, offered as "Same as yesterday" for today; null where it should not be. */
+  yesterday: number | null;
+  onClose: () => void;
+  /** Says what was logged, for the page's status line. */
+  onLogged: (message: string) => void;
+};
+
+/** A mood's five faces, 1 to 5. */
+const FACES: ReadonlyArray<{ score: number; Face: LucideIcon; name: PlainMessageKey }> = [
+  { score: 1, Face: Angry, name: "mood.1" },
+  { score: 2, Face: Frown, name: "mood.2" },
+  { score: 3, Face: Meh, name: "mood.3" },
+  { score: 4, Face: Smile, name: "mood.4" },
+  { score: 5, Face: Laugh, name: "mood.5" },
+];
+
+/** What a log says, by which its key is kept: the same log sent again is the same entry. */
+type NumberLog = { day: string; value: number };
+
+/** The sheet of every kind but money's: a number in the person's units, or a mood's faces. */
+export function NumberSheet({ space, metric, today, last, yesterday, onClose, onLogged }: NumberSheetProps) {
+  const { t, locale } = usePreferences();
+  const { user } = useSession();
+  const titleId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const values = shownValues(metric, user, t, locale);
+  const range = rangeOf(metric.kind);
+  const mood = metric.kind === "mood";
+  const sleep = metric.kind === "sleep";
+  // The last value as it is typed in the person's units; logged as it was when left as it is.
+  const [prefill] = useState(() => (last === null || mood ? "" : typedNumber(values.shown(last), values.unit)));
+  const [text, setText] = useState(prefill);
+  const [onYesterday, setOnYesterday] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const keys = useRef(new Map<string, string>());
+  const day = onYesterday ? addDays(today, -1) : today;
+  const dayName: PlainMessageKey = sleep ? (onYesterday ? "sheet.nightBefore" : "sheet.lastNight") : onYesterday ? "sheet.yesterday" : "sheet.today";
+  const lastFace = mood && last !== null ? Math.min(5, Math.max(1, Math.round(last))) : null;
+
+  // Opened by a tap, `openSheet` focused it already; opened any other way, it is focused here.
+  useEffect(() => focusSheet(formRef.current), []);
+
+  const save = useNumbersChange(space.id, async (log: NumberLog): Promise<void> => {
+    const which = JSON.stringify([log.day, log.value]);
+    const key = keys.current.get(which) ?? newKey();
+    keys.current.set(which, key);
+    await postEntry(space.id, metric.id, { key, day: log.day, value: log.value });
+  });
+
+  const send = (log: NumberLog) => {
+    setProblem(null);
+    save.mutate(log, {
+      onSuccess: () => {
+        onLogged(t("sheet.logged"));
+        onClose();
+      },
+      onError: (error) => setProblem(t(failureCode(error) === "network" ? "sheet.failed" : "sheet.refused")),
+    });
+  };
+
+  const refuse = (message: string) => {
+    setProblem(message);
+    fieldRef.current?.focus();
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (mood || save.isPending) return;
+    const typed = text.trim();
+    let value = last !== null && typed === prefill ? last : null;
+    if (value === null) {
+      const shown = parseNumber(typed, range.min < 0);
+      if (shown === null) return refuse(t("sheet.needNumber"));
+      value = toStored(shown, values.unit);
+    }
+    if (range.whole && !Number.isInteger(value)) return refuse(t("sheet.needWhole"));
+    if (value < range.min || value > range.max) {
+      const [min, max] = [range.min, range.max].map((bound) => formatNumber(values.shown(bound), values.unit, locale));
+      return refuse(t("sheet.outOfRange", { min: min ?? "", max: max ?? "" }));
+    }
+    send({ day, value });
+  };
+
+  // Choosing the day gives the focus back to the field, in the tap's handler, so a phone's keypad stays up.
+  const chooseDay = () => {
+    setOnYesterday((chosen) => !chosen);
+    fieldRef.current?.focus();
+  };
+
+  return (
+    <form ref={formRef} noValidate onSubmit={submit} aria-labelledby={titleId} className="flex max-h-[calc(100dvh-34px)] flex-col" data-kind={metric.kind}>
+      <DialogBody className="min-h-0 overflow-y-auto">
+        <div className="flex flex-col">
+          <h2 id={titleId} className="text-md font-semibold [overflow-wrap:anywhere]">
+            {metricName(metric, t)}
+          </h2>
+          <p className="flex flex-wrap items-baseline gap-x-2 text-fg-2" data-testid="sheet-day">
+            <span>{t(dayName)}</span>
+            <span className="num text-xs text-fg-3">{formatDayOf(day, locale)}</span>
+          </p>
+        </div>
+        {mood ? (
+          <div role="group" aria-labelledby={titleId} className="grid grid-cols-5 gap-1.5">
+            {FACES.map(({ score, Face, name }) => (
+              <button
+                key={score}
+                type="button"
+                data-score={score}
+                data-sheet-focus={lastFace === score ? "" : undefined}
+                disabled={save.isPending}
+                onClick={() => send({ day, value: score })}
+                className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-ctl border border-line bg-surface px-1 py-2 text-xs text-fg-2 hover:bg-surface-2 disabled:opacity-55"
+              >
+                <Face size={26} strokeWidth={1.75} aria-hidden="true" style={colorStyle(metric.color)} />
+                <span className="[overflow-wrap:anywhere]">{t(name)}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <Field label={unitLabel(values.unit, metric, t)} className="items-stretch">
+            {({ id }) => (
+              <Input
+                id={id}
+                ref={fieldRef}
+                data-sheet-focus=""
+                value={text}
+                inputMode="decimal"
+                enterKeyHint="done"
+                autoComplete="off"
+                className="num text-lg"
+                aria-invalid={problem !== null || undefined}
+                onChange={(event) => setText(event.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {!mood && !onYesterday && yesterday !== null ? (
+            <button type="button" className={chipClass()} disabled={save.isPending} onClick={() => send({ day: today, value: yesterday })}>
+              {t("sheet.sameAsYesterday", { value: values.format(values.shown(yesterday)) })}
+            </button>
+          ) : null}
+          <Chip pressed={onYesterday} disabled={save.isPending} onClick={chooseDay}>
+            {t(sleep ? "sheet.nightBefore" : "sheet.yesterday")}
+          </Chip>
+        </div>
+        <p role="status" className="text-xs text-down empty:hidden">
+          {problem ?? ""}
+        </p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button onClick={onClose}>{t("sheet.cancel")}</Button>
+          {mood ? null : (
+            <Button type="submit" variant="primary" disabled={save.isPending}>
+              {t("sheet.log")}
+            </Button>
+          )}
         </div>
       </DialogBody>
     </form>

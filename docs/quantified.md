@@ -596,9 +596,9 @@ owner, and one whose writer left shows as by "a former member" /
 **Logging in seconds.** Today's tiles show each metric's name, today's
 value against its target, the last seven days and the streak. A tap opens
 the sheet, whose number field is focused inside the tap's own handler,
-after `flushSync`, as `pages/chat.tsx` focuses its box, so that iOS raises
-the keypad (`inputmode="decimal"`); it holds the last value, selected, in
-the person's units. Chips: "Same as yesterday (7.5 h)" /
+after `flushSync` (`openSheet` in `packages/web/src/numbers/sheet.tsx`),
+so that iOS raises the keypad (`inputmode="decimal"`); it holds the last
+value, selected, in the person's units. Chips: "Same as yesterday (7.5 h)" /
 "和昨天一样（7.5 小时）" and "Yesterday" / "昨天"; then "Log" / "记录". Mood
 is five faces, a tap each; a count of one's own (cups, pages) adds one on
 the tile, with Undo for five seconds; spending opens in the person's
@@ -653,6 +653,55 @@ as icon colours, 3:1 in light and dark; the band is `--hearth-accent-soft`,
 better and worse `--hearth-up` and `--hearth-down`. Any new token joins
 that test in both themes. "A · Clean" keeps its one accent: a metric's
 colour marks its line and icon.
+
+**As built (step 9).** Where the text above was silent or out of date:
+
+- The charts are `chart.tsx` (the figure each is drawn in, and a target's
+  marks), `line-chart.tsx`, `bar-chart.tsx`, `year-dots.tsx` and
+  `sparkline.tsx` in `packages/web/src/numbers/`; `describe.ts` gives
+  them their words (a metric's name; a title with its span, "Sleep from
+  Nov 4, 2026 to Dec 3, 2026" / "2026年11月4日 至 2026年12月3日 的睡眠";
+  "Values by day" / "每天的数值"; and the sentence a screen reader hears:
+  the lowest, highest and latest value, the target, and how many days,
+  weeks or months met it), and `units.ts` the person's units. A table has
+  a third column, "On target" / "达标", where a target says which values
+  met it. On a card or a tile (a sparkline always), the title and the
+  table are for screen readers alone.
+- Each point sits at its day, not at its place in the list, so a line
+  with days missing is drawn true; Wealth's line, whose days are uneven,
+  is now drawn true too, in the accent over its tint, as before.
+- The band is above a target where higher is better and below it where
+  lower is; where neither is, the target's dashed line is drawn alone.
+  That line is the third text colour, so that it shows on the band and
+  off it. No token was added: the contrast test holds a metric's colour
+  on the band, the target's line, and Wealth's accent on its tint, at 3:1
+  in both themes. A chart says on or off target by the band, and a year
+  of dots by shape: a dot for a day on target, or with a value where
+  there is no target, a ring for one off it, a small grey dot for a day
+  with none (the grid, not held to 3:1). `--hearth-up` and `--hearth-down`
+  are left for the numbers that compare, on Today and Trends.
+- No chart has a value axis: its table and its sentence give the values,
+  and under a line or bars stand its first and last days. A year of dots
+  names its months over their columns, every other month on a narrow
+  screen.
+- The number sheet is `NumberSheet`. It takes the metric, the person's
+  today, the last value and yesterday's from its page, which names its
+  dialog with `numberSheetLabel` ("Log Sleep" / "记录睡眠"). `openSheet`
+  opens any sheet from a tap; Wealth's "Log spending" and "Log income"
+  open the money form through it. The chat's box stopped using
+  `flushSync` in step 2, so "Logging in seconds" now names `openSheet`.
+  A count of one's own adding one on its tile, with Undo, is the tile's,
+  and comes with Today in step 10.
+- Sleep's chip for a night missed is "The night before last" / "前晚",
+  since its today is "Last night"; every other kind's is "Yesterday" /
+  "昨天". "Same as yesterday" logs for today alone, and a mood has none:
+  each face is one tap already, and the face of the last mood is the one
+  focused. Left as it was, the last value is sent exactly as it was kept,
+  not as rounded for the field. What is typed is read in the person's
+  units, with a decimal comma, full-width digits or grouping, and refused
+  before it is sent when it is not a number, not whole where the kind
+  wants one, or outside the kind's range. The sheet sends the day alone,
+  no `at`.
 
 **Where each part runs.** Hearth's own server code:
 `packages/server/src/numbers/` (`store.ts`, `seen.ts`, `leaderboard.ts`,

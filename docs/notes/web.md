@@ -57,28 +57,50 @@ The React app in `packages/web`: the session, the dashboard while it is a stub, 
   The switch at its top lists a group its person owns, or one with an
   account, Spending or Income they see (`GET .../metrics`,
   `useWealthGroups`).
-- The sheet a number is logged on is `src/numbers/sheet.tsx`: from step 7
-  its money form (`MoneySheet`), opened by "Log spending" and "Log income"
-  on Wealth's page, in the person's own currency at the category they
-  chose last this month (that of the entry they logged last, whatever its
-  day); step 9 adds the rest. In the person's own space the first log
-  defines Spending or Income (`POST .../metrics`, then the entry; a retry
-  reuses the metric it defined, or the one the page has loaded since,
-  should the answer to defining it be lost). Each log's key is made once
-  per what it says, so a log sent again after a dropped connection is the
-  same entry; the form stays drawn when the page loads the metric its first
-  log defined, since drawing it afresh would make a new key. The dialog's
-  name is the button's ("Log spending"), its heading the metric's. Its
-  forms are `noValidate`: a date past `max` would
-  otherwise stop the submit with the browser's own words, not the page's.
-  "Update balances" sends only the boxes changed from the day's balance,
-  each with a key made once per account, day and value.
-- A chart is `numbers/line-chart.tsx` (step 9 reuses its standard): an SVG
-  with `role="img"` named by a title and described by a sentence, and a
-  table of every value, inside `<details>`, or for screen readers alone on
-  a card. That table sits inside an `sr-only` box, never is one: a table is
-  as wide as its cells whatever its own width, and reached past a phone's
-  edge.
+- The sheet a number is logged on is `src/numbers/sheet.tsx`, opened by a
+  tap through `openSheet`, which draws its dialog with `flushSync` and
+  focuses and selects the `[data-sheet-focus]` in it inside the tap's own
+  handler: iOS raises its keypad from nowhere else, so a sheet's own focus
+  effect only serves a sheet opened another way. A test of that taps
+  outside `act()`, which would run the effect first, and reads
+  `document.activeElement` as `click()` returns (`sheet.test.tsx`). Its
+  money form (`MoneySheet`, step 7) is opened by "Log spending" and "Log
+  income" on Wealth's page, in the person's own currency at the category
+  they chose last this month (that of the entry they logged last, whatever
+  its day). In the person's own space the first log defines Spending or
+  Income (`POST .../metrics`, then the entry; a retry reuses the metric it
+  defined, or the one the page has loaded since, should the answer to
+  defining it be lost). Every other kind's (`NumberSheet`, step 9; its
+  dialog's name is `numberSheetLabel`, "Log Sleep") holds the last value
+  in the person's units (`units.ts`), selected, and logs that exact value
+  when it is left as it is, so 70 kg shown as 154.3 lb stays 70; "Same as
+  yesterday (7 h)" logs yesterday's value for today, "Yesterday" ("The
+  night before last" for sleep) moves the day, and a mood is five faces,
+  the last one focused. A change settles through `useNumbersChange`
+  (`queries.ts`), which reads everything under the space's `numbersKey`
+  again, made or refused. Each log's key is made once per what it says, so
+  a log sent again after a dropped connection is the same entry; the money
+  form stays drawn when the page loads the metric its first log defined,
+  since drawing it afresh would make a new key. The money dialog's name is
+  the button's ("Log spending"), its heading the metric's. The forms are
+  `noValidate`: a date past `max` would otherwise stop the submit with the
+  browser's own words, not the page's. "Update balances" sends only the
+  boxes changed from the day's balance, each with a key made once per
+  account, day and value.
+- A chart is drawn to the standard in `numbers/chart.tsx`: an SVG with
+  `role="img"` named by a title and described by a sentence, and a table of
+  every value, inside `<details>`, or for screen readers alone on a card or
+  a tile (`compact`). That table sits inside an `sr-only` box, never is
+  one: a table is as wide as its cells whatever its own width, and reached
+  past a phone's edge. The charts are `line-chart.tsx` (Wealth's net worth;
+  a metric's line over its target's band), `bar-chart.tsx`,
+  `year-dots.tsx` and `sparkline.tsx`; `describe.ts` writes their titles,
+  sentences and table words, `units.ts` their values, and `days.ts` puts
+  each point at its own day. They paint with tokens alone (a metric's
+  colour, `fill-accent-soft` for a band, `stroke-fg-3` for a target's
+  line), and `tests/contrast.test.ts` holds each mark at 3:1 in both
+  themes; a year of dots tells a missed day by its shape, a ring, not by
+  colour alone.
 - Every change to a group loads the session and the group's people again
   whatever the server answered (`useGroupChange`, `groups/queries.ts`): a
   refusal usually means the page was out of date. That reload can take a

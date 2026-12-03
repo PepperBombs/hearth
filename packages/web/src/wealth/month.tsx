@@ -1,21 +1,22 @@
 /**
  * Spending and Income over the month (docs/quantified.md, "Wealth", step 7),
  * on Wealth's page: "Log spending" and "Log income" on the sheet's money
- * form; each open Spending and Income the person sees, with "Spent this
- * month" or "In this month"; Spending's budgets, each category's spending
- * against its budget, all budgets against what was spent in them, and
- * "Spent outside budgets"; and the month's entries, each deleted by its
- * writer or a group's owner. Money in both currencies shows each one's own,
- * then ≈ in the person's at the space's rate. In a group, its owners add
- * Spending and Income, saying who sees and logs each. A closed one is out
- * of the month, and listed as closed for whoever may open it again.
+ * form, its amount focused in the tap's own handler (`openSheet`); each
+ * open Spending and Income the person sees, with "Spent this month" or "In
+ * this month"; Spending's budgets, each category's spending against its
+ * budget, all budgets against what was spent in them, and "Spent outside
+ * budgets"; and the month's entries, each deleted by its writer or a
+ * group's owner. Money in both currencies shows each one's own, then ≈ in
+ * the person's at the space's rate. In a group, its owners add Spending and
+ * Income, saying who sees and logs each. A closed one is out of the month,
+ * and listed as closed for whoever may open it again.
  */
 import { FLOW_KINDS, SPENDING_CATEGORIES, type Budget, type Entry, type FlowKind, type Metric, type Money, type MonthFlow, type Space, type Wealth } from "@hearth/shared";
 import { Pencil, Plus, ReceiptText, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Card, CardHeader } from "../components/card";
 import { cx } from "../lib/cx";
-import { MoneySheet } from "../numbers/sheet";
+import { MoneySheet, openSheet } from "../numbers/sheet";
 import { usePreferences } from "../session/preferences";
 import { useSession } from "../session/session";
 import { Button, Dialog, EmptyState, IconButton, Row, Rows } from "../ui";
@@ -72,13 +73,13 @@ export function MonthCard({ space, wealth, onSaved }: { space: Space; wealth: We
         {canLog("spending") || canLog("income") ? (
           <div className="flex flex-wrap gap-2">
             {canLog("spending") ? (
-              <Button size="sm" variant="primary" aria-haspopup="dialog" onClick={() => setOpen({ kind: "log", flow: "spending" })}>
+              <Button size="sm" variant="primary" aria-haspopup="dialog" onClick={() => openSheet(() => setOpen({ kind: "log", flow: "spending" }))}>
                 <Plus size={14} aria-hidden="true" />
                 {t("wealth.logSpending")}
               </Button>
             ) : null}
             {canLog("income") ? (
-              <Button size="sm" aria-haspopup="dialog" onClick={() => setOpen({ kind: "log", flow: "income" })}>
+              <Button size="sm" aria-haspopup="dialog" onClick={() => openSheet(() => setOpen({ kind: "log", flow: "income" }))}>
                 <Plus size={14} aria-hidden="true" />
                 {t("wealth.logIncome")}
               </Button>
