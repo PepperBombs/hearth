@@ -4,6 +4,7 @@
  * steps are scoped to one of these spaces.
  */
 import type {
+  Currency,
   Locale,
   PreferencesPatch,
   Space,
@@ -11,15 +12,31 @@ import type {
   SpaceMember,
   SpaceRole,
   Theme,
+  Units,
   User,
 } from "@hearth/shared";
 import { normaliseEmail } from "../email";
 import type { Db } from "./database";
 import { newId } from "./ids";
 
-type UserRow = { id: string; email: string; name: string; locale: Locale; theme: Theme };
+type UserRow = {
+  id: string;
+  email: string;
+  name: string;
+  locale: Locale;
+  theme: Theme;
+  timeZone: string | null;
+  units: Units;
+  jin: 0 | 1;
+  currency: Currency | null;
+};
 
-const USER_COLUMNS = "id, email, name, locale, theme";
+const USER_COLUMNS = "id, email, name, locale, theme, time_zone AS timeZone, units, jin, currency";
+
+/** A user as the contract has them: `jin` is stored as 0 or 1. */
+function userOf(row: UserRow): User {
+  return { ...row, jin: row.jin === 1 };
+}
 
 /** For writes: an address that cannot be stored is a mistake in the caller. */
 function acceptedEmail(email: string): string {
@@ -34,20 +51,24 @@ export function findUserByEmail(db: Db, email: string): User | null {
   const row = db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE email = ?`).get(normalised) as
     | UserRow
     | undefined;
-  return row ?? null;
+  return row ? userOf(row) : null;
 }
 
 export function findUserById(db: Db, id: string): User | null {
   const row = db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`).get(id) as
     | UserRow
     | undefined;
-  return row ?? null;
+  return row ? userOf(row) : null;
 }
 
-/** Creates a user together with their personal space, which they own. */
+/**
+ * Creates a user together with their personal space, which they own. Their
+ * days are UTC's until their zone is set, and their totals of money in
+ * their language's currency until they choose one. Metric units unless told.
+ */
 export function createUserWithPersonalSpace(
   db: Db,
-  input: { email: string; locale: Locale },
+  input: { email: string; locale: Locale; units?: Units },
 ): User {
   const email = acceptedEmail(input.email);
   const user: User = {
@@ -56,12 +77,16 @@ export function createUserWithPersonalSpace(
     name: email.split("@")[0] || email,
     locale: input.locale,
     theme: "system",
+    timeZone: null,
+    units: input.units ?? "metric",
+    jin: false,
+    currency: null,
   };
   const now = new Date().toISOString();
   db.transaction(() => {
     db.prepare(
-      "INSERT INTO users (id, email, name, locale, theme, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(user.id, user.email, user.name, user.locale, user.theme, now);
+      "INSERT INTO users (id, email, name, locale, theme, units, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(user.id, user.email, user.name, user.locale, user.theme, user.units, now);
     const spaceId = newId();
     // A personal space has no name of its own: the interface shows a translated label.
     db.prepare(
@@ -121,8 +146,6 @@ export function listSpacesForUser(db: Db, userId: string): Space[] {
     kind: space.kind,
     name: space.name,
     role: space.role,
-    // Nobody adds apps: Hearth has none. Sent for one release, for a page loaded before (docs/quantified.md).
-    canAddApps: false,
     members: members
       .filter((member) => member.spaceId === space.id)
       .map(({ id, name, role }) => ({ id, name, role })),
@@ -147,19 +170,31 @@ export function membershipOf(db: Db, userId: string, spaceId: string): Membershi
   return row ?? null;
 }
 
-/** Changes the given preferences and returns the user as they now are. */
+/**
+ * Changes the given preferences and returns the user as they now are. What
+ * is left out stays as it is. The caller has checked that a time zone is
+ * one the server knows (`knowsTimeZone`, src/days.ts).
+ */
 export function updatePreferences(db: Db, userId: string, patch: PreferencesPatch): User | null {
   db.prepare(
     `UPDATE users
         SET name = coalesce(@name, name),
             locale = coalesce(@locale, locale),
-            theme = coalesce(@theme, theme)
+            theme = coalesce(@theme, theme),
+            time_zone = coalesce(@timeZone, time_zone),
+            units = coalesce(@units, units),
+            jin = coalesce(@jin, jin),
+            currency = coalesce(@currency, currency)
       WHERE id = @id`,
   ).run({
     id: userId,
     name: patch.name ?? null,
     locale: patch.locale ?? null,
     theme: patch.theme ?? null,
+    timeZone: patch.timeZone ?? null,
+    units: patch.units ?? null,
+    jin: patch.jin === undefined ? null : patch.jin ? 1 : 0,
+    currency: patch.currency ?? null,
   });
   return findUserById(db, userId);
 }

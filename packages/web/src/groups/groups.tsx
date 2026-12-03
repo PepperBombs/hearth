@@ -10,7 +10,7 @@
  * keeps one (owner's decision 3). Its only member can: leaving then deletes
  * the group and everything in it, once they have typed its name.
  */
-import { createSpaceRequestSchema, spacePatchSchema, type Space } from "@hearth/shared";
+import { createSpaceRequestSchema, spacePatchSchema, type LeaveGroupRequest, type Space } from "@hearth/shared";
 import { LogOut, Plus, RefreshCw, Users } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Card, CardFooter, CardHeader } from "../components/card";
@@ -18,10 +18,10 @@ import { failureCode } from "../session/api";
 import type { PlainMessageKey } from "../i18n";
 import { useI18n } from "../session/preferences";
 import { useSession } from "../session/session";
-import { Button, Dialog, DialogBody, Field, Input } from "../ui";
+import { Button, Checkbox, Dialog, DialogBody, Field, Input } from "../ui";
 import { createGroup, removeMember, renameGroup } from "./api";
 import { People } from "./people";
-import { useGroupChange, usePeople } from "./queries";
+import { useGroupChange, useMyEntries, usePeople } from "./queries";
 
 /** What the Groups card says after a group was created, or deleted by its only member leaving. */
 type GroupsNotice = { kind: "created" | "deleted"; group: string };
@@ -249,9 +249,10 @@ function LeaveGroup({ space, onDeleted }: { space: Space; onDeleted: () => void 
   // Whoever is alone in a group is its owner: the server keeps one.
   const alone = space.members.length === 1;
   // Once the group is deleted its people answer 404: only the session is loaded again then.
-  const leave = useGroupChange(alone ? null : space.id, (confirm: string | undefined) =>
-    removeMember(space.id, session.user.id, confirm === undefined ? undefined : { confirm }),
-  );
+  const leave = useGroupChange(alone ? null : space.id, (body: LeaveGroupRequest | undefined) => removeMember(space.id, session.user.id, body));
+  // What the person logged in the group's Wealth, which leaving may take along: asked once the dialog is open.
+  const mine = useMyEntries(space.id, open && !alone);
+  const [takeMine, setTakeMine] = useState(false);
   const [changed, setChanged] = useState<PlainMessageKey | null>(null);
   const wasAlone = useRef(alone);
   // Before the screen is drawn, so that the refusal never shows under the other form.
@@ -267,8 +268,10 @@ function LeaveGroup({ space, onDeleted }: { space: Space; onDeleted: () => void 
   const close = () => {
     leave.reset();
     setChanged(null);
+    setTakeMine(false);
     setOpen(false);
   };
+  const count = mine.data?.count ?? 0;
   const leaveFailure = leave.error ? failureCode(leave.error) : null;
 
   return (
@@ -289,6 +292,16 @@ function LeaveGroup({ space, onDeleted }: { space: Space; onDeleted: () => void 
               </p>
             ) : null}
             <p className="text-fg-2">{t("groups.leaveBody")}</p>
+            {count > 0 ? (
+              <div className="flex flex-col items-start gap-1.5">
+                <Checkbox checked={takeMine} onChange={setTakeMine}>
+                  <span className="[overflow-wrap:anywhere]">
+                    {count === 1 ? t("groups.leaveTakeOne", { group: space.name }) : t("groups.leaveTakeMany", { count, group: space.name })}
+                  </span>
+                </Checkbox>
+                <span className="text-xs text-fg-3">{t("groups.leaveKeepHint")}</span>
+              </div>
+            ) : null}
             {leaveFailure ? (
               <p role="status" className="text-xs text-down">
                 {t(
@@ -302,7 +315,11 @@ function LeaveGroup({ space, onDeleted }: { space: Space; onDeleted: () => void 
             ) : null}
             <div className="flex justify-end gap-2">
               <Button onClick={close}>{t("groups.cancel")}</Button>
-              <Button variant="primary" disabled={leave.isPending} onClick={() => leave.mutate(undefined, { onSuccess: close })}>
+              <Button
+                variant="primary"
+                disabled={leave.isPending}
+                onClick={() => leave.mutate(takeMine && count > 0 ? { deleteMyEntries: true } : undefined, { onSuccess: close })}
+              >
                 {t("groups.leaveConfirm")}
               </Button>
             </div>
@@ -313,12 +330,12 @@ function LeaveGroup({ space, onDeleted }: { space: Space; onDeleted: () => void 
   );
 }
 
-type LeaveChange = ReturnType<typeof useGroupChange<string | undefined>>;
+type LeaveChange = ReturnType<typeof useGroupChange<LeaveGroupRequest | undefined>>;
 
 /**
  * The only member leaving, which deletes the group: says what goes with it
- * (Money's data it holds, kept for Wealth; the person's conversations
- * there; its pending invitations) and that it cannot be undone, and wants
+ * (its metrics, Wealth's accounts, with their history; the person's
+ * conversations there; its pending invitations) and that it cannot be undone, and wants
  * the group's name typed. The server checks the name again. Mounted each
  * time the dialog opens, so that the box starts empty.
  */
@@ -337,18 +354,18 @@ function DeleteGroupForm({ space, title, leave, changed, onClose, onDeleted }: D
   const boxId = useId();
   const people = usePeople(space);
   const [typed, setTyped] = useState("");
-  // How much of Money's goes, from the group's people. Until it is known, nothing is deleted.
-  const held = people.data?.held;
+  // How many metrics go, from the group's people. Until it is known, nothing is deleted.
+  const metrics = people.data?.metrics;
   const invitations = space.pendingInvitations ?? 0;
   const name = space.name.trim();
   const matches = name !== "" && typed.trim() === name;
-  const ready = matches && held !== undefined && !leave.isPending;
+  const ready = matches && metrics !== undefined && !leave.isPending;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready) return;
     // Settles once the session is loaded again, which has taken the group's card, and this dialog, away.
-    leave.mutateAsync(typed.trim()).then(onDeleted, () => undefined);
+    leave.mutateAsync({ confirm: typed.trim() }).then(onDeleted, () => undefined);
   };
 
   const failure = leave.error ? failureCode(leave.error) : null;
@@ -373,11 +390,11 @@ function DeleteGroupForm({ space, title, leave, changed, onClose, onDeleted }: D
             {t(changed)}
           </p>
         ) : null}
-        {held !== undefined ? (
+        {metrics !== undefined ? (
           <div className="flex flex-col gap-2 text-fg-2">
             <p>{t("groups.deleteIntro")}</p>
             <ul className="list-disc pl-5">
-              {held > 0 ? <li>{t("groups.deleteHeld")}</li> : null}
+              {metrics > 0 ? <li>{metrics === 1 ? t("groups.deleteMetricsOne") : t("groups.deleteMetricsMany", { count: metrics })}</li> : null}
               <li>{t("groups.deleteChats")}</li>
               {invitations > 0 ? (
                 <li>{invitations === 1 ? t("groups.deleteInvitationsOne") : t("groups.deleteInvitationsMany", { count: invitations })}</li>

@@ -2,13 +2,14 @@
  * What the group cards in Settings read and how they change things. The
  * session says which groups a person is in and who is in each; owners also
  * read the group's people (GET /api/spaces/:spaceId/people): addresses,
- * invitations, and how much of Money's the group holds. After every change
+ * invitations, and how many metrics the group holds. After every change
  * both are loaded again, since every screen draws from them.
  */
 import type { Space } from "@hearth/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiRequestError } from "../session/api";
 import { SESSION_QUERY_KEY } from "../session/session";
+import { fetchMyEntries } from "../wealth/api";
 import { fetchPeople } from "./api";
 
 /** The key of a group's people in the cache. */
@@ -27,6 +28,17 @@ export function usePeople(space: Space) {
     queryKey: peopleKey(space.id),
     queryFn: ({ signal }) => fetchPeople(space.id, signal),
     enabled: space.role === "owner",
+    retry: worthRetrying,
+    retryDelay: 600,
+  });
+}
+
+/** How many entries the person logged in a group's Wealth, which leaving may take along. Asked while `enabled`. */
+export function useMyEntries(spaceId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["my-entries", spaceId],
+    queryFn: ({ signal }) => fetchMyEntries(spaceId, signal),
+    enabled,
     retry: worthRetrying,
     retryDelay: 600,
   });

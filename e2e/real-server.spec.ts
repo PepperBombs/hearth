@@ -3,14 +3,16 @@
  * Everything else in this folder answers /api itself, but for the chat's
  * conversations (chat-history.spec.ts); these few tests check that the two
  * halves really fit: the session, saving preferences, the security headers
- * the server sends, the screen for someone who was not invited, the only
- * person in a group leaving it, which deletes it with everything in it, and
- * the service worker. Hearth has no apps since December 2026
- * (docs/quantified.md): GitHub Trending's and Money's tests come back with
- * their pages.
+ * the server sends, the screen for someone who was not invited, Wealth's
+ * accounts in dollars and yuan with net worth ≈ at the rate, Lin's
+ * spending in yuan against its budget in both languages, the only person
+ * in a group leaving it, which deletes it with everything in it, and the
+ * service worker. Hearth has no apps since December 2026
+ * (docs/quantified.md); GitHub Trending, Hearth's own since step 8, is
+ * tried in github.spec.ts.
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { GUEST_URL, OWNER_EMAIL, SERVER_VERSION } from "./servers.ts";
+import { GUEST_URL, MEMBER_EMAIL, MEMBER_URL, OWNER_EMAIL, SERVER_VERSION } from "./servers.ts";
 
 // The tests share one person's saved preferences, so they run in order.
 test.describe.configure({ mode: "serial" });
@@ -26,23 +28,31 @@ function watchForProblems(page: Page): string[] {
 }
 
 async function savePreferences(page: Page, action: () => Promise<void>): Promise<void> {
-  const saved = page.waitForResponse((response) => response.url().endsWith("/api/me") && response.request().method() === "PATCH");
+  // Not the zone the web app sets by itself while the owner has none: the save the action asks for.
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/me") &&
+      response.request().method() === "PATCH" &&
+      !("timeZone" in ((response.request().postDataJSON() as Record<string, unknown> | null) ?? {})),
+  );
   await action();
   expect((await saved).status()).toBe(200);
 }
 
 /** What the tests read of a session. */
-type SessionNow = { user: { id: string }; spaces: { id: string; kind: string; name: string; canAddApps: boolean; held?: string[] }[]; apps: unknown[] };
+type SessionNow = { user: { id: string; timeZone: string | null }; spaces: { id: string; kind: string; name: string; held?: string[] }[] };
 
 /** The owner's session as the server gives it now. */
 async function sessionOf(api: APIRequestContext): Promise<SessionNow> {
   return (await (await api.get("/api/session")).json()) as SessionNow;
 }
 
-test("the owner gets the shell, with nothing blocked by the server's security headers", async ({ page }) => {
+test("the owner gets the shell, with nothing blocked by the server's security headers", async ({ page, request }) => {
   const problems = watchForProblems(page);
   const response = await page.goto("/");
   expect(response?.headers()["content-security-policy"]).toContain("script-src 'self'");
+  // The owner's days follow the zone of the first browser they used, as the server knows it.
+  await expect.poll(async () => (await sessionOf(request)).user.timeZone).toBe("UTC");
 
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
@@ -61,7 +71,7 @@ test("the owner gets the shell, with nothing blocked by the server's security he
   expect(problems).toEqual([]);
 });
 
-test("theme, language and name are stored by the server, not just by the browser", async ({ page }) => {
+test("theme, language, name, units and jin are stored by the server, not just by the browser", async ({ page }) => {
   await page.goto("/settings");
   const theme = () => page.getByRole("group", { name: /^(Theme|主题)$/ });
   const language = () => page.getByRole("group", { name: /^(Language|语言)$/ });
@@ -71,6 +81,10 @@ test("theme, language and name are stored by the server, not just by the browser
   const name = page.getByLabel("名字");
   await name.fill("Sam Example");
   await savePreferences(page, () => name.press("Enter"));
+  const units = () => page.getByRole("group", { name: /^(Units|单位)$/ });
+  const jin = () => page.getByRole("checkbox", { name: /^(Body weight in jin \(斤\)|体重用斤)$/ });
+  await savePreferences(page, () => units().getByRole("button", { name: "英美制（磅、英里）" }).click());
+  await savePreferences(page, () => jin().check());
 
   // Forget everything this browser remembered: what comes back now comes from the server.
   await page.evaluate(() => localStorage.clear());
@@ -79,8 +93,12 @@ test("theme, language and name are stored by the server, not just by the browser
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-Hans");
   await expect(page.getByLabel("名字")).toHaveValue("Sam Example");
+  await expect(units().getByRole("button", { name: "英美制（磅、英里）" })).toHaveAttribute("aria-pressed", "true");
+  await expect(jin()).toBeChecked();
 
   // Put things back for whoever runs next against the same server.
+  await savePreferences(page, () => jin().uncheck());
+  await savePreferences(page, () => units().getByRole("button", { name: "公制（千克、千米）" }).click());
   await savePreferences(page, () => language().getByRole("button", { name: "English" }).click());
   await savePreferences(page, () => theme().getByRole("button", { name: "System" }).click());
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
@@ -92,6 +110,190 @@ test("someone who was never invited gets the not-a-member screen", async ({ page
   expect((await session).status()).toBe(403);
   await expect(page.getByRole("heading", { level: 1, name: "You are not a member yet" })).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
+});
+
+test("the owner updates two accounts, in dollars and yuan, and sees net worth ≈ at the rate", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const stamp = Date.now().toString(36);
+  const checking = `Checking ${stamp}`;
+  const savings = `Savings ${stamp}`;
+  const problems = watchForProblems(page);
+  const own = (await sessionOf(request)).spaces.find((space) => space.kind === "personal")!.id;
+  type WealthNow = { rate: number | null; accounts: { metric: { id: string; name: string } }[]; worth: { currency: string; total: number; approximate: boolean } | null };
+  const wealthNow = async () => (await (await request.get(`/api/spaces/${own}/wealth`)).json()) as WealthNow;
+  // This test counts on the owner's own Wealth holding nothing else.
+  expect((await wealthNow()).accounts).toEqual([]);
+
+  try {
+    await page.goto("/wealth");
+    await expect(page.getByRole("heading", { level: 1, name: "Wealth" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No accounts yet" })).toBeVisible();
+
+    // Two accounts, each with what it holds today: one in dollars, one in yuan.
+    for (const [name, currency, balance] of [
+      [checking, "US dollar", "1000"],
+      [savings, "Chinese yuan", "7200"],
+    ] as const) {
+      await page.getByRole("button", { name: "Add an account" }).first().click();
+      const form = page.getByRole("dialog", { name: "New account" });
+      await form.getByLabel("Name").fill(name);
+      await form.getByLabel("Type").selectOption(currency === "US dollar" ? "checking" : "savings");
+      await form.getByRole("button", { name: currency }).click();
+      await form.getByLabel("Balance").fill(balance);
+      await form.getByRole("button", { name: "Save" }).click();
+      await expect(form).toBeHidden();
+      await expect(page.getByRole("listitem").filter({ hasText: name })).toBeVisible();
+    }
+    // Dollars and yuan are not added together without a rate.
+    await expect(page.getByTestId("net-worth").getByText("Set a rate to add dollars and yuan together.")).toBeVisible();
+    const rate = page.getByLabel("Yuan per US dollar");
+    await rate.fill("7.2");
+    await rate.press("Enter");
+    await expect(page.getByTestId("worth-total")).toHaveText("≈ $2,000.00 at 7.2");
+
+    // Update balances: both on one form, each box starting at what it holds.
+    await page.getByRole("button", { name: "Update balances" }).click();
+    const update = page.getByRole("dialog", { name: "Update balances" });
+    await expect(update.getByLabel(checking)).toHaveValue("1000");
+    await expect(update.getByLabel(savings)).toHaveValue("7200");
+    await update.getByLabel(checking).fill("1,250");
+    await update.getByLabel(savings).fill("7920");
+    await update.getByRole("button", { name: "Save" }).click();
+    await expect(update).toBeHidden();
+    await expect(page.getByText("2 balances saved.")).toBeVisible();
+    // $1,250 and ¥7,920, which is $1,100 at 7.2.
+    await expect(page.getByTestId("worth-total")).toHaveText("≈ $2,350.00 at 7.2");
+    await expect(page.getByTestId("by-currency")).toHaveText("$1,250.00CN¥7,920.00");
+    const now = await wealthNow();
+    expect(now.rate).toBe(7.2);
+    expect(now.worth).toEqual(expect.objectContaining({ currency: "USD", total: 235000, approximate: true }));
+
+    // The dashboard's card says the same.
+    await page.goto("/");
+    await expect(page.getByTestId("wealth-card").getByText("≈ $2,350.00 at 7.2")).toBeVisible();
+    expect(problems).toEqual([]);
+  } finally {
+    // Put things back for whoever runs next against the same server.
+    for (const account of (await wealthNow()).accounts) {
+      if (account.metric.name === checking || account.metric.name === savings) {
+        await request.delete(`/api/spaces/${own}/metrics/${account.metric.id}`, { data: { confirm: account.metric.name } });
+      }
+    }
+    await request.put(`/api/spaces/${own}/rate`, { data: { cnyPerUsd: null } });
+  }
+});
+
+test("Lin logs spending in yuan with a category, and sees the month against its budget and what was spent outside budgets, in both languages", async ({
+  request,
+  browser,
+  playwright,
+}) => {
+  test.setTimeout(90_000);
+  // A name of its own, so that a group an earlier run left on a reused server is not taken for this one.
+  const groupName = `Spending family ${Date.now().toString(36)}`;
+  const linApi = await playwright.request.newContext({ baseURL: MEMBER_URL });
+  const linContext = await browser.newContext({ baseURL: MEMBER_URL });
+  const linPage = await linContext.newPage();
+  const problems = watchForProblems(linPage);
+  let groupId = "";
+  let linId = "";
+  let linsSpace = "";
+  let before: { locale: string; currency: string | null } | null = null;
+  type MonthNow = { month: { flows: { metric: { id: string; kind: string; name: string | null } }[] } };
+  const wealthOfLin = async () => (await (await linApi.get(`/api/spaces/${linsSpace}/wealth`)).json()) as MonthNow;
+
+  try {
+    // Lin comes onto the server by the owner's invitation to a group (at once, if an earlier test introduced her).
+    const created = await request.post("/api/spaces", { data: { name: groupName } });
+    expect(created.status()).toBe(201);
+    groupId = ((await created.json()) as { id: string }).id;
+    expect((await request.post(`/api/spaces/${groupId}/members`, { data: { email: MEMBER_EMAIL } })).status()).toBe(200);
+    const linSession = (await (await linApi.get("/api/session")).json()) as SessionNow & { user: { locale: string; currency: string | null } };
+    linId = linSession.user.id;
+    linsSpace = linSession.spaces.find((space) => space.kind === "personal")!.id;
+    before = { locale: linSession.user.locale, currency: linSession.user.currency };
+    // She reads Hearth in English, with no currency of her own chosen: dollars, until she says yuan.
+    expect((await linApi.patch("/api/me", { data: { locale: "en" } })).status()).toBe(200);
+    // This test counts on Lin's own Wealth holding no Spending yet.
+    expect((await wealthOfLin()).month.flows).toEqual([]);
+
+    await linPage.goto("/wealth");
+    await expect(linPage.getByRole("heading", { level: 1, name: "Wealth" })).toBeVisible();
+    const log = async (amount: string, category: string, note?: string) => {
+      await linPage.getByRole("button", { name: "Log spending" }).click();
+      const sheet = linPage.getByRole("dialog", { name: "Log spending" });
+      await sheet.getByLabel("Amount").fill(amount);
+      await sheet.getByRole("button", { name: "Chinese yuan" }).click();
+      await sheet.getByLabel("Category").selectOption(category);
+      if (note) await sheet.getByLabel("Note").fill(note);
+      await sheet.getByRole("button", { name: "Log", exact: true }).click();
+      await expect(sheet).toBeHidden();
+    };
+
+    // Lunch, ¥35 of food: her first log defines her Spending.
+    await log("35", "food", "Lunch");
+    await expect(linPage.getByText("Logged.")).toBeVisible();
+    const spending = linPage.getByRole("region", { name: "Spending" });
+    await expect(spending.getByText("CN¥35.00").first()).toBeVisible();
+
+    // A budget of ¥1,000 a month for food, and ¥120 of shopping outside it.
+    await spending.getByRole("button", { name: "Add a budget" }).click();
+    const budget = linPage.getByRole("dialog", { name: "New budget" });
+    await expect(budget.getByLabel("Category")).toHaveValue("food");
+    await budget.getByLabel("Each month").fill("1000");
+    await budget.getByRole("button", { name: "Chinese yuan" }).click();
+    await budget.getByRole("button", { name: "Save" }).click();
+    await expect(budget).toBeHidden();
+    await log("120", "shopping");
+
+    // The month: what was spent, food against its budget, and what was spent outside budgets.
+    await expect(spending.locator("dl")).toHaveText("Spent this monthCN¥155.00");
+    await expect(spending.getByTestId("budgets").getByRole("listitem")).toHaveText([
+      "All budgetsCN¥35.00 of CN¥1,000.00 · CN¥965.00 left",
+      "Food & diningCN¥35.00 of CN¥1,000.00 · CN¥965.00 left",
+    ]);
+    await expect(spending.getByTestId("outside-budgets")).toHaveText("Spent outside budgets: CN¥120.00");
+    // As the server keeps it: each entry in yuan, with its category.
+    const metricId = (await wealthOfLin()).month.flows[0]!.metric.id;
+    const entries = (await (await linApi.get(`/api/spaces/${linsSpace}/metrics/${metricId}/entries`)).json()) as {
+      entries: { value: number; currency: string; tag: string; note: string | null }[];
+    };
+    expect(entries.entries.map(({ value, currency, tag, note }) => [value, currency, tag, note])).toEqual([
+      [12000, "CNY", "shopping", null],
+      [3500, "CNY", "food", "Lunch"],
+    ]);
+
+    // In Chinese, where the sheet starts in yuan: ¥20 of transport, outside budgets too.
+    expect((await linApi.patch("/api/me", { data: { locale: "zh" } })).status()).toBe(200);
+    await linPage.reload();
+    await expect(linPage.getByRole("heading", { level: 1, name: "财富" })).toBeVisible();
+    await linPage.getByRole("button", { name: "记支出" }).click();
+    const sheet = linPage.getByRole("dialog", { name: "记支出" });
+    await expect(sheet.getByRole("button", { name: "人民币" })).toHaveAttribute("aria-pressed", "true");
+    await sheet.getByLabel("金额").fill("20");
+    await sheet.getByLabel("分类").selectOption({ label: "交通" });
+    await sheet.getByRole("button", { name: "记录", exact: true }).click();
+    await expect(sheet).toBeHidden();
+    const zhSpending = linPage.getByRole("region", { name: "支出" });
+    await expect(zhSpending.locator("dl")).toHaveText("本月支出¥175.00");
+    await expect(zhSpending.getByTestId("budgets").getByRole("listitem")).toHaveText([
+      "全部预算已花 ¥35.00，预算 ¥1,000.00 · 还剩 ¥965.00",
+      "餐饮已花 ¥35.00，预算 ¥1,000.00 · 还剩 ¥965.00",
+    ]);
+    await expect(zhSpending.getByTestId("outside-budgets")).toHaveText("预算外支出：¥140.00");
+    expect(problems).toEqual([]);
+  } finally {
+    // Put things back for whoever runs next: Lin's Spending with its history, her language, and her place in the group, which stays.
+    if (linsSpace) {
+      for (const flow of (await wealthOfLin()).month.flows) {
+        await linApi.delete(`/api/spaces/${linsSpace}/metrics/${flow.metric.id}`, { data: { confirm: flow.metric.name ?? flow.metric.kind } });
+      }
+    }
+    if (before) await linApi.patch("/api/me", { data: { locale: before.locale, ...(before.currency === null ? {} : { currency: before.currency }) } });
+    if (groupId && linId) await request.delete(`/api/spaces/${groupId}/members/${linId}`);
+    await linContext.close();
+    await linApi.dispose();
+  }
 });
 
 test("the only person in a group leaves it once they have typed its name, and the group goes with everything in it", async ({ page, request }) => {
@@ -108,18 +310,18 @@ test("the only person in a group leaves it once they have typed its name, and th
     expect(created.status()).toBe(201);
     groupId = ((await created.json()) as { id: string }).id;
     expect((await request.post(`/api/spaces/${groupId}/members`, { data: { email: invited } })).status()).toBe(200);
-    // Its owner reads its people: the owner, the invitation, and nothing of Money's, which this server never held.
+    // Its owner reads its people: the owner, the invitation, and no metric yet.
     const people = await request.get(`/api/spaces/${groupId}/people`);
     expect(people.status()).toBe(200);
     expect(await people.json()).toEqual({
       members: [expect.objectContaining({ email: OWNER_EMAIL, role: "owner" })],
-      invitations: [{ email: invited, role: "member", canAddApps: false }],
-      held: 0,
+      invitations: [{ email: invited, role: "member" }],
+      metrics: 0,
     });
     const before = await sessionOf(request);
-    // The session lists no apps, lets nobody add one, and marks nothing as held.
-    expect(before.apps).toEqual([]);
-    expect(before.spaces.find((space) => space.id === groupId)).toMatchObject({ canAddApps: false });
+    // The session names no apps, nor a right to add one, and marks nothing as held.
+    expect(before).not.toHaveProperty("apps");
+    expect(before.spaces.find((space) => space.id === groupId)).not.toHaveProperty("canAddApps");
     expect(before.spaces.filter((space) => space.held !== undefined)).toEqual([]);
     const leave = `/api/spaces/${groupId}/members/${before.user.id}`;
 

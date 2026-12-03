@@ -1,6 +1,18 @@
 import { LogOut, Moon, UserRound } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
-import { LOCALES, THEMES, preferencesPatchSchema, type Locale, type Theme } from "@hearth/shared";
+import { useEffect, useId, useState, type FormEvent } from "react";
+import {
+  CURRENCIES,
+  LOCALES,
+  THEMES,
+  UNITS,
+  currencyOf,
+  preferencesPatchSchema,
+  type Currency,
+  type Locale,
+  type PreferencesPatch,
+  type Theme,
+  type Units,
+} from "@hearth/shared";
 import { Page } from "../components/shell/page";
 import { Avatar } from "../components/avatar";
 import { Card, CardHeader } from "../components/card";
@@ -9,9 +21,11 @@ import { ModelCard } from "../chat/model-card";
 import { GroupsSection } from "../groups/groups";
 import type { PlainMessageKey } from "../i18n";
 import { HTML_LANG, LOCALE_NAMES } from "../i18n/locale";
+import { sameZone, useDeviceZone } from "../lib/zone";
 import { usePreferences } from "../session/preferences";
+import { useSaveMe } from "../session/save-me";
 import { useSession } from "../session/session";
-import { Field, Input, Segmented, buttonClass } from "../ui";
+import { Button, Checkbox, Field, Input, Segmented, buttonClass } from "../ui";
 
 /** Cloudflare Access ends the session at this address on whatever site it protects. */
 const SIGN_OUT_PATH = "/cdn-cgi/access/logout";
@@ -21,6 +35,19 @@ const THEME_LABELS: Readonly<Record<Theme, PlainMessageKey>> = {
   dark: "settings.themeDark",
   system: "settings.themeSystem",
 };
+
+const UNIT_LABELS: Readonly<Record<Units, PlainMessageKey>> = {
+  metric: "settings.unitsMetric",
+  us: "settings.unitsUs",
+};
+
+const CURRENCY_LABELS: Readonly<Record<Currency, PlainMessageKey>> = {
+  USD: "settings.currencyUsd",
+  CNY: "settings.currencyCny",
+};
+
+/** The preferences of the Appearance card that live on the server alone. */
+type OwnChoices = Pick<PreferencesPatch, "units" | "jin" | "currency" | "timeZone">;
 
 export function Settings() {
   const { t } = usePreferences();
@@ -37,8 +64,45 @@ export function Settings() {
   );
 }
 
+/**
+ * Theme and language, which the browser keeps too, then the person's own
+ * units, jin, currency and time zone (docs/quantified.md, "Days, weeks and
+ * units"), which live on the server alone. Each of those shows at once what
+ * was chosen, while it is sent; one the server refuses goes back, and the
+ * card says so.
+ */
 function AppearanceCard() {
   const { t, theme, setTheme, locale, setLocale } = usePreferences();
+  const { user } = useSession();
+  const save = useSaveMe();
+  const device = useDeviceZone();
+  const jinHint = useId();
+  /** What was chosen and is on its way to the server. */
+  const [sending, setSending] = useState<OwnChoices>({});
+  const [failed, setFailed] = useState(false);
+
+  const choose = (patch: OwnChoices) => {
+    setSending((now) => ({ ...now, ...patch }));
+    setFailed(false);
+    // Once settled, the session says what is saved; a newer choice still on its way stays.
+    const settle = () =>
+      setSending((now) => {
+        const rest = { ...now };
+        for (const key of Object.keys(patch) as (keyof OwnChoices)[]) if (rest[key] === patch[key]) delete rest[key];
+        return rest;
+      });
+    save(patch).then(settle, () => {
+      settle();
+      setFailed(true);
+    });
+  };
+
+  const units = sending.units ?? user.units;
+  const jin = sending.jin ?? user.jin;
+  // Until the person chooses, the currency follows their language.
+  const currency = sending.currency ?? currencyOf({ currency: user.currency, locale });
+  const zone = sending.timeZone ?? user.timeZone;
+
   return (
     <Card>
       <CardHeader icon={<Moon size={16} aria-hidden="true" />} title={t("settings.appearance")} />
@@ -59,6 +123,53 @@ function AppearanceCard() {
             options={LOCALES.map((value) => ({ value, label: LOCALE_NAMES[value], lang: HTML_LANG[value] }))}
           />
         </Field>
+        <Field label={t("settings.units")} hint={t("settings.unitsHint")}>
+          <Segmented<Units>
+            label={t("settings.units")}
+            value={units}
+            onChange={(value) => choose({ units: value })}
+            options={UNITS.map((value) => ({ value, label: t(UNIT_LABELS[value]) }))}
+          />
+        </Field>
+        <div className="flex flex-col items-start gap-1.5">
+          <Checkbox checked={jin} onChange={(checked) => choose({ jin: checked })} aria-describedby={jinHint}>
+            {t("settings.jin")}
+          </Checkbox>
+          <span id={jinHint} className="text-xs text-fg-3">
+            {t("settings.jinHint")}
+          </span>
+        </div>
+        <Field label={t("settings.currency")} hint={t("settings.currencyHint")}>
+          <Segmented<Currency>
+            label={t("settings.currency")}
+            value={currency}
+            onChange={(value) => choose({ currency: value })}
+            options={CURRENCIES.map((value) => ({ value, label: t(CURRENCY_LABELS[value]) }))}
+          />
+        </Field>
+        <Field label={t("settings.timeZone")} hint={t("settings.timeZoneHint")} className="items-stretch">
+          <div className="flex flex-col items-start gap-1.5" data-testid="time-zone">
+            {zone === null ? (
+              <p>{t("settings.timeZoneUnset")}</p>
+            ) : device !== null && sameZone(zone, device) ? (
+              <p className="wrap-anywhere">{t("settings.timeZoneHere", { zone })}</p>
+            ) : (
+              <>
+                <p className="font-medium wrap-anywhere">{zone}</p>
+                {device !== null ? <p className="text-fg-2 wrap-anywhere">{t("zone.differs", { device, zone })}</p> : null}
+              </>
+            )}
+            {device !== null && (zone === null || !sameZone(zone, device)) ? (
+              <Button size="sm" onClick={() => choose({ timeZone: device })}>
+                {t("zone.follow")}
+              </Button>
+            ) : null}
+          </div>
+        </Field>
+        {/* In the tree when empty: a live region that appears with its words is not announced. */}
+        <p role="status" className="text-xs text-down empty:-mt-4">
+          {failed ? t("settings.changeFailed") : ""}
+        </p>
       </div>
     </Card>
   );

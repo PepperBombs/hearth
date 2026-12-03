@@ -8,12 +8,17 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { registerAssistantRoutes } from "./assistant/routes";
+import { processClock, type Clock } from "./clock";
+import { createGithubRuns, type GithubRuns } from "./github/runs";
+import { registerGithubRoutes } from "./github/routes";
 import { identifyFromConfig, type Identify } from "./auth";
 import type { Config } from "./config";
+import { knowsTimeZone } from "./days";
 import type { Db } from "./db/database";
 import { listSpacesForUser, updatePreferences } from "./db/people";
-import { withHeld } from "./groups/members";
 import { registerModelRoutes } from "./model/routes";
+import { registerNumbersRoutes } from "./numbers/routes";
+import { registerWealthRoutes } from "./wealth/routes";
 import { groupRights } from "./groups/policy";
 import { registerGroupRoutes } from "./groups/routes";
 import { readBody } from "./http/body";
@@ -22,6 +27,7 @@ import { apiError, NOTHING_HERE, Refusal } from "./http/errors";
 import { loopbackOnly, noStore, sameOrigin, securityHeaders } from "./http/security";
 import { serveWebApp } from "./http/static";
 import { resolveMember } from "./membership";
+import { NO_WAY_OUT, type Outbound } from "./outbound";
 
 export type AppOptions = {
   config: Config;
@@ -32,6 +38,16 @@ export type AppOptions = {
   logError?: (error: unknown) => void;
   /** For tests: the fetch every request to a person's model goes through (src/model/providers.ts). */
   modelFetch?: typeof fetch;
+  /** For tests: the time now, which each person's today is worked out from, in the chat and for numbers. Defaults to the clock's. */
+  now?: () => Date;
+  /**
+   * GitHub Trending's runs (src/github/runs.ts): the server's own, over its
+   * one way out (serve.ts). Left out, the application makes its own over
+   * `outbound` and `clock`, and with no `outbound` they reach no host.
+   */
+  github?: GithubRuns;
+  outbound?: Outbound;
+  clock?: Clock;
 };
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -85,10 +101,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     const user = c.get("user");
     const body: Session = {
       user,
-      // Each marked with what it holds of the deleted apps' data, for the dashboard's notes.
-      spaces: withHeld(db, user.id, listSpacesForUser(db, user.id)),
-      // Hearth has no apps: sent for one release, so that a page loaded before still reads the session.
-      apps: [],
+      spaces: listSpacesForUser(db, user.id),
       // The same answer the routes that create a group or invite someone ask for.
       ...groupRights(config, user),
       version: config.version,
@@ -98,6 +111,10 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   app.patch("/api/me", requireMember, async (c) => {
     const patch = await readBody(c, preferencesPatchSchema);
+    // Every "today" of the person's is worked out by Intl in this zone, so it must be one Intl knows.
+    if (patch.timeZone !== undefined && !knowsTimeZone(patch.timeZone)) {
+      throw new Refusal(400, "invalid_request", "timeZone: This server does not know a time zone by that name.", "timeZone");
+    }
     const user = updatePreferences(db, c.get("user").id, patch);
     if (!user) throw new Error("The signed-in user disappeared while being updated.");
     return c.json(user satisfies User);
@@ -105,7 +122,21 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   registerGroupRoutes(app, { db, config, requireMember });
   registerAssistantRoutes(app, { db, requireMember });
-  registerModelRoutes(app, { db, config, requireMember, logError, ...(options.modelFetch ? { fetch: options.modelFetch } : {}) });
+  const now = options.now ?? (() => new Date());
+  registerNumbersRoutes(app, { db, requireMember, now });
+  registerWealthRoutes(app, { db, requireMember, now });
+  const runs =
+    options.github ??
+    createGithubRuns({ db, outbound: options.outbound ?? NO_WAY_OUT, clock: options.clock ?? processClock, now, logError });
+  registerGithubRoutes(app, { db, requireMember, now, runs });
+  registerModelRoutes(app, {
+    db,
+    config,
+    requireMember,
+    logError,
+    ...(options.modelFetch ? { fetch: options.modelFetch } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  });
 
   app.all("/api", (c) => apiError(c, 404, "not_found", NOTHING_HERE));
   app.all("/api/*", (c) => apiError(c, 404, "not_found", NOTHING_HERE));
@@ -115,7 +146,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   app.notFound((c) => apiError(c, 404, "not_found", NOTHING_HERE));
 
   app.onError((error, c) => {
-    if (error instanceof Refusal) return apiError(c, error.status, error.code, error.message);
+    if (error instanceof Refusal) return apiError(c, error.status, error.code, error.message, error.place);
     if (error instanceof HTTPException && error.status < 500) {
       return apiError(c, error.status, "invalid_request", "The request could not be handled.");
     }

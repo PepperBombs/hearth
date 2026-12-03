@@ -3,15 +3,20 @@
  *
  * `api` stands in for the server: it answers GET /api/session and
  * PATCH /api/me from memory, checks both against the shared contract, and
- * remembers what was saved, so a reload sees it. Hearth has no apps since
- * December 2026 (docs/quantified.md): the session lists none, and a space
- * may be marked as holding what the deleted apps left (`held`), as a test
- * sets it. It keeps groups: creating one, renaming it, adding, changing and
- * removing people, invitations, and a group's people as its owners read
- * them (`groups`, `people`), and its only member leaving it, which deletes
- * it once its name is sent. The session tells a group's owners how many
- * invitations it has pending. The people of a group no test set up are
- * drawn from the session. It answers for the chat too: the person's model
+ * remembers what was saved, so a reload sees it: a person's own time zone,
+ * units, jin and currency among it. Hearth has no apps since December 2026
+ * (docs/quantified.md): the session names none. The person's own GitHub
+ * Trending is answered as a test sets it (`github`), turned off and never
+ * run where none did. It keeps groups: creating one, renaming it, adding, changing and removing
+ * people, invitations, and a group's people as its owners read them
+ * (`groups`, `people`), a person leaving with or without what they logged
+ * in its Wealth (`myEntries`), and its only member leaving it, which
+ * deletes it once its name is sent. The session tells a group's owners how
+ * many invitations it has pending. The people of a group no test set up
+ * are drawn from the session. Each space's Wealth is answered as a test
+ * sets it (`wealth`), with no account, Spending or Income where none did,
+ * and the entries of its metrics as `entries` holds them (none where a
+ * test set none). It answers for the chat too: the person's model
  * (`model`), their conversations in each space (`chats`), read, listed and
  * deleted, and a message, which its own made-up model answers with
  * "Noted: " and the message. All names and addresses are made up.
@@ -23,29 +28,40 @@ import {
   chatRequestSchema,
   chatSchema,
   createSpaceRequestSchema,
+  entryListSchema,
+  githubSchema,
   leaveGroupRequestSchema,
   memberPatchSchema,
+  metricListSchema,
   modelSettingsSchema,
   preferencesPatchSchema,
   sessionSchema,
   spacePatchSchema,
   spacePeopleSchema,
+  wealthSchema,
   withdrawInvitationRequestSchema,
   type ApiErrorCode,
   type Chat,
   type ChatEvent,
   type ChatRequest,
+  type Entry,
+  type Github,
   type ModelSettings,
   type PreferencesPatch,
   type Session,
   type SpaceMember,
   type SpacePeople,
+  type Wealth,
 } from "../packages/shared/src/index.ts";
 
 export const PERSONAL_SPACE = "space-personal";
 export const FAMILY_SPACE = "space-family";
 
-/** A member with nothing but their own space: what the shell looks like on a new server. */
+/**
+ * A member with nothing but their own space: what the shell looks like on a
+ * new server. Their days follow UTC, the zone every test's browser is in
+ * (playwright.config.ts), so that no test is asked about its device's zone.
+ */
 export function emptySession(overrides: Partial<Session["user"]> = {}): Session {
   const user: Session["user"] = {
     id: "user-1",
@@ -53,6 +69,10 @@ export function emptySession(overrides: Partial<Session["user"]> = {}): Session 
     name: "Sam Example",
     locale: "en",
     theme: "light",
+    timeZone: "UTC",
+    units: "metric",
+    jin: false,
+    currency: null,
     ...overrides,
   };
   return {
@@ -63,12 +83,10 @@ export function emptySession(overrides: Partial<Session["user"]> = {}): Session 
         kind: "personal",
         name: "",
         role: "owner",
-        canAddApps: false,
         assistant: "none",
         members: [{ id: user.id, name: user.name, role: "owner" }],
       },
     ],
-    apps: [],
     canCreateGroups: false,
     canInvitePeople: false,
     version: "a1b2c3d",
@@ -87,7 +105,6 @@ export function sessionWithFamily(overrides: Partial<Session["user"]> = {}): Ses
         kind: "group",
         name: "Family",
         role: "owner",
-        canAddApps: false,
         assistant: "none",
         members: [
           { id: session.user.id, name: session.user.name, role: "owner" },
@@ -118,9 +135,17 @@ export class FakeApi {
    * GET /api/spaces/:spaceId/people answers them, by space ID, and the
    * people on the server besides them. Groups and their members are the
    * session's; this holds what only owners see: addresses, invitations, and
-   * how many rows of Money's the group holds (`held`).
+   * how many metrics the group holds (`metrics`).
    */
   groups: Record<string, SpacePeople> = {};
+  /** How many entries the person logged in each group's Wealth, by space ID: none where a test set none. */
+  myEntries: Record<string, number> = {};
+  /** What GET /api/spaces/:spaceId/wealth answers, by space ID: a Wealth with no account, Spending or Income where a test set none. Checked against the contract. */
+  wealth: Record<string, Wealth> = {};
+  /** What GET /api/spaces/:spaceId/metrics/:metricId/entries answers, by metric ID, the newest first: none where a test set none. */
+  entries: Record<string, Entry[]> = {};
+  /** What GET /api/spaces/:spaceId/github answers for a personal space, by space ID: turned off and never run where a test set none. Checked against the contract. */
+  github: Record<string, Github> = {};
   people: KnownPerson[] = [];
   /** Every change asked of the routes for groups, as "METHOD path body". */
   readonly groupChanges: string[] = [];
@@ -198,6 +223,22 @@ export class FakeApi {
       return route.fulfill({ status: 200, contentType: "text/event-stream", body: stream });
     }
 
+    const forWealth = /^\/api\/spaces\/([^/]+)\/(wealth|metrics|my-entries)$/.exec(path);
+    if (forWealth && method === "GET") return answer(this.answerForWealth(forWealth[1] ?? "", forWealth[2] ?? ""));
+    const forEntries = /^\/api\/spaces\/([^/]+)\/metrics\/([^/]+)\/entries$/.exec(path);
+    if (forEntries && method === "GET") {
+      if (!this.current.spaces.some((space) => space.id === forEntries[1])) return fail({ status: 404, code: "not_found", message: "Sample failure" });
+      return route.fulfill({ json: entryListSchema.parse({ entries: this.entries[forEntries[2] ?? ""] ?? [] }) });
+    }
+
+    // GitHub Trending, in a person's own space alone: 404 for a group, as the server answers.
+    const forGithub = /^\/api\/spaces\/([^/]+)\/github$/.exec(path);
+    if (forGithub && method === "GET") {
+      const space = this.current.spaces.find((candidate) => candidate.id === forGithub[1]);
+      if (space?.kind !== "personal") return fail({ status: 404, code: "not_found", message: "Sample failure" });
+      return route.fulfill({ json: githubSchema.parse(this.github[space.id] ?? GITHUB_OFF) });
+    }
+
     const forGroups = this.answerForGroups(path, method, body);
     if (forGroups) {
       if ("status" in forGroups) return fail(forGroups);
@@ -205,6 +246,34 @@ export class FakeApi {
     }
 
     return fail({ status: 404, code: "not_found", message: "No such route" });
+  }
+
+  /**
+   * A space's Wealth, its accounts as its metrics, and how many entries the
+   * person logged in a group's, as the server answers them: 404 for a space
+   * not theirs, 409 for the entries of a personal one.
+   */
+  private answerForWealth(spaceId: string, part: string): { json?: unknown; status?: number } | Failure {
+    const space = this.current.spaces.find((candidate) => candidate.id === spaceId);
+    if (!space) return { status: 404, code: "not_found", message: "Sample failure" };
+    const today = new Date().toISOString().slice(0, 10);
+    const wealth = this.wealth[spaceId] ?? {
+      today,
+      rate: null,
+      accounts: [],
+      byCurrency: [],
+      worth: null,
+      line: null,
+      notices: [],
+      month: { ...monthOf(today), flows: [] },
+    };
+    if (part === "wealth") return { json: wealthSchema.parse(wealth) };
+    if (part === "metrics") {
+      const metrics = [...wealth.accounts.map((account) => account.metric), ...wealth.month.flows.map((flow) => flow.metric)];
+      return { json: metricListSchema.parse({ metrics }) };
+    }
+    if (space.kind !== "group") return { status: 409, code: "conflict", message: "Sample failure" };
+    return { json: { count: this.myEntries[spaceId] ?? 0 } };
   }
 
   /** The person's conversations in a space of theirs, or undefined when they are not in it. */
@@ -284,12 +353,11 @@ export class FakeApi {
         kind: "group" as const,
         name: parsed.data.name,
         role: "owner" as const,
-        canAddApps: false,
         assistant: "none" as const,
         members: [{ id: me.id, name: me.name, role: "owner" as const }],
       };
       this.setSession({ ...this.current, spaces: [...this.current.spaces, space] });
-      this.groups[space.id] = { members: [{ ...space.members[0]!, email: me.email, canAddApps: false }], invitations: [], held: 0 };
+      this.groups[space.id] = { members: [{ ...space.members[0]!, email: me.email }], invitations: [], metrics: 0 };
       return { json: space, created: true };
     }
 
@@ -341,12 +409,12 @@ export class FakeApi {
       if (known) {
         if (space.members.some((member) => member.id === known.id)) return refuse(409, "conflict");
         changeSpace((members) => [...members, { id: known.id, name: known.name, role }]);
-        details.members.push({ ...known, role, canAddApps: false });
+        details.members.push({ ...known, role });
         return { json: { outcome: "added" } };
       }
       if (!this.current.canInvitePeople) return refuse(403, "forbidden");
       if (details.invitations.some((invitation) => invitation.email === email)) return refuse(409, "conflict");
-      details.invitations.push({ email, role, canAddApps: false });
+      details.invitations.push({ email, role });
       return { json: { outcome: "invited" } };
     }
     if (part === "invitations" && !id && method === "DELETE") {
@@ -383,6 +451,7 @@ export class FakeApi {
       if (target.id === me.id && (parsed.data.confirm?.trim() ?? "") !== "") return refuse(409, "conflict");
       if (lastOwner) return refuse(409, "conflict");
       details.members = details.members.filter((member) => member.id !== target.id);
+      if (target.id === me.id && parsed.data.deleteMyEntries === true) delete this.myEntries[spaceId];
       changeSpace((members) => members.filter((member) => member.id !== target.id));
       return {};
     }
@@ -404,9 +473,11 @@ export class FakeApi {
     };
   }
 
-  /** A group its only member left: it goes with everything in it, what it holds of Money's, the person's conversations and its invitations. */
+  /** A group its only member left: it goes with everything in it, its metrics, the person's conversations and its invitations. */
   private deleteGroup(spaceId: string): void {
     delete this.groups[spaceId];
+    delete this.wealth[spaceId];
+    delete this.myEntries[spaceId];
     delete this.chats[spaceId];
     this.setSession({ ...this.current, spaces: this.current.spaces.filter((space) => space.id !== spaceId) });
   }
@@ -417,12 +488,142 @@ export class FakeApi {
     return {
       members: space.members.map((member) => {
         const known = member.id === me.id ? me : this.people.find((person) => person.id === member.id);
-        return { ...member, email: known?.email ?? `${member.id}@example.com`, canAddApps: false };
+        return { ...member, email: known?.email ?? `${member.id}@example.com` };
       }),
       invitations: [],
-      held: 0,
+      metrics: 0,
     };
   }
+}
+
+/** The first and last days of a day's month ("2026-12-15": 1 and 31 December). */
+function monthOf(day: string): { from: string; to: string } {
+  const first = new Date(`${day.slice(0, 7)}-01T00:00:00Z`);
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+  return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+}
+
+/**
+ * A Wealth of the person's own with two accounts, checking in dollars and
+ * savings in yuan, at 7.2 yuan to a dollar, and three months of its line;
+ * and the month's Spending in yuan, ¥155 of it, ¥35 of a food budget of
+ * ¥1,000 and ¥120 outside budgets; for pages that should look lived in.
+ * Checked against the contract.
+ */
+export function sampleWealth(today = new Date().toISOString().slice(0, 10)): Wealth {
+  const account = (id: string, name: string, currency: "USD" | "CNY", type: "checking" | "savings", balance: number) => ({
+    metric: {
+      id,
+      kind: "balance" as const,
+      name,
+      unit: null,
+      daily: "last" as const,
+      better: "higher" as const,
+      target: null,
+      targetPer: "day" as const,
+      color: currency === "USD" ? ("green" as const) : ("purple" as const),
+      model: "log" as const,
+      position: 0,
+      archivedAt: null,
+      createdAt: "2026-09-01T08:00:00.000Z",
+      updatedAt: "2026-09-01T08:00:00.000Z",
+      currency,
+      account: type,
+      seenBy: "members" as const,
+      loggers: "members" as const,
+      people: [],
+    },
+    balance,
+    day: today,
+  });
+  const start = new Date(`${today}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() - 91);
+  const yuan = (amount: number) => ({ byCurrency: [{ currency: "CNY" as const, amount }], sum: { currency: "CNY" as const, amount, approximate: false } });
+  return wealthSchema.parse({
+    today,
+    rate: 7.2,
+    accounts: [account("k-sample0001", "Everyday checking", "USD", "checking", 120000), account("k-sample0002", "Savings", "CNY", "savings", 720000)],
+    byCurrency: [
+      { currency: "USD", assets: 120000, debts: 0, total: 120000 },
+      { currency: "CNY", assets: 720000, debts: 0, total: 720000 },
+    ],
+    worth: { currency: "USD", assets: 220000, debts: 0, total: 220000, approximate: true },
+    line: {
+      range: "1y",
+      currency: "USD",
+      points: [
+        { day: start.toISOString().slice(0, 10), value: 195500 },
+        { day: today, value: 220000 },
+      ],
+    },
+    notices: [],
+    month: {
+      ...monthOf(today),
+      flows: [
+        {
+          metric: {
+            ...account("k-sample0003", "Spending", "USD", "checking", 0).metric,
+            kind: "spending",
+            name: null,
+            daily: "sum",
+            better: "lower",
+            color: "teal",
+            currency: null,
+            account: null,
+          },
+          total: yuan(15500),
+          categories: [
+            { category: "food", spent: yuan(3500), budget: { category: "food", amount: 100000, currency: "CNY" } },
+            { category: "shopping", spent: yuan(12000), budget: null },
+          ],
+          budgets: { limit: yuan(100000), spent: yuan(3500) },
+          outside: yuan(12000),
+        },
+      ],
+    },
+  });
+}
+
+/** GitHub Trending before the person turns it on. */
+const GITHUB_OFF: Github = {
+  on: false,
+  off: false,
+  languages: [],
+  range: "week",
+  hideDescriptions: false,
+  lists: [],
+  hidden: [],
+  run: { running: false, done: 0, total: 0, startedAt: null, updatedAt: null, failedAt: null, due: false },
+};
+
+/**
+ * The person's GitHub Trending, turned on and following Rust, fetched 12
+ * minutes before `now`: three repositories a list, one of them with a long
+ * name and description, as a narrow screen must hold them.
+ */
+export function sampleGithub(now = new Date()): Github {
+  const at = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+  const repo = (id: number, fullName: string, description: string | null, stars: number) => ({
+    githubId: id,
+    fullName,
+    description,
+    language: "Rust",
+    stars,
+    forks: 120,
+    createdAt: at(30 * 60),
+  });
+  const repos = [
+    repo(9001, "sample-org/quill", "A sample editor", 4321),
+    repo(9002, "a-sample-organisation-with-a-long-name/an-equally-long-repository-name", "A description long enough to reach past the edge of a phone's screen if nothing cut it short", 1234),
+    repo(9003, "sample-org/lantern", null, 987),
+  ];
+  return githubSchema.parse({
+    ...GITHUB_OFF,
+    on: true,
+    languages: ["rust"],
+    lists: (["day", "week", "month"] as const).flatMap((range) => (["", "rust"] as const).map((language) => ({ range, language, repos }))),
+    run: { running: false, done: 6, total: 6, startedAt: at(13), updatedAt: at(12), failedAt: null, due: false },
+  });
 }
 
 /** Two people on the stand-in server besides the signed-in one: the family's other members. */
@@ -432,7 +633,7 @@ export const KIM: KnownPerson = { id: "user-3", name: "Kim Example", email: "kim
 /**
  * The signed-in person as the server's owner, who owns the family: Lin and
  * Kim are members, and Pat is invited and has not arrived. The family holds
- * nothing of Money's unless a test says so.
+ * no metric unless a test says so.
  */
 export function ownAFamily(api: FakeApi, user: Partial<Session["user"]> = {}): void {
   const session = emptySession(user);
@@ -449,7 +650,6 @@ export function ownAFamily(api: FakeApi, user: Partial<Session["user"]> = {}): v
         kind: "group",
         name: "Family",
         role: "owner",
-        canAddApps: false,
         assistant: "none",
         members: [
           { id: me.id, name: me.name, role: "owner" },
@@ -461,12 +661,12 @@ export function ownAFamily(api: FakeApi, user: Partial<Session["user"]> = {}): v
   });
   api.groups[FAMILY_SPACE] = {
     members: [
-      { ...me, role: "owner", canAddApps: false },
-      { ...LIN, role: "member", canAddApps: false },
-      { ...KIM, role: "member", canAddApps: false },
+      { ...me, role: "owner" },
+      { ...LIN, role: "member" },
+      { ...KIM, role: "member" },
     ],
-    invitations: [{ email: "pat@example.com", role: "member", canAddApps: false }],
-    held: 0,
+    invitations: [{ email: "pat@example.com", role: "member" }],
+    metrics: 0,
   };
 }
 

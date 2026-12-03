@@ -1,7 +1,8 @@
 # Quantified self and group
 
-Design: every decision decided by the owner on 1 December 2026; nothing
-built yet. The build starts with step 1 once this document is merged.
+Design: every decision decided by the owner on 1 December 2026. The build
+started with step 1 once this document was merged, and goes by its build
+steps; `AGENTS.md` says which are built.
 
 This is the fourth version. The first made the numbers an app inside the
 platform of personal apps, and the owner turned it down:
@@ -523,13 +524,16 @@ means for this design.
 - **Hearth keeps each person's zone**, `users.time_zone`, an IANA name. The
   web app sets it from the browser
   (`Intl.DateTimeFormat().resolvedOptions().timeZone`) while it is unset,
-  and the server takes only a name its own `Intl` knows (400 otherwise). A
-  device in another zone asks, once for that pair, "This device is in
-  America/Los_Angeles. Your days follow Asia/Shanghai." /
+  and the server takes only a name its own `Intl` knows (400 otherwise),
+  kept as sent; the contract refuses an offset such as "+08:00", which
+  `Intl` takes too. A device in another zone asks, once for that pair,
+  "This device is in America/Los_Angeles. Your days follow Asia/Shanghai." /
   "这台设备在 America/Los_Angeles 时区。你的日期按 Asia/Shanghai 计算。",
-  with "Follow this device" / "改用这台设备的时区" and "Keep" / "保留". So
-  two devices never flip it, and a traveller moves their days when they
-  choose. Until it is set, a day is UTC's.
+  with "Follow this device" / "改用这台设备的时区" and "Keep" / "保留"; a
+  "Keep" is remembered on the device for that person (`hearth.keptZones`),
+  and two names of one zone are one. So two devices never flip it, and a
+  traveller moves their days when they choose. Until it is set, a day is
+  UTC's.
 - **What uses it:** every "today" (the sheet's, the chat's), the days a
   leaderboard counts, and an Apple Health mood's day, so the phone, the
   chat and the leaderboard agree.
@@ -558,8 +562,10 @@ means for this design.
 ## Numbers
 
 **How a day adds up.** By one indexed SQL statement when read ("Data
-model"); `series.ts` makes weeks and months from days: a metric that adds
-up shows a week's total and daily mean, any other the mean of its days.
+model"); `series.ts` makes weeks and months from days, read whole and
+rounded to a thousandth of the stored unit, so that 0.7 + 0.1 km meets a
+target of 0.8: a metric that adds up shows a week's total and daily mean,
+any other the mean of its days.
 Nothing is stored beside the entries, so a new rule or target needs no
 rewrite.
 
@@ -621,7 +627,8 @@ checks two taps and a number.
   "重新登录后发送", with a button into Access; "Waiting to send" / "等待发送"
   only when no answer came.
 - **A shared tablet.** Waiting entries are sent only under their own
-  person's session; "Sign out" clears that person's copy and queue.
+  person's session; "Sign out" clears that person's copy and queue, and
+  their answers to the time zone's question (`hearth.keptZones`, step 4).
 - **From mainland China.** Cloudflare says traffic from China to servers
   outside it "faces significant latency and reliability issues", and its
   China Network is an Enterprise add-on needing an ICP filing ([China
@@ -694,6 +701,26 @@ and the only numbers it keeps (decision 9), with "Who sees it" / "谁能看到":
 and who logs it: "Everyone who sees it" / "所有能看到的人" or "Owners" /
 "所有者", with "May update balances" / "可以更新余额" for a chosen person.
 Never on a leaderboard.
+
+**Spending, income and budgets** (step 7). Each entry of Spending or
+Income keeps the currency it was spent or earned in, the writer's own
+unless they say the other, with one of Money's categories as its `tag`
+(any other text is kept and shown as written). Wealth's page shows the
+person's month, the one their today is in, whole (Money's upcoming
+entries too): each open Spending and Income they see, its total, and for
+Spending each budgeted category against its budget, all budgets against
+what was spent in them, and what was spent outside them. Money in both
+currencies shows each one's own, then its sum, in the one currency it is
+all in, else ≈ in the person's own at the space's rate, and none without a
+rate; a category's spending is summed in its budget's currency, which the
+budget keeps. "Log spending" / "记支出" and "Log income" / "记收入" open the
+sheet's first form, money's, in the person's currency at the category they
+chose last this month; in their own space the first log defines Spending
+or Income, and in a group its owners add each, saying who sees and logs
+it, as for an account. A closed one is out of the month, and listed as
+closed for whoever may change it, to be opened again. Budgets are set by
+whoever may change the Spending, one per category, in a currency of their
+own.
 
 **The page,** `/wealth` (the person's own) or `/wealth/:spaceId` (a group's
 they see money of), "Wealth" / "财富", switches at its top between "Yours"
@@ -908,6 +935,35 @@ and its Trending left unmoved. `e2e/github.spec.ts` joins
 `HEARTH_FETCH_STANDINS` is the real server's, and answers by query text
 from `writeStandIns`, for a person following TypeScript and Rust.
 
+**As built (step 8).** Migration 16 is `github`, as printed; 17 is
+`trending-moved`; 18, `apps-dropped`, as printed. Where the text above was
+silent:
+
+- Migration 17 takes the languages of the installs not removed, and of the
+  kept one alone when all were removed; Hide rows are merged by GitHub ID,
+  the newest hiding of each kept, an ID JavaScript holds exactly (at most
+  2^53 − 1, as the routes and the page read one; the chat could have
+  written any number) and an owner/name checked as the page's `FULL_NAME`
+  checked it (a NUL refused), then the newest 1000; range and
+  descriptions each from the first install, in the kept one's order, that
+  has it, and no `github_prefs` row where none has either. Its `moves` row
+  is one per install: `kept`, `off`, `languages`, `unknownLanguages`,
+  `hidden`, `skipped`, `over` and `notMoved` (lists and refreshes), counts
+  alone.
+- A run cut off (its beat a minute old) counts as never started: a look,
+  and Refresh now, may start another at once, and the page says it failed
+  at its last beat. A run another process took over writes nothing more.
+- The page offers the languages before Turn on, with the long sentence, so
+  that the first run searches for them; once on, the sentence stays under
+  the settings, beside the languages, Hide descriptions and Turn off. A
+  range picked is saved as the person's own, as Trending saved it.
+- The stub's card shows whether GitHub Trending is on or not (what it is,
+  before), since it is the way to `/github` until the sidebar lists it in
+  step 15; step 10's Today keeps that until then. Showing it is a look: it
+  asks for a run that is due, as the page does.
+- Without a way out given (`createApp` in tests), the runs get
+  `NO_WAY_OUT`, which fails every request at once.
+
 ## What goes
 
 The platform goes in three pull requests (steps 1 to 3), so that no later
@@ -993,19 +1049,22 @@ exceptions stay untouched until migrations 15 and 17, and a group's GitHub
 Trending, which 17 does not move, until 18 drops it. Through the gap
 `deleteGroup` deletes a group's held rows, settings and installs before its
 space, and the dialog that deletes a group says so, from the people route's
-`held`: "Money's data, kept for Wealth" / "为“财富”保留的“记账”数据"; from
-step 6 the route also counts the group's metrics, and the dialog says
-"its metric, with its history" / "它的 1 个指标及其全部记录" or
-"its {count} metrics, with their history" / "它的 {count} 个指标及其全部记录".
+`held`: "Money's data, kept for Wealth" / "为“财富”保留的“记账”数据". Step 6,
+whose migration 15 moves every Money into Wealth in the same release,
+replaces `held` in the people route with the count of the group's metrics,
+and the dialog says "its metric, with its history" / "它的 1 个指标及其全部记录"
+or "its {count} metrics, with their history" / "它的 {count} 个指标及其全部记录";
+a group's GitHub Trending, which does not come back, is never counted.
 A plain member cannot read the people route, so the session marks each
 space that holds what is not moved yet (`held`, optional on each space:
-`["money"]`, and in a personal space `["trending"]` or both; a group's
-GitHub Trending, which does not come back, is never marked), and the stub
-shows `dashboard.moneyBack` and `dashboard.comingBack` by it. The SQL of
-both is in `groups/members.ts`, beside `deleteGroup`. Migration 18, after
-17 in step 8's release, drops the held tables, children first; step 8 also
-deletes the three statements in `deleteGroup`, the people route's and the
-session's `held`, and the held boundary test.
+`["money"]`, and in a personal space `["trending"]` or both, until step 6
+moves Money's and marks `["trending"]` alone; a group's GitHub Trending,
+which does not come back, is never marked), and the stub shows
+`dashboard.moneyBack` and `dashboard.comingBack` by it. The SQL of both is
+in `groups/members.ts`, beside `deleteGroup`. Migration 18, after 17 in
+step 8's release, drops the held tables, children first; step 8 also
+deletes the three statements in `deleteGroup`, the session's `held`, and
+the held boundary test.
 
 **The chat after the deletion.** All eight tools go (`create_app`,
 `list_rows`, `add_row`, `update_row`, `read_app`, `update_app`,
@@ -1463,7 +1522,8 @@ CASE WHEN raw_day IS NULL THEN substr(created_at, 1, 10)
      ELSE coalesce(date(substr(raw_day, 1, 7) || '-01', '+1 month', '-1 day'), substr(created_at, 1, 10))
 END
 -- Cents as Money's Math.round makes them: half up, below zero too (round() goes away from zero).
-CAST(floor(amount * 100 + 0.5) AS INTEGER)
+-- floor(y + 0.5) would not do: it rounds y = 0.49999999999999994 up, where Math.round gives 0.
+CAST(CASE WHEN y - floor(y) >= 0.5 THEN floor(y) + 1 ELSE floor(y) END AS INTEGER)  -- y = amount * 100
 -- An account's balance at the end of day p.day, up to the day after the move: Money's balanceOn.
 -- s is the last balance written on or before it (an opening counts, timed by created_at).
 s.value
@@ -1789,8 +1849,13 @@ Its plan reads entries by `entries_by_day`.
   `@spaceId` bound to it; and every `${SEEN}` outside `leaderboard.ts` is
   read with `detail = 'all'`. It looks for `FROM`, `JOIN`, `INTO` or
   `UPDATE` before a table's name: `entries` is an ordinary word in the code
-  (`model/chats.ts` says `entries` throughout). `src/wealth` and the chat's
-  tools read through `SEEN` and `series.ts` and write through `store.ts`.
+  (`model/chats.ts` says `entries` throughout). The tables are those
+  migration 13 or a later one creates, and the files that may hold their
+  SQL `src/numbers/*.ts` (step 5), to which step 8 adds
+  `src/github/store.ts` and phase 2 `src/ingest/tokens.ts`; test files may
+  write SQL, helpers that are not one (`test-world.ts`) may not.
+  `src/wealth` and the chat's tools read through `SEEN` and `series.ts` and
+  write through `store.ts`.
 - **Who writes.** In a personal space, its person. In a group, owners define
   its metrics; members log where `loggers` is `members`, owners always, and
   a listed person with `may_log`; an entry is changed or deleted by its
@@ -1803,26 +1868,29 @@ The types and schemas go in `packages/shared` first. Every answer is
 
 | Route | Who | Does |
 |---|---|---|
-| `GET /api/spaces/:spaceId/people` | an owner of the group | `{ members, invitations, held, metrics }`: members with their addresses, pending invitations, how much of Money's not yet moved the group holds (steps 2 to 8), and how many metrics it holds (from step 6), for the dialog that deletes it. 403 for a member, 404 for anyone else (step 2). |
+| `GET /api/spaces/:spaceId/people` | an owner of the group | `{ members, invitations, held }` (steps 2 to 5), then `{ members, invitations, metrics }` (from step 6, whose migration 15 leaves no Money unmoved): members with their addresses, pending invitations, how many of Money's rows the group holds, then how many metrics, for the dialog that deletes it. 403 for a member, 404 for anyone else (step 2). |
+| `GET /api/spaces/:spaceId/my-entries` | a member of the group | `{ count }`: the entries they logged in its Wealth, for the tick of "Leaving a group". 409 for a personal space. |
 | `PATCH /api/me` | anyone | Also takes `timeZone`, `units`, `jin`, `currency` and `leaderboardsHidden`; all are in the session's user. |
 | `GET /api/today` | anyone | Today in one answer, for slow networks: the person's metrics with today's value, the last seven days and the streak; "Not logged yet"; their net worth; "This week". |
 | `GET /api/spaces/:spaceId/metrics` | a member | The space's metrics, through `SEEN`. |
-| `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them. Returns `{ id }`. |
-| `PATCH /api/spaces/:spaceId/metrics/:metricId` | as above | Its name, target, colour, model level, position, who sees and logs it; archived or not (archiving takes it off every leaderboard). |
-| `DELETE /api/spaces/:spaceId/metrics/:metricId` | as above | With its whole history; `{ confirm }` is its name. |
-| `POST /api/spaces/:spaceId/metrics/:metricId/entries` | who may log it | `{ key, day, at?, value, currency?, tag?, note? }`. 201 with the entry; the same `key` again answers 200 with the entry kept; a `key` another person used, 409. |
-| `GET /api/spaces/:spaceId/metrics/:metricId/entries` | who sees it | `from`, `to`: at most 1000 entries, newest first. |
-| `PATCH`, `DELETE /api/spaces/:spaceId/entries/:entryId` | its writer, or an owner of the group | Changes or deletes one. |
-| `GET /api/spaces/:spaceId/metrics/:metricId/days` | who sees it | `from`, `to`, `by` (`day`, `week`, `month`): values, targets met, streaks. At most 3,700 periods. |
-| `GET /api/spaces/:spaceId/wealth` | who sees any of its accounts | Its accounts with today's balances, net worth ≈ with assets and debts, the line over `range` (`3m`, `1y`, `all`), the rate, and for owners the move's notice. |
+| `POST /api/spaces/:spaceId/metrics` | the person, in their own space; an owner, in a group, of Wealth's kinds | `{ kind, name?, unit?, currency?, account?, daily?, better?, target?, targetPer?, color?, model?, loggers?, seenBy?, people? }`; `unit` and `daily` for My own alone, since every other kind fixes them, and a `name` for My own. Left out: the kind's name and way that is better, no target, a target per day, the colour fewest of the space's open metrics have, Log only. Returns `{ id }`; 409 at 100 metrics. Step 5 takes the fields up to `model` and refuses Wealth's kinds and any kind in a group (400 at `kind`); step 6 adds the rest and Balance, which needs a `name` and its `currency`; step 7 Spending and Income, which take neither a `currency` nor an `account`, since each entry keeps its own currency. |
+| `PATCH /api/spaces/:spaceId/metrics/:metricId` | as above | Its name (null: the kind's again, but for My own), target and what it is per, which way is better, colour, model level, position, who sees and logs it; archived or not (archiving takes it off every leaderboard). Never its kind or how its day adds up. |
+| `DELETE /api/spaces/:spaceId/metrics/:metricId` | as above | With its whole history; `{ confirm }` is its name, or for one with no name of its own (shown by its kind's, in the reader's language) its kind, such as `sleep`; without it, or with anything else, 409 `confirm_required`. |
+| `POST /api/spaces/:spaceId/metrics/:metricId/entries` | who may log it | `{ key, day, at?, value, currency?, tag?, note? }`. 201 with the entry, which carries its `currency`; the same `key` again answers 200 with the entry kept; a `key` another person used, 409. `currency` is for Spending and Income alone (step 7), the writer's own (`users.currency`, else by their language) when left out; a balance's is its account's, and any other kind is refused one (400 at `currency`). |
+| `GET /api/spaces/:spaceId/metrics/:metricId/entries` | who sees it | `from`, `to`, both optional: at most 1000 entries, newest first (by day, then as written). |
+| `PATCH`, `DELETE /api/spaces/:spaceId/entries/:entryId` | its writer, or an owner of the group | Changes (`{ day?, at?, value?, tag?, note? }`, checked as a new entry is, the day against its writer's today) or deletes one. |
+| `GET /api/spaces/:spaceId/metrics/:metricId/days` | who sees it | `from`, `to`, `by` (`day`, `week`, `month`): each period with a value, weeks and months read whole (the range grows to the Monday before and the Sunday after, or to the months' first and last days), with its value and daily mean rounded to a thousandth, its days with a value, whether it met a target per that period (`met`) and how many of its days met one per day (`daysMet`); streaks from step 10. At most 3,700 periods. |
+| `GET /api/spaces/:spaceId/wealth` | who sees any of its accounts, Spending or Income | Its accounts with today's balances, net worth ≈ with assets and debts, the line over `range` (`3m`, `1y`, `all`), the rate, for owners the move's notice, and (step 7) `month`: the viewer's month, each open Spending and Income they see with its total and categories, and Spending's budgets and what was spent outside them, each amount in each currency and summed. |
+| `GET /api/spaces/:spaceId/balances` | a member | `day`: what each account they see held at the end of it, which "Update balances" starts from. |
 | `POST /api/spaces/:spaceId/balances` | who may log each account | `{ day, balances: [{ metricId, value, key }] }`: "Update balances", one entry per account, all or none. |
-| `PUT /api/spaces/:spaceId/rate` | an owner | `{ cnyPerUsd }`. |
-| `PUT`, `DELETE /api/spaces/:spaceId/metrics/:metricId/budgets/:category` | who may change the metric | `{ amount, currency }`. |
-| `GET /api/spaces/:spaceId/github` | the person, in their own space | Read only: the lists, the Hide list, the run's state, their range and descriptions. Every GitHub route is 404 for a group. |
-| `POST /api/spaces/:spaceId/github/run` | as above | Starts a run if none runs and the last started an hour ago or more; `{ now: true }` is Refresh now: 409 within 10 minutes of the last start. |
-| `PUT /api/spaces/:spaceId/github` | as above | `{ on, languages }`, an upsert (`ON CONFLICT (space_id) DO UPDATE`): `INSERT OR REPLACE` would delete the row, and the Hide list and range with it. |
-| `PUT`, `DELETE /api/spaces/:spaceId/github/hidden/:githubId` | as above | Hides a repository (`{ fullName }`), or shows it again. |
-| `PATCH /api/spaces/:spaceId/github/me` | as above | `{ range, hideDescriptions }`. |
+| `PUT /api/spaces/:spaceId/rate` | an owner | `{ cnyPerUsd }`, or `null` for none. |
+| `DELETE /api/spaces/:spaceId/wealth/notices` | an owner | Closes the move's notice, for every owner (`moves.counts.closed`). |
+| `PUT`, `DELETE /api/spaces/:spaceId/metrics/:metricId/budgets/:category` | who may change the metric | `{ amount, currency }`: a Spending's most to spend on `category` (1 to 40 characters) each month, whole cents or fen, in place of the budget it had; `DELETE` takes it away. 400 for any other kind (at `kind`) or another category (at `category`); both 204. |
+| `GET /api/spaces/:spaceId/github` | the person, in their own space | Read only: `{ on, off, languages, range, hideDescriptions, lists, hidden, run }`, the lists of the last good run without what the person hid, the Hide list, the run's state (`running`, `done` of `total`, `startedAt`, `updatedAt`, `failedAt`, `due`), their range and descriptions. Every GitHub route is 404 for a group. |
+| `POST /api/spaces/:spaceId/github/run` | as above | Starts a run if none runs and the last started an hour ago or more (or was cut off): 202 `{ started: true }`, else 200 `{ started: false }`; `{ now: true }` is Refresh now: 409 at `now` within 10 minutes of the last start or while one runs. 409 at `on` while turned off. |
+| `PUT /api/spaces/:spaceId/github` | as above | `{ on, languages }`, written as an UPDATE, then an INSERT where it changed nothing, in one immediate transaction (step 8: the test that reads the source finds an INSERT's space in `VALUES (...)` at its end, which `ON CONFLICT` would follow); `INSERT OR REPLACE` would delete the row, and the Hide list and range with it. Answers as the `GET`. |
+| `PUT`, `DELETE /api/spaces/:spaceId/github/hidden/:githubId` | as above | Hides a repository (`{ fullName }`, an owner/name GitHub could have given), or shows it again; both 204. 409 at `hidden` when 1000 are hidden, at `on` before it was first turned on. |
+| `PATCH /api/spaces/:spaceId/github/me` | as above | `{ range?, hideDescriptions? }`, at least one; 204. 409 at `on` before it was first turned on. |
 | `GET`, `POST`, `DELETE /api/me/rest-days` | anyone | Their rest days: `{ from, to, metricId? }`. |
 | `GET /api/me/leaderboards` | anyone | Their places by group, with "Count today as I log it", and who in each is held back. |
 | `GET /api/spaces/:groupId/leaderboard` | a member | `period`: `this_week` (at first), `last_week` or `this_month`, by the viewer's today. Through `SEEN`, a card for each kind someone put on it: each line a person's name, total in stored units, the days over, whether today counts, and the rank, and the viewer's own lines; who is held back from the viewer's places; and the group's members now, for the dialog. Never anyone else's metric, entry or list of days; 404 for a personal space. |
@@ -1837,17 +1905,18 @@ Anything outside the person's reach (a space they are not in, a metric
 `SEEN` does not give them whole, someone else's entry or place) is 404, as
 one that does not exist; a member doing an owner's act, 403. 400: a day
 more than one day after the writer's today, a value outside its kind's
-range (steps up to 200,000 a day, weight 2 to 400 kg, sleep up to 24 hours,
-money under 10^12), a zone the server's `Intl` does not know, a kind other
-than Wealth's in a group, a `daily` other than its kind's, a kind that may
-not go on a leaderboard or an archived metric on one, a language GitHub
-Trending does not offer. 409: a second metric of one kind on one
-leaderboard, putting one on or "Show {names}" when the group's members are
-not those named, Refresh now within 10 minutes. Refusals are codes with a
-place, worded by the pages in both languages, since a `Refusal`'s message
-is English. Values travel in stored units, converted by the web app for
-the viewer. Phase 2 adds the `/api/me/apple-health` routes and
-`POST /api/ingest/apple-health`.
+range ("Limits": steps up to 200,000 an entry, weight 2 to 400 kg, sleep
+up to 24 hours, money under 10^12), a zone the server's `Intl` does not
+know, a kind other than Wealth's in a group, a `daily` other than its
+kind's, a kind that may not go on a leaderboard or an archived metric on
+one, a language GitHub Trending does not offer. 409: a second metric of
+one kind on one leaderboard, putting one on or "Show {names}" when the
+group's members are not those named, Refresh now within 10 minutes.
+Refusals are codes with a place (`error.place`: the property a refusal is
+about, such as `day` or `value`, from step 5), worded by the pages in both
+languages, since a `Refusal`'s message is English. Values travel in stored
+units, converted by the web app for the viewer. Phase 2 adds the
+`/api/me/apple-health` routes and `POST /api/ingest/apple-health`.
 
 ## Pages
 
@@ -1873,7 +1942,9 @@ sections, and the stub's of steps 2 to 9 under "What goes".
     "睡眠：每晚 6.9 小时，比上周少 0.4 小时", and "On target 5 of 7 days" /
     "7 天中有 5 天达标".
   - At its foot, GitHub Trending's card, once the person turns it on: the
-    first five of their range, "Updated…" or the failure.
+    first five of their range, "Updated…" or the failure; before that, what
+    it is, as on the stub (step 8), until the sidebar lists GitHub Trending
+    (step 15).
 - **Trends** (`/trends`), "Trends" / "趋势": every metric with a line of
   its last 30 days, "Add a metric" / "添加指标", archived ones under
   "Archived" / "已归档". A metric (`/trends/:spaceId/:metricId`): "Week" /
@@ -2312,8 +2383,14 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
 - 100 metrics per space, accounts among them (a space moved from Money may
   hold more, and then adds none until it has fewer); a name of at most 60
   characters, a note of 500, a category of 40; values within their kind's
-  range, money under 10^12 in its currency; an entry's day at most one day
-  after its writer's today.
+  range (`KINDS` in `packages/shared`), an entry at a time: minutes of
+  sleep, a workout, focus, study, exercise or mindfulness 0 to 1440, steps
+  0 to 200,000 and a mood 1 to 5 in whole numbers, weight 2 to 400 kg,
+  active energy up to 20,000 kcal, distance up to 1000 km, a resting heart
+  rate 20 to 250 beats a minute, heart rate variability up to 1000 ms,
+  money under 10^12 in whole cents or fen of its currency (a balance
+  either way), a number of one's own under 10^12 either way; an entry's
+  day at most one day after its writer's today.
 - 1000 entries a read; 3,700 periods of day values a read; 400 periods a
   call of `read_numbers`; "Update balances" at most 100 accounts at once.
 - One metric of each kind per person on each leaderboard, so at most
@@ -2352,8 +2429,9 @@ is a plain request. Sample people and numbers only.
   `key` sent twice, 409 for another person's; 30 February, a day too far
   ahead and a value out of range refused; sum, mean and the last written
   (70.0, 71.5, 69.0 kg give 69.0); the source rule; weeks from Monday and
-  months; targets; streaks, with rest days, a today that breaks nothing and
-  a missed day mended; five years of sample entries in one read.
+  months; targets; five years of sample entries in one read (step 5, with
+  `src/days.test.ts` for counting days); then streaks, with rest days, a
+  today that breaks nothing and a missed day mended (step 10).
 - **`src/numbers/seen.test.ts`.** A member sees another's place; one who
   joined after it was chosen, only once its person says "Show", not after
   a change of its tick; another group's member, someone in no group and
@@ -2371,7 +2449,11 @@ is a plain request. Sample people and numbers only.
   `daily` changed (unchanged passes), and a place of anything but an open,
   summed metric of its person's own, of a kind in `LEADERBOARD_KINDS`, in
   a group. And a test that reads `src/numbers/*.ts` and
-  `src/github/store.ts`, as "Where the SQL lives" says.
+  `src/github/store.ts`, as "Where the SQL lives" says. Step 5 brings
+  SEEN's first part (each person sees every metric of a space they are in,
+  and nothing of another's own space), the marker in Lin's numbers against
+  every route Sam then has, and the test that reads the source; step 6
+  `seen_by`; step 14 the places.
 - **`src/numbers/leaderboard.test.ts`.** The cases tried under "A
   leaderboard's totals", with Lin in Asia/Shanghai, Sam in
   America/Los_Angeles and Kim in UTC, at 03:00 UTC on 1 December (a
@@ -2394,17 +2476,18 @@ is a plain request. Sample people and numbers only.
   worth carried, ≈ at the space's rate, assets and debts by sign, never
   across spaces.
 - **GitHub** (step 8): under its section.
-- **`src/db/numbers-schema.test.ts`**: migrations 11 to 21, each on a
-  database the one before made, with rows in it; `database.test.ts` and the
-  group-delete test's `fill` list every new table.
-- **`src/model/chat.test.ts`** (step 13). "Today" and the time in the
-  person's zone (23:30 UTC is the next day in Asia/Shanghai, 05:00 UTC the
-  day before in America/Los_Angeles), and no zone's name; metric lines with
-  no value, the target only at Log and read, Hidden ones absent; `log`
-  converting kg, lb and 斤, refusing a double without `again`, answering
-  only "logged" at Log only; `read_numbers` refused below Log and read;
-  tool-call IDs repeated across turns and people changing nothing; every
-  new action kept and read back.
+- **`src/db/numbers-schema.test.ts`**: migrations 12 to 21 (11 is
+  `db/apps-deleted.test.ts`'s), each on a database the one before made,
+  with rows in it; `database.test.ts` and the group-delete test's `fill`
+  list every new table.
+- **`src/model/chat.test.ts`.** "Today" and the time in the person's zone
+  (23:30 UTC is the next day in Asia/Shanghai, 05:00 UTC the day before in
+  America/Los_Angeles), and no zone's name (step 4); then (step 13) metric
+  lines with no value, the target only at Log and read, Hidden ones
+  absent; `log` converting kg, lb and 斤, refusing a double without
+  `again`, answering only "logged" at Log only; `read_numbers` refused
+  below Log and read; tool-call IDs repeated across turns and people
+  changing nothing; every new action kept and read back.
 - **`src/ingest/apple-health.test.ts`** (phase 2), with payloads written
   by hand in Health Auto Export's shape and sample numbers; the phone is a
   plain request. No token, a wrong one, an ended one, or a right secret
@@ -2505,8 +2588,10 @@ only a personal space holds (`rest_days`, GitHub's four, and in phase 2
 `ingest_tokens`) is named there as one a group never has. A step that
 adds a field to the session's user (steps 4 and 14) adds it to the
 hand-written sessions of `e2e/fixtures.ts` and the web's unit tests, which
-`sessionSchema` checks, with a zone of UTC, so that no test is asked about
-its device's zone, and to `app.test.ts`, which reads the session strictly.
+`sessionSchema` checks, with a zone of UTC, the zone of every test's device
+(Playwright's `timezoneId`, and `TZ` in `packages/web/src/test-setup.ts`),
+so that no test is asked about its device's zone, and to `app.test.ts`,
+which reads the session strictly.
 
 1. **The app center goes,** as "What goes" lists it. Done when no route,
    page, string, test or document of it is left but `db/migrations.ts` and
@@ -2559,9 +2644,9 @@ its device's zone, and to `app.test.ts`, which reads the session strictly.
    languages.
 8. **GitHub Trending, as Hearth's own.** Migrations 16 to 18; `src/github/`;
    `/github` and its card; `github.spec` in `REAL_SERVER_TESTS`;
-   `deleteGroup`'s three statements on held tables, the people route's and
-   the session's `held`, `dashboard.comingBack` and the held boundary test
-   go. It comes before the numbers' pages because migration 18 then
+   `deleteGroup`'s three statements on held tables, the session's `held`
+   (the people route's went in step 6), `dashboard.comingBack` and the held
+   boundary test go. It comes before the numbers' pages because migration 18 then
    drops the last of the platform's tables, so no later step keeps them in
    `deleteGroup` or a test that reads the source; because it keeps GitHub
    Trending's gap short; and because it is one pull request. Done when

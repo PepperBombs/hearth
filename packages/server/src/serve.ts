@@ -19,6 +19,7 @@ import { processClock, type Clock } from "./clock";
 import type { Identify } from "./auth";
 import { ConfigError, isLoopbackHost, loadConfig, type Config } from "./config";
 import { afterMigrating, migrate, openDatabase, type Db } from "./db/database";
+import { createGithubRuns } from "./github/runs";
 import type { Env } from "./http/env";
 import { outboundFor, type Outbound } from "./outbound";
 
@@ -56,8 +57,8 @@ export type RunningServer = {
   readonly listening: Promise<AddressInfo>;
   /**
    * The server's way out, one for the whole process, so that one pace holds
-   * every request to the host (src/outbound.ts). Nothing asks for it until
-   * GitHub Trending comes back as Hearth's own page; tests ask for it here.
+   * every request to the host (src/outbound.ts): GitHub Trending's runs go
+   * out through it, and tests ask for it here.
    */
   readonly outbound: Outbound;
   /**
@@ -77,7 +78,10 @@ export function startServer(options: StartOptions): RunningServer {
   // the stand-in file when HEARTH_FETCH_STANDINS names one, and the network, paced, otherwise.
   const outbound = outboundFor(config, clock);
 
-  const app = createApp({ config, db, identify: options.identify });
+  // GitHub Trending's runs, over that way out; started by a look, never here (docs/quantified.md, "How it runs").
+  const github = createGithubRuns({ db, outbound, clock, now: () => new Date(), logError: (error) => log.error(errorLine(error)) });
+
+  const app = createApp({ config, db, identify: options.identify, github });
 
   let markListening: (info: AddressInfo) => void = () => {};
   let markFailed: (error: unknown) => void = () => {};
@@ -109,6 +113,8 @@ export function startServer(options: StartOptions): RunningServer {
         if (db.open) db.close();
         resolve();
       };
+      // A run of GitHub Trending's going on stops, and writes nothing more.
+      github.stop();
       // Whatever holds things up, such as a request whose body never ends, the database is closed in the end.
       cancelLimit = clock.after(STOP_LIMIT_MS, finish);
       server.close(() => finish());
@@ -135,6 +141,12 @@ function announce(config: Config, info: AddressInfo, log: ServerLog): void {
       `Hearth reaches no network (HEARTH_FETCH_STANDINS): every request it makes is answered from the stand-ins in ${config.fetchStandIns}. This is for end-to-end tests only.`,
     );
   }
+}
+
+/** What the server logs of an error a run of GitHub Trending's met, on one line. */
+function errorLine(error: unknown): string {
+  const what = error instanceof Error ? (error.stack ?? `${error.name}: ${error.message}`) : textOf(error);
+  return `A run of GitHub Trending's met an error: ${oneLine(what)}`;
 }
 
 /** What the server logs of a rejected promise that nothing handled, on one line. */

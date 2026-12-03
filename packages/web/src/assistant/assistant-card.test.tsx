@@ -37,15 +37,14 @@ class FakeServer {
   session(): Session {
     const me = { id: "u1", name: "Sam Example", role: "owner" as const };
     return {
-      user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: this.locale, theme: "light" },
+      user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null },
       spaces: [
-        { id: PERSONAL, kind: "personal", name: "", role: "owner", canAddApps: false, members: [me], assistant: this.levels[PERSONAL]! },
+        { id: PERSONAL, kind: "personal", name: "", role: "owner", members: [me], assistant: this.levels[PERSONAL]! },
         {
           id: FAMILY,
           kind: "group",
           name: "Family",
           role: this.familyRole,
-          canAddApps: false,
           members: [{ ...me, role: this.familyRole }, { id: "u2", name: "Lin Example", role: this.familyRole === "owner" ? "member" : "owner" }],
           assistant: this.levels[FAMILY]!,
         },
@@ -54,13 +53,11 @@ class FakeServer {
             ...group,
             kind: "group",
             role: "owner",
-            canAddApps: false,
             members: [me],
             assistant: this.levels[group.id] ?? "none",
           }),
         ),
       ],
-      apps: [],
       canCreateGroups: true,
       canInvitePeople: true,
       version: "test",

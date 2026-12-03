@@ -134,8 +134,13 @@ rows (`docs/architecture.md`, "Groups, people and access"). A row in
 
 A new user's language comes from the `Accept-Language` header (Chinese if it
 ranks Chinese above English, otherwise English), their theme is `system`, and
-their name is the part of the address before the `@`. They can change all
-three.
+their name is the part of the address before the `@`. Their units are US
+(pounds and miles) if the language their browser prefers is `en-US`, else
+metric; they have no time zone until the web app sets it from their browser,
+and their days are UTC's until then; and no currency of their own, so their
+totals of money are in yuan in Chinese and dollars in English until they
+choose (`docs/quantified.md`, "Days, weeks and units"). They can change all
+of it.
 
 ## API
 
@@ -145,15 +150,16 @@ app.
 | Route | Sign-in | Answer |
 |---|---|---|
 | `GET /api/health` | no | `{ ok: true, version }` |
-| `GET /api/session` | yes | The user; their spaces, each with their role, its members (ID, name and role, no email address), `assistant`, what an assistant may do there (`none`, `view` or `edit`), for a group's owners how many invitations it has pending (`pendingInvitations`), and `held` where the space holds what the deleted apps left (`money` for anyone in it, `trending` in a personal space); `canCreateGroups` and `canInvitePeople`, from `groupRights` (`docs/architecture.md`); and the version. For one release it still sends `apps`, always `[]`, and each space's `canAddApps`, always `false`. |
-| `PATCH /api/me` | yes | Takes any of `name`, `locale`, `theme`; answers with the updated user. |
+| `GET /api/session` | yes | The user, with their `timeZone` (an IANA name, or `null` until set), `units` (`metric` or `us`), `jin` and `currency` (`USD`, `CNY` or `null`); their spaces, each with their role, its members (ID, name and role, no email address), `assistant`, what an assistant may do there (`none`, `view` or `edit`), and for a group's owners how many invitations it has pending (`pendingInvitations`); `canCreateGroups` and `canInvitePeople`, from `groupRights` (`docs/architecture.md`); and the version. |
+| `PATCH /api/me` | yes | Takes any of `name`, `locale`, `theme`, `timeZone`, `units`, `jin` and `currency`; answers with the updated user. A time zone is the name of one, kept as sent, and `400` unless the server's own `Intl` knows it; a zone or a currency is changed, never unset. |
 | `POST /api/spaces` | yes | Creates a group with the caller as its owner. Takes `{ name }`; answers `201` with the space as the session lists it. |
 | `PATCH /api/spaces/:spaceId` | yes | Renames a group: `{ name? }`. Owners only. Answers `204`. |
-| `POST /api/spaces/:spaceId/members` | yes | Adds someone by address: `{ email, role? }`. Answers `{ outcome: "added" }` for someone on the server, `{ outcome: "invited" }` for anyone else, if `groupRights` allows (else `403`). Owners only. `409` for someone already in the group or invited, `400` for an address Hearth does not accept. A `canAddApps` sent by an older page is taken and ignored, for one release. |
-| `PATCH /api/spaces/:spaceId/members/:userId` | yes | A member's `role`. Owners only. Answers `204`. `canAddApps` is taken and ignored, as above. |
-| `DELETE /api/spaces/:spaceId/members/:userId` | yes | Removes a member, whose conversations there go too: an owner removing anyone, or anyone leaving. Takes an optional `{ confirm }`: when the caller is the group's only member, leaving deletes the group with everything in it, and `confirm` must be its name (trimmed, case for case), else `409` `confirm_required`; a name sent while anyone else is in the group is `409` `conflict`, and nothing changes. Answers `204`. |
+| `POST /api/spaces/:spaceId/members` | yes | Adds someone by address: `{ email, role? }`. Answers `{ outcome: "added" }` for someone on the server, `{ outcome: "invited" }` for anyone else, if `groupRights` allows (else `403`). Owners only. `409` for someone already in the group or invited, `400` for an address Hearth does not accept. |
+| `PATCH /api/spaces/:spaceId/members/:userId` | yes | A member's `role`. Owners only. Answers `204`. |
+| `DELETE /api/spaces/:spaceId/members/:userId` | yes | Removes a member, whose conversations there go too: an owner removing anyone, or anyone leaving. Takes an optional `{ confirm, deleteMyEntries }`: someone leaving with `deleteMyEntries` takes the entries they logged in the group's Wealth along (an owner removing someone cannot), and without it those stay, shown as a former member's; when the caller is the group's only member, leaving deletes the group with everything in it, and `confirm` must be its name (trimmed, case for case), else `409` `confirm_required`; a name sent while anyone else is in the group is `409` `conflict`, and nothing changes. Answers `204`. |
 | `DELETE /api/spaces/:spaceId/invitations` | yes | Takes back an invitation: `{ email }`. Owners only. Answers `204`. |
-| `GET /api/spaces/:spaceId/people` | yes | A group's people: everyone in it with their address, the invitations not taken up yet, and `held`, how many of Money's rows the group holds (0 when none), which deleting the group deletes. Owners only. |
+| `GET /api/spaces/:spaceId/people` | yes | A group's people: everyone in it with their address, the invitations not taken up yet, and `metrics`, how many metrics the group holds (0 when none), which deleting the group deletes with their history. Owners only. |
+| `GET /api/spaces/:spaceId/my-entries` | yes | `{ count }`: how many entries the caller logged in a group, which leaving with `deleteMyEntries` deletes. `409` for a personal space, `404` outside the space. |
 | `PUT /api/spaces/:spaceId/assistant` | yes | What an assistant may do in the space: `{ level }`, `none` (off, where every space starts), `view` (read only) or `edit` (read and change). Owners only, a personal space's owner included: `404` outside the space, `403` for a member. Answers `204`. |
 | `GET /api/me/model` | yes | The caller's own model: `{ protocol, baseUrl, model, hasKey }`, or `null`. The key never leaves the server. |
 | `PUT /api/me/model` | yes | Saves the caller's model: `{ protocol, baseUrl, model, apiKey? }`; without `apiKey` the saved key is kept. Answers like the `GET`. |
@@ -161,16 +167,39 @@ app.
 | `GET /api/spaces/:spaceId/chats` | yes | `{ chats }`: the caller's own conversations with their model in the space, the one used last first, each `{ id, title, createdAt, updatedAt }`. Nobody else's, in a group too. |
 | `GET /api/spaces/:spaceId/chats/:chatId` | yes | `{ chat, entries }`: one conversation of the caller's, whole, its entries in order (`ChatEntry` in `@hearth/shared`). `404` for anyone else's, or one of another space, as for one that is not there. |
 | `DELETE /api/spaces/:spaceId/chats/:chatId` | yes | Deletes one conversation of the caller's. Answers `204`. |
-| `POST /api/chat` | yes | `{ spaceId, chatId?, message }`: the caller's new message to their own model, in a conversation of theirs in the space, or in a new one without `chatId`. The server keeps the conversation and gives the model what was said before, with no tools (`docs/chat.md`); where the space's owners have not switched the assistant on, the stream ends with the error `assistant_off`. Answered as a stream of server-sent events (`ChatEvent` in `@hearth/shared`), the first `{ type: "chat", chatId, title }` for a new conversation. Before it: `404` for a space or conversation that is not the caller's, `409` while that conversation is answering already, when it holds 500 entries, or, for a new one, when the caller has 500 conversations in the space. |
+| `POST /api/chat` | yes | `{ spaceId, chatId?, message }`: the caller's new message to their own model, in a conversation of theirs in the space, or in a new one without `chatId`. The server keeps the conversation and gives the model what was said before, and today's date and time in the caller's own time zone, with no tools (`docs/chat.md`); where the space's owners have not switched the assistant on, the stream ends with the error `assistant_off`. Answered as a stream of server-sent events (`ChatEvent` in `@hearth/shared`), the first `{ type: "chat", chatId, title }` for a new conversation. Before it: `404` for a space or conversation that is not the caller's, `409` while that conversation is answering already, when it holds 500 entries, or, for a new one, when the caller has 500 conversations in the space. |
+| `GET /api/spaces/:spaceId/metrics` | yes | `{ metrics }`: the space's metrics the caller sees (`SEEN`, `src/numbers/seen.ts`), archived ones too, in their order: each `{ id, kind, name, unit, daily, better, target, targetPer, color, model, position, archivedAt, createdAt, updatedAt, currency, account, seenBy, loggers, people }`. `404` outside the space. |
+| `POST /api/spaces/:spaceId/metrics` | yes | A metric in the caller's own space, or an account, Spending or Income in a group's by its owners: `{ kind, name?, unit?, daily?, better?, target?, targetPer?, color?, model?, currency?, account?, seenBy?, loggers?, people? }`, where `unit` and `daily` are for `own` alone, which also needs a `name`; an account (`balance`) needs a `name` and its `currency`, and takes its `account` type (Spending and Income take neither: each entry keeps its own currency); in a group, who sees it (`members`, `owners` or `listed`), who logs it (`members` or `owners`) and the members named on it (`{ userId, mayLog }`, never an owner). Answers `201` with `{ id }`. A group keeps Wealth's kinds alone (`400` at `kind`); a member of a group gets `403`; `409` when the space holds 100 metrics. |
+| `PATCH /api/spaces/:spaceId/metrics/:metricId` | yes | Any of `name` (null: the kind's, never for `own` or an account), `target` (null: none), `targetPer`, `better`, `color`, `model`, `position`, `archived`, and an account's `account` type and, in a group, `seenBy`, `loggers` and `people`; never its kind, currency or how its day adds up. Answers with the metric. The caller in their own space, a group's owners in a group (`403` for a member). |
+| `DELETE /api/spaces/:spaceId/metrics/:metricId` | yes | The metric with its whole history: `{ confirm }` is its name, trimmed and case for case, or its kind when it has no name of its own, else `409` `confirm_required`. Who may, as for a change. Answers `204`. |
+| `POST /api/spaces/:spaceId/metrics/:metricId/entries` | yes | A value logged by hand: `{ key, day, at?, value, currency?, tag?, note? }`, where `currency` (`USD` or `CNY`) is for Spending and Income alone, the caller's own (`currencyOf`) when left out, and `tag` is a category (one of Money's keys, `SPENDING_CATEGORIES` and `INCOME_CATEGORIES` in `@hearth/shared`, or any text). Answers `201` with the entry; the same `key` again `200` with the entry kept, unchanged; a `key` someone else used `409`. `400` for a day more than one day after the writer's today in their zone, a value outside its kind's range (`KINDS` in `@hearth/shared`), and a `currency` for any other kind; `403` for a group's metric the caller sees but may not log. |
+| `GET /api/spaces/:spaceId/metrics/:metricId/entries` | yes | `?from=&to=`, both optional days: `{ entries }`, at most 1000, the newest first, each `{ id, metricId, day, at, value, currency, tag, note, source, createdBy, createdAt, updatedAt }`. |
+| `PATCH /api/spaces/:spaceId/entries/:entryId` | yes | Any of `day`, `at`, `value`, `tag` and `note` (null takes away the last three), checked as a new entry is; answers with the entry. Its writer, or an owner of a group; anyone else's entry is `404`. `DELETE` on the same address deletes it, answering `204`. |
+| `GET /api/spaces/:spaceId/wealth` | yes | `?range=` (`3m`, `1y`, the default, or `all`): the accounts the caller sees with today's balances, assets, debts and net worth in each currency and ≈ in the caller's own at the space's rate, the line over `range`, the rate, for the space's owners what moving Money's data did (`notices`), and the `month` of the caller's today: each open Spending and Income they see with its total, its categories, and Spending's budgets and what was spent outside them, in each currency and summed (`src/wealth/month.ts`). A person in their own space, a group's owners and whoever sees one of its accounts, Spending or Income; `404` for anyone else. |
+| `PUT /api/spaces/:spaceId/metrics/:metricId/budgets/:category` | yes | `{ amount, currency }`: the most to spend on a category of a Spending each month, whole cents or fen, in place of the budget it had. Whoever may change the metric (`403` for a group's member, `404` for one the caller does not see); `400` for a metric that is not Spending (at `kind`) or a category of no 1 to 40 characters (at `category`). `DELETE` on the same address takes it away. Both answer `204`. |
+| `GET /api/spaces/:spaceId/balances` | yes | `?day=`: what each account the caller sees held at the end of that day, for "Update balances". |
+| `POST /api/spaces/:spaceId/balances` | yes | "Update balances": `{ day, balances: [{ metricId, value, key }] }`, one entry per account, all or none; each account one the caller may log (`403`, `404` for one they do not see), the day at most one day after their today. `201`, or `200` when every key was kept already. |
+| `PUT /api/spaces/:spaceId/rate` | yes | `{ cnyPerUsd }`: yuan to a dollar, 0.01 to 1000, or `null` for none. Owners only. Answers `204`. |
+| `DELETE /api/spaces/:spaceId/wealth/notices` | yes | Closes what moving Money's data said, for every owner. Owners only. Answers `204`. |
+| `GET /api/spaces/:spaceId/metrics/:metricId/days` | yes | `?from=&to=&by=` (`day`, the default, `week` or `month`): `{ by, from, to, periods }`, each period with a value `{ start, value, mean, days, met, daysMet }`, by `src/numbers/series.ts`. Weeks from Monday and months are read whole; at most 3,700 periods (`400` at `from`). |
+| `GET /api/spaces/:spaceId/github` | yes | GitHub Trending in the caller's own space (`src/github`): `{ on, off, languages, range, hideDescriptions, lists, hidden, run }`, the lists of the last good run of every language and of each one followed, without what the caller hid, and where the runs stand (`running`, `done` of `total` searches, `startedAt`, `updatedAt` when the lists were last replaced whole, `failedAt` when the last run failed or was cut off, and `due`: a look should ask for a run). Every GitHub route is `404` for a group, as for a space the caller is not in. |
+| `POST /api/spaces/:spaceId/github/run` | yes | A look asks for a run: `202` `{ started: true }` when none goes on and the last started an hour ago or more (or was cut off), else `200` `{ started: false }`; `{ now: true }` is Refresh now, `409` at `now` within 10 minutes of the last start or while one goes on. `409` at `on` while turned off. The run goes on after the answer, through the way out below. |
+| `PUT /api/spaces/:spaceId/github` | yes | `{ on, languages }`: turns it on or off with the languages followed, Trending's ten keys, each once; turned off, its Hide list, languages and ranges are kept. Answers as the `GET`. |
+| `PUT /api/spaces/:spaceId/github/hidden/:githubId` | yes | `{ fullName }`, an owner/name GitHub could have given: hides the repository from every list. `409` at `hidden` when the Hide list holds 1000, at `on` before it was first turned on. `DELETE` on the same address shows it again. Both answer `204`. |
+| `PATCH /api/spaces/:spaceId/github/me` | yes | `{ range?, hideDescriptions? }`, the caller's own. `409` at `on` before it was first turned on. Answers `204`. |
 
 A route about a group answers `404` to someone not in the space, `403` to a
 plain member where it is for owners, and `409` for a personal space, which
 nobody joins, leaves or renames; and `409` to a change that would leave a
-group without an owner.
+group without an owner. A route of numbers answers `404` for a metric the
+caller does not see whole, and for anyone else's entry, as for one that is
+not there. Values travel in their kind's stored unit (minutes, kilograms,
+kilometres, cents...), which the web app converts for the reader.
 
-Every failure has the shape `{ error: { code, message } }`. The message is
-English text for logs and network traces; the web app chooses what to show
-from the code. Unknown routes under `/api` answer `404` with `not_found`. An
+Every failure has the shape `{ error: { code, message, place? } }`. The
+message is English text for logs and network traces; the web app chooses
+what to show from the code and, where the refusal is about one property of
+the request, its `place` (such as `day` or `value`). Unknown routes under `/api` answer `404` with `not_found`. An
 unexpected failure answers `500` with `internal` and no detail; the detail goes
 to the server's log. `forbidden` (403) is for a member who may not do this,
 and `conflict` (409) for a request that cannot be carried out as things
@@ -180,7 +209,9 @@ stand.
 
 `src/outbound.ts` is how the server reaches a host outside: GET requests to
 `https://api.github.com` alone, with nothing of anyone's, paced and limited
-as its header says. Nothing uses it until step 8 of `docs/quantified.md`.
+as its header says. GitHub Trending's runs (`src/github/runs.ts`) are its
+only use: started when someone looks, never on a schedule and never at
+start-up.
 
 With `HEARTH_FETCH_STANDINS` nothing leaves the server: the file it names
 is a JSON list of answers, read again at every request, so that a test
@@ -257,17 +288,24 @@ start-up, each in its own transaction. Add a new migration with the next
 number; never change one that has shipped. The server refuses to start on a
 database that a newer build has migrated.
 
-The tables: `users`; `spaces`, with `assistant`, what an assistant may do
+The tables: `users`, with each person's own `time_zone`, `units`, `jin`
+and `currency` (migration 12); `spaces`, with `assistant`, what an assistant may do
 there (`none`, `view` or `edit`); `space_members`, `invitations` and
 `space_invitations` (`docs/architecture.md`, "Groups, people and access");
 `user_models`, each person's own model with the key sealed, whose SQL is in
 `src/model/settings.ts`; and `chats` and `chat_entries`, each person's
 conversations with their model in a space, whose SQL is in
-`src/model/chats.ts`. `held_apps`, `app_rows`, `app_settings`, `app_access`
-and `space_apps` hold what the deleted apps left, Money's and GitHub
-Trending's, until migrations 15 and 17 move it to Hearth's own tables and
-18 drops them (`docs/quantified.md`, "Held until moved"); only
-`src/db/migrations.ts` and `src/groups/members.ts` name them.
+`src/model/chats.ts`; `metrics` and `entries` (migration 13), the numbers
+of each person's own space and, of Wealth's kinds alone, a group's: one
+entry per log, added up when read, with `metric_people`, `budgets` and
+`moves` and a space's rate, `spaces.cny_per_usd` (migration 14), whose SQL
+is in `src/numbers` alone (`docs/quantified.md`, "Data model");
+`github_spaces`, `github_repos`, `github_hidden` and `github_prefs`
+(migration 16), GitHub Trending in a person's own space, whose SQL is in
+`src/github/store.ts` alone. What the deleted apps left was moved by
+migrations 15 (Money's, into Wealth) and 17 (each personal space's GitHub
+Trending), and migration 18 dropped the platform's last tables with a
+group's GitHub Trending.
 
 The database overwrites what is deleted (`secure_delete`, on before the
 first migration). A start that has just applied migration 11 also writes
@@ -281,10 +319,18 @@ Rules the database keeps by itself:
   a first member who is not an owner, and refuse to remove or demote the last
   owner. They fail with `SQLITE_CONSTRAINT_TRIGGER` (tested as SQL in
   `src/db/core-schema.test.ts`).
-- `app_rows` and `app_settings` refer to `space_apps` with `ON DELETE
-  RESTRICT`: a group's held rows and settings are deleted first, on
-  purpose, then its `space_apps` rows (`deleteGroup`, tried with held rows
-  in `src/groups/routes.test.ts`).
+- GitHub Trending is in a person's own space alone: a trigger refuses a
+  `github_spaces` row of a group, and another moving one to another space;
+  its lists, Hide list and ranges go with it (tested as SQL in
+  `src/db/numbers-schema.test.ts`).
+- No cascade from `spaces` reaches `metrics`, so a space that holds
+  numbers is never deleted by accident: `deleteGroup` deletes a group's
+  metrics first, and their entries go with them (`ON DELETE CASCADE`).
+- A group keeps Wealth's kinds alone (`metrics_in_a_group`), a metric keeps
+  its space, kind and way of adding up a day (`metrics_keep_kind`), an
+  entry's day is a date that exists (`date(day) IS day`), and a source
+  keeps one entry per key and metric (`entries_once`); tested as SQL in
+  `src/db/numbers-schema.test.ts`.
 
 Back the database up with SQLite's own backup command, not by copying the
 file while the server runs.

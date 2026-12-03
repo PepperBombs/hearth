@@ -59,12 +59,11 @@ class FakeServer {
   session(): Session {
     const me = { id: "u1", name: "Sam Example", role: "owner" as const };
     return {
-      user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: this.locale, theme: "light" },
+      user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null },
       spaces: [
-        { id: PERSONAL, kind: "personal", name: "", role: "owner", canAddApps: false, members: [me], assistant: this.personalAssistant },
-        { id: FAMILY, kind: "group", name: "Family", role: "owner", canAddApps: false, members: [me], assistant: "edit" },
+        { id: PERSONAL, kind: "personal", name: "", role: "owner", members: [me], assistant: this.personalAssistant },
+        { id: FAMILY, kind: "group", name: "Family", role: "owner", members: [me], assistant: "edit" },
       ],
-      apps: [],
       canCreateGroups: false,
       canInvitePeople: false,
       version: "test",

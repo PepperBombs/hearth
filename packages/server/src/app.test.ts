@@ -136,6 +136,11 @@ describe("GET /api/session", () => {
         name: "owner",
         locale: "en",
         theme: "system",
+        // No zone until the web app sets it, so a day is UTC's; no currency until one is chosen.
+        timeZone: null,
+        units: "metric",
+        jin: false,
+        currency: null,
       },
       spaces: [
         {
@@ -143,14 +148,10 @@ describe("GET /api/session", () => {
           kind: "personal",
           name: "",
           role: "owner",
-          // Sent for one release, false: Hearth has no apps to add (docs/quantified.md).
-          canAddApps: false,
           assistant: "none",
           members: [{ id: session.user.id, name: "owner", role: "owner" }],
         },
       ],
-      // Sent for one release, empty: Hearth has no apps.
-      apps: [],
       // The server's owner may create groups and invite people (owner's decision 4).
       canCreateGroups: true,
       canInvitePeople: true,
@@ -200,6 +201,27 @@ describe("PATCH /api/me", () => {
     expect(same).toEqual(user);
   });
 
+  it("keeps the person's own day, units and currency, and the session gives them back", async () => {
+    const { app } = testApp();
+    const response = await patchMe(app, { timeZone: "Asia/Shanghai", units: "us", jin: true, currency: "CNY" });
+    expect(response.status).toBe(200);
+    const user = userSchema.strict().parse(await response.json());
+    expect(user).toMatchObject({ timeZone: "Asia/Shanghai", units: "us", jin: true, currency: "CNY" });
+
+    // Another device, in another zone, follows it when asked; the rest stays.
+    const moved = userSchema.parse(await (await patchMe(app, { timeZone: "America/Los_Angeles", jin: false })).json());
+    expect(moved).toMatchObject({ timeZone: "America/Los_Angeles", units: "us", jin: false, currency: "CNY" });
+    const session = sessionSchema.parse(
+      await (await app.request(`${BASE}/api/session`, { headers: as(OWNER_EMAIL) })).json(),
+    );
+    expect(session.user).toEqual(moved);
+  });
+
+  it.each(["Asia/Shanghai", "America/Argentina/Buenos_Aires", "Etc/GMT-14", "UTC"])("takes the zone %s, which the server's Intl knows", async (timeZone) => {
+    const { app } = testApp();
+    expect(userSchema.parse(await (await patchMe(app, { timeZone })).json()).timeZone).toBe(timeZone);
+  });
+
   it("changes nobody else", async () => {
     const { app, db } = testApp();
     await app.request(`${BASE}/api/session`, { headers: as(OWNER_EMAIL) });
@@ -220,10 +242,25 @@ describe("PATCH /api/me", () => {
     ["a list", ["dark"]],
     ["nothing", null],
     ["text that is not JSON", "{ theme: dark"],
+    ["a zone the server's Intl does not know", { timeZone: "Mars/Olympus" }],
+    ["a zone with what the server knows besides", { timeZone: "Asia/Shanghai", units: "imperial" }],
+    ["an offset in place of a zone", { timeZone: "+08:00" }],
+    ["a zone taken away", { timeZone: null }],
+    ["units that do not exist", { units: "imperial" }],
+    ["jin that is not a switch", { jin: "yes" }],
+    ["a currency Hearth does not keep", { currency: "EUR" }],
+    ["a currency taken away", { currency: null }],
   ])("refuses %s", async (_label, body) => {
     const { app, db } = testApp();
     await expectError(await patchMe(app, body), 400, "invalid_request");
-    expect(findUserByEmail(db, OWNER_EMAIL)).toMatchObject({ name: "owner", theme: "system" });
+    expect(findUserByEmail(db, OWNER_EMAIL)).toMatchObject({
+      name: "owner",
+      theme: "system",
+      timeZone: null,
+      units: "metric",
+      jin: false,
+      currency: null,
+    });
   });
 
   it("refuses a body that is too large", async () => {

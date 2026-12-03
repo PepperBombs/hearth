@@ -2,35 +2,30 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@hearth/shared";
 import { ApiRequestError, failureCode, fetchSession, patchPreferences } from "./api";
 
-/** Sam's own space holds Money's and GitHub Trending's data, the family Money's (docs/quantified.md, "Held until moved"). */
+/** Sam's own space and Family. */
 const session: Session = {
-  user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "system" },
+  user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "system", timeZone: "UTC", units: "metric", jin: false, currency: null },
   spaces: [
     {
       id: "s1",
       kind: "personal",
       name: "",
       role: "owner",
-      canAddApps: false,
       assistant: "none",
       members: [{ id: "u1", name: "Sam Example", role: "owner" }],
-      held: ["money", "trending"],
     },
     {
       id: "s2",
       kind: "group",
       name: "Family",
       role: "member",
-      canAddApps: false,
       assistant: "view",
       members: [
         { id: "u2", name: "Lin Example", role: "owner" },
         { id: "u1", name: "Sam Example", role: "member" },
       ],
-      held: ["money"],
     },
   ],
-  apps: [],
   canCreateGroups: false,
   canInvitePeople: false,
   version: "dev",
@@ -71,12 +66,19 @@ describe("fetchSession", () => {
     expect(failureCode(await fetchSession().catch((caught: unknown) => caught))).toBe("invalid_response");
   });
 
-  it("rejects a session that lists an app, or marks a space as holding what Hearth does not keep", async () => {
-    const app = { id: "grocery", spaceId: "s1" };
-    respondWith(200, { ...session, apps: [app] });
+  it("reads past what an older server said was held of the deleted apps' data, and rejects a session that lacks the person's zone or units", async () => {
+    respondWith(200, { ...session, spaces: [{ ...session.spaces[0], held: ["trending"] }, session.spaces[1]] });
+    expect(await fetchSession()).toEqual(session);
+    const older: Record<string, unknown> = { ...session.user };
+    delete older.timeZone;
+    delete older.units;
+    respondWith(200, { ...session, user: older });
     expect(failureCode(await fetchSession().catch((caught: unknown) => caught))).toBe("invalid_response");
-    respondWith(200, { ...session, spaces: [{ ...session.spaces[0], held: ["grocery"] }] });
-    expect(failureCode(await fetchSession().catch((caught: unknown) => caught))).toBe("invalid_response");
+  });
+
+  it("leaves out the apps an older server still named: Hearth has none", async () => {
+    respondWith(200, { ...session, apps: [], spaces: session.spaces.map((space) => ({ ...space, canAddApps: false })) });
+    await expect(fetchSession()).resolves.toEqual(session);
   });
 
   it("reports an unreachable server as a network failure", async () => {

@@ -4,8 +4,9 @@
  * owner's decisions 3 and 4): creating and renaming a group, its people for
  * its owners, adding someone who is on the server or inviting someone who
  * is not, changing a member's role, removing a member, leaving (which
- * deletes a group nobody else is in, with what it holds of the deleted
- * apps' data), taking an invitation back, and what of that data each space
+ * deletes a group nobody else is in, with its metrics and what it holds of
+ * the deleted apps' data; or takes what one logged in its Wealth along,
+ * when asked), taking an invitation back, and what of that data each space
  * holds, as the session marks it.
  */
 import {
@@ -16,7 +17,6 @@ import {
   spacePeopleSchema,
   spaceSchema,
   type ApiErrorCode,
-  type Held,
   type Session,
 } from "@hearth/shared";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -103,34 +103,6 @@ const familyMembers = () =>
 const spaceInvitations = () =>
   world.db.prepare("SELECT space_id AS spaceId, email, role, invited_by AS invitedBy FROM space_invitations ORDER BY space_id, email").all();
 
-/**
- * What a space holds of the apps deleted in December 2026, kept until
- * Hearth's own pages take it in (docs/quantified.md, "Held until moved"),
- * written as migration 11 leaves it: the install and its line in held_apps,
- * an exception for the person, a row, the space's settings and theirs.
- */
-function hold(spaceId: string, appId: string, what: Held, userId: string, key: string, options: { removed?: boolean } = {}) {
-  const db = world.db;
-  db.prepare(
-    "INSERT OR IGNORE INTO space_apps (space_id, app_id, member_access, created_by, created_at, removed_at) VALUES (?, ?, 'view', ?, ?, ?)",
-  ).run(spaceId, appId, userId, NOW, options.removed ? NOW : null);
-  db.prepare("INSERT OR IGNORE INTO held_apps (space_id, app_id, what, created_by) VALUES (?, ?, ?, ?)").run(spaceId, appId, what, userId);
-  db.prepare(
-    "INSERT INTO app_access (space_id, app_id, user_id, level, created_by, updated_at) VALUES (?, ?, ?, 'edit', ?, ?)",
-  ).run(spaceId, appId, userId, userId, NOW);
-  db.prepare(
-    `INSERT INTO app_rows (id, space_id, app_id, collection, data, created_by, updated_by, created_at, updated_at)
-     VALUES (?, ?, ?, 'accounts', '{"name":"Sample account"}', ?, ?, ?, ?)`,
-  ).run(`row-${key}`, spaceId, appId, userId, userId, NOW, NOW);
-  // The space's settings once per app, whoever holds more of it.
-  const setting = db.prepare(
-    `INSERT OR IGNORE INTO app_settings (space_id, app_id, user_id, data, created_by, updated_by, updated_at)
-     VALUES (?, ?, ?, '{}', ?, ?, ?)`,
-  );
-  setting.run(spaceId, appId, null, userId, userId, NOW);
-  setting.run(spaceId, appId, userId, userId, userId, NOW);
-}
-
 const groupCount = () => (world.db.prepare("SELECT count(*) AS n FROM spaces WHERE kind = 'group'").get() as { n: number }).n;
 const all = (sql: string) => world.db.prepare(sql).all();
 
@@ -148,7 +120,6 @@ describe("creating a group", () => {
       kind: "group",
       name: "Book club",
       role: "owner",
-      canAddApps: false,
       members: [{ id: world.sam.id, name: world.sam.name, role: "owner" }],
       assistant: "none",
       pendingInvitations: 0,
@@ -212,21 +183,18 @@ describe("adding someone who is on the server", () => {
     await expectOutcome(await addMember(SAM, world.family, { email: " Noa@Example.COM " }), "added");
     expect(familyMembers()).toEqual([`${SAM} owner`, `${LIN} member`, `${KIM} member`, `${NOA} member`]);
     const noa = await sessionOf(NOA);
-    expect(noa.spaces.map((space) => [space.name, space.role, space.canAddApps])).toEqual([
-      ["", "owner", false],
-      ["Family", "member", false],
+    expect(noa.spaces.map((space) => [space.name, space.role])).toEqual([
+      ["", "owner"],
+      ["Family", "member"],
     ]);
     // Everyone in the group sees them, last, by name.
     expect((await sessionOf(LIN)).spaces[1]?.members.at(-1)).toEqual({ id: world.noa.id, name: "noa", role: "member" });
   });
 
-  it("may make them an owner from the start, and takes the right to add apps a page loaded before sends, which is ignored", async () => {
+  it("may make them an owner from the start", async () => {
     await expectOutcome(await addMember(SAM, world.family, { email: NOA, role: "owner" }), "added");
     expect(familyMembers().at(-1)).toBe(`${NOA} owner`);
-    await removeMember(SAM, world.family, world.noa.id);
-    await expectOutcome(await addMember(SAM, world.family, { email: NOA, canAddApps: true }), "added");
-    expect(familyMembers().at(-1)).toBe(`${NOA} member`);
-    expect((await sessionOf(NOA)).spaces[1]?.canAddApps).toBe(false);
+    expect((await sessionOf(NOA)).spaces[1]).toMatchObject({ name: "Family", role: "owner" });
   });
 
   it("is for any owner of the group, also one who is not the server's owner", async () => {
@@ -246,16 +214,16 @@ describe("inviting someone who is not on the server yet", () => {
   const PAT = "pat@example.com";
 
   it("lets them in, and makes them a member with what was asked for when they first arrive", async () => {
-    await expectOutcome(await addMember(SAM, world.family, { email: "Pat@Example.com", role: "member", canAddApps: true }), "invited");
+    await expectOutcome(await addMember(SAM, world.family, { email: "Pat@Example.com", role: "member" }), "invited");
     expect(spaceInvitations()).toEqual([{ spaceId: world.family, email: PAT, role: "member", invitedBy: world.sam.id }]);
     expect(hasInvitation(world.db, PAT)).toBe(true);
     // Not a member until they arrive: the group lists the people in it.
     expect(familyMembers()).toEqual([`${SAM} owner`, `${LIN} member`, `${KIM} member`]);
 
     const pat = await sessionOf(PAT);
-    expect(pat.spaces.map((space) => [space.kind, space.name, space.role, space.canAddApps])).toEqual([
-      ["personal", "", "owner", false],
-      ["group", "Family", "member", false],
+    expect(pat.spaces.map((space) => [space.kind, space.name, space.role])).toEqual([
+      ["personal", "", "owner"],
+      ["group", "Family", "member"],
     ]);
     expect(familyMembers().at(-1)).toBe(`${PAT} member`);
     // Both invitations are used up.
@@ -315,6 +283,7 @@ describe("who may add people", () => {
     ["an empty address", { email: "" }],
     ["a role that does not exist", { email: NOA, role: "admin" }],
     ["a property the contract does not name", { email: NOA, spaceId: "nowhere" }],
+    ["the right to add apps, which went with the apps", { email: NOA, canAddApps: true }],
   ])("refuses %s", async (_label, body) => {
     await expectError(await addMember(SAM, world.family, body), 400, "invalid_request");
     expect(familyMembers()).toHaveLength(3);
@@ -322,11 +291,9 @@ describe("who may add people", () => {
 });
 
 describe("changing a member", () => {
-  it("lets an owner make a member an owner, and ignores the right to add apps a page loaded before sends", async () => {
-    await expectDone(await changeMember(SAM, world.family, world.lin.id, { canAddApps: true }));
-    expect((await sessionOf(LIN)).spaces[1]).toMatchObject({ role: "member", canAddApps: false });
-    await expectDone(await changeMember(SAM, world.family, world.lin.id, { role: "owner", canAddApps: false }));
-    expect((await sessionOf(LIN)).spaces[1]).toMatchObject({ role: "owner", canAddApps: false });
+  it("lets an owner make a member an owner", async () => {
+    await expectDone(await changeMember(SAM, world.family, world.lin.id, { role: "owner" }));
+    expect((await sessionOf(LIN)).spaces[1]).toMatchObject({ role: "owner" });
     expect(familyMembers()).toEqual([`${SAM} owner`, `${LIN} owner`, `${KIM} member`]);
     // What is left out stays as it is.
     await expectDone(await changeMember(SAM, world.family, world.kim.id, {}));
@@ -336,7 +303,7 @@ describe("changing a member", () => {
 
   it("lets the new owner manage the group, and an owner step down while another remains", async () => {
     await changeMember(SAM, world.family, world.lin.id, { role: "owner" });
-    await expectDone(await changeMember(LIN, world.family, world.kim.id, { canAddApps: false }));
+    await expectDone(await changeMember(LIN, world.family, world.kim.id, { role: "member" }));
     await expectDone(await changeMember(SAM, world.family, world.sam.id, { role: "member" }));
     expect(familyMembers()).toEqual([`${SAM} member`, `${LIN} owner`, `${KIM} member`]);
     await expectError(await changeMember(SAM, world.family, world.kim.id, { role: "owner" }), 403, "forbidden");
@@ -345,9 +312,9 @@ describe("changing a member", () => {
   it("never leaves a group without an owner", async () => {
     await expectError(await changeMember(SAM, world.family, world.sam.id, { role: "member" }), 409, "conflict");
     expect(familyMembers()[0]).toBe(`${SAM} owner`);
-    // Nothing of a refused request is kept, the part that was allowed included.
-    await expectError(await changeMember(SAM, world.family, world.sam.id, { role: "member", canAddApps: true }), 409, "conflict");
-    expect(familyMembers()[0]).toBe(`${SAM} owner`);
+    // Nothing of a refused request is kept, its role included: the right to add apps went with the apps.
+    await expectError(await changeMember(SAM, world.family, world.lin.id, { role: "owner", canAddApps: true }), 400, "invalid_request");
+    expect(familyMembers()).toEqual([`${SAM} owner`, `${LIN} member`, `${KIM} member`]);
   });
 
   it.each([
@@ -357,13 +324,13 @@ describe("changing a member", () => {
     ["an owner, about nobody", SAM, (): string => world.family, (): string => "nobody", 404, "not_found"],
     ["the owner of a personal space", SAM, (): string => world.samsSpace, (): string => world.sam.id, 409, "conflict"],
   ] as const)("is refused to %s", async (_label, who, space, member, status, code) => {
-    await expectError(await changeMember(who, space(), member(), { canAddApps: true }), status, code);
+    await expectError(await changeMember(who, space(), member(), { role: "owner" }), status, code);
     expect(familyMembers()).toEqual([`${SAM} owner`, `${LIN} member`, `${KIM} member`]);
   });
 
   it.each([
     ["a role that does not exist", { role: "admin" }],
-    ["a right that is not a switch", { canAddApps: 1 }],
+    ["the right to add apps, which went with the apps", { canAddApps: false }],
     ["a property the contract does not name", { name: "Lin" }],
   ])("refuses %s", async (_label, body) => {
     await expectError(await changeMember(SAM, world.family, world.lin.id, body), 400, "invalid_request");
@@ -419,12 +386,17 @@ describe("leaving a group nobody else is in", () => {
         )
         .all() as { name: string }[]
     ).map(({ name }) => name);
+  /** The tables only a personal space holds rows in, which a group never has: GitHub Trending's four (migration 16's trigger). */
+  const PERSONAL_ONLY = ["github_hidden", "github_prefs", "github_repos", "github_spaces"];
   const rowsIn = (table: string, spaceId: string) =>
     (world.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE space_id = ?`).get(spaceId) as { n: number }).n;
 
-  /** What a space holds of the deleted apps' data, as `hold` writes it, and a conversation of the person's there. */
-  function fill(spaceId: string, appId: string, what: Held, userId: string, key: string, options: { removed?: boolean } = {}) {
-    hold(spaceId, appId, what, userId, key, options);
+  /**
+   * A conversation of the person's in a space, and a metric of Wealth's,
+   * the only kind a group keeps, with an entry the person logged, the person
+   * named on it, a budget, and what a move of Money's data did there.
+   */
+  function fill(spaceId: string, appId: string, userId: string, key: string) {
     world.db
       .prepare("INSERT INTO chats (id, space_id, user_id, title, created_at, updated_at) VALUES (?, ?, ?, 'Sample', ?, ?)")
       .run(`chat-${key}`, spaceId, userId, NOW, NOW);
@@ -433,20 +405,50 @@ describe("leaving a group nobody else is in", () => {
         "INSERT INTO chat_entries (chat_id, seq, space_id, user_id, kind, data, created_at) VALUES (?, 1, ?, ?, 'user', '{\"text\":\"Hello\"}', ?)",
       )
       .run(`chat-${key}`, spaceId, userId, NOW);
+    world.db
+      .prepare(
+        `INSERT INTO metrics (space_id, id, created_by, kind, name, currency, daily, better, color, created_at, updated_at)
+         VALUES (?, ?, ?, 'balance', 'Sample account', 'USD', 'last', 'higher', 'green', ?, ?)`,
+      )
+      .run(spaceId, `k-${key}`, userId, NOW, NOW);
+    world.db
+      .prepare(
+        `INSERT INTO entries (space_id, id, metric_id, created_by, day, value, currency, source, source_key, created_at, updated_at)
+         VALUES (?, ?, ?, ?, '2026-01-01', 12345, 'USD', 'hand', ?, ?, ?)`,
+      )
+      .run(spaceId, `e-${key}`, `k-${key}`, userId, key, NOW, NOW);
+    // Named on it, as an owner names who sees or logs a group's money.
+    world.db
+      .prepare("INSERT INTO metric_people (space_id, metric_id, user_id, may_log, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)")
+      .run(spaceId, `k-${key}`, userId, userId, NOW);
+    world.db
+      .prepare("INSERT INTO budgets (space_id, metric_id, category, amount, currency, created_by, updated_at) VALUES (?, ?, 'food', 30000, 'USD', ?, ?)")
+      .run(spaceId, `k-${key}`, userId, NOW);
+    world.db
+      .prepare(
+        `INSERT OR IGNORE INTO moves (space_id, source_app_id, what, created_by, counts, moved_at)
+         VALUES (?, ?, 'money', ?, '{"accounts":1}', ?)`,
+      )
+      .run(spaceId, appId, userId, NOW);
   }
 
   beforeEach(async () => {
-    // Sam alone in a book club that holds Money's data and an old GitHub Trending's, removed, and
+    // Sam alone in a book club that holds Wealth's numbers and what two moves of Money's data did, and
     // two invitations: Pat's only one, and Ria's, who is invited to the family too.
     book = ((await (await createGroup(SAM, { name: "Book club" })).json()) as { id: string }).id;
-    fill(book, "m-bookmoney1", "money", world.sam.id, "b1");
-    fill(book, "trending", "trending", world.sam.id, "b2", { removed: true });
+    fill(book, "m-bookmoney1", world.sam.id, "b1");
+    fill(book, "m-bookmoney2", world.sam.id, "b2");
     await expectOutcome(await addMember(SAM, book, { email: PAT }), "invited");
     await expectOutcome(await addMember(SAM, book, { email: RIA }), "invited");
     await expectOutcome(await addMember(SAM, world.family, { email: RIA }), "invited");
     // The family, which must not be touched, with a Money of its own, and Lin's in it.
-    fill(world.family, "m-famimoney1", "money", world.sam.id, "f1");
-    fill(world.family, "m-famimoney1", "money", world.lin.id, "f2");
+    fill(world.family, "m-famimoney1", world.sam.id, "f1");
+    fill(world.family, "m-famimoney1", world.lin.id, "f2");
+    // Sam's own GitHub Trending, which a group never has, and which deleting one leaves as it is.
+    world.db.prepare("INSERT INTO github_spaces (space_id, created_by, created_at) VALUES (?, ?, ?)").run(world.samsSpace, world.sam.id, NOW);
+    world.db
+      .prepare("INSERT INTO github_hidden (space_id, github_id, full_name, created_by, created_at) VALUES (?, 9001, 'sample-org/quill', ?, ?)")
+      .run(world.samsSpace, world.sam.id, NOW);
   });
 
   it("tells the session how many invitations wait, to the group's owners alone", async () => {
@@ -460,7 +462,12 @@ describe("leaving a group nobody else is in", () => {
   });
 
   it("asks for the group's name, and changes nothing without it", async () => {
-    for (const table of scopedTables()) expect(rowsIn(table, book), table).toBeGreaterThan(0);
+    // A row in the group in every table with a space_id but the ones a group never has.
+    expect(scopedTables()).toEqual(expect.arrayContaining(PERSONAL_ONLY));
+    for (const table of scopedTables()) {
+      if (PERSONAL_ONLY.includes(table)) expect(rowsIn(table, book), table).toBe(0);
+      else expect(rowsIn(table, book), table).toBeGreaterThan(0);
+    }
     const before = dump();
     for (const body of [undefined, {}, { confirm: "" }, { confirm: "   " }, { confirm: "book club" }, { confirm: "Family" }, { confirm: "Book club!" }]) {
       await expectError(await removeMember(SAM, book, world.sam.id, body), 409, "confirm_required");
@@ -556,27 +563,106 @@ describe("leaving a group nobody else is in", () => {
   });
 });
 
+describe("leaving a group whose Wealth holds what one logged", () => {
+  let account: string;
+  const entriesOf = (userId: string) =>
+    (world.db.prepare("SELECT id FROM entries WHERE space_id = ? AND created_by = ? ORDER BY id").all(world.family, userId) as { id: string }[]).map(
+      (row) => row.id,
+    );
+  const log = async (who: string, key: string) => {
+    const response = await call(who, "POST", `/api/spaces/${world.family}/metrics/${account}/entries`, { key, day: "2026-01-01", value: 120_000 });
+    expect(response.status).toBe(201);
+  };
+
+  beforeEach(async () => {
+    // Family's joint account, which Lin and Kim see and log beside Sam, each with balances of their own.
+    const created = await call(SAM, "POST", `/api/spaces/${world.family}/metrics`, {
+      kind: "balance",
+      name: "Joint account",
+      currency: "USD",
+      seenBy: "listed",
+      people: [
+        { userId: world.lin.id, mayLog: true },
+        { userId: world.kim.id, mayLog: true },
+      ],
+    });
+    expect(created.status).toBe(201);
+    account = ((await created.json()) as { id: string }).id;
+    await log(LIN, "lin-1");
+    await log(LIN, "lin-2");
+    await log(KIM, "kim-1");
+    await log(SAM, "sam-1");
+  });
+
+  it("counts what each person wrote there, for the dialog that offers to take it", async () => {
+    for (const [who, count] of [[LIN, 2], [KIM, 1], [SAM, 1]] as const) {
+      expect(await (await call(who, "GET", `/api/spaces/${world.family}/my-entries`)).json()).toEqual({ count });
+    }
+    await expectError(await call(NOA, "GET", `/api/spaces/${world.family}/my-entries`), 404, "not_found");
+    await expectError(await call(LIN, "GET", `/api/spaces/${world.linsSpace}/my-entries`), 409, "conflict");
+  });
+
+  it("takes Lin's entries in its Wealth with her when she ticks it, and nobody else's", async () => {
+    const kims = entriesOf(world.kim.id);
+    const sams = entriesOf(world.sam.id);
+    await expectDone(await removeMember(LIN, world.family, world.lin.id, { deleteMyEntries: true }));
+    expect(entriesOf(world.lin.id)).toEqual([]);
+    expect([entriesOf(world.kim.id), entriesOf(world.sam.id)]).toEqual([kims, sams]);
+    // Leaving took her off the account too; Kim stays named.
+    expect(all(`SELECT user_id AS userId FROM metric_people WHERE space_id = '${world.family}'`)).toEqual([{ userId: world.kim.id }]);
+    expect(errors).toEqual([]);
+  });
+
+  it("leaves them with the group without it, as a former member's, for whoever sees the account", async () => {
+    const lins = entriesOf(world.lin.id);
+    await expectDone(await removeMember(LIN, world.family, world.lin.id));
+    expect(entriesOf(world.lin.id)).toEqual(lins);
+    // Sam still reads them, written by someone no longer among the group's members.
+    const read = await call(SAM, "GET", `/api/spaces/${world.family}/metrics/${account}/entries`);
+    const { entries } = (await read.json()) as { entries: { id: string; createdBy: string }[] };
+    expect(entries.filter((entry) => entry.createdBy === world.lin.id).map((entry) => entry.id).sort()).toEqual(lins);
+    expect((await sessionOf(SAM)).spaces.find((space) => space.id === world.family)?.members.map((member) => member.id)).not.toContain(world.lin.id);
+    // And Lin sees nothing of the group any more.
+    await expectError(await call(LIN, "GET", `/api/spaces/${world.family}/metrics/${account}/entries`), 404, "not_found");
+  });
+
+  it("keeps what someone logged when an owner removes them, whatever the owner sends", async () => {
+    const kims = entriesOf(world.kim.id);
+    await expectDone(await removeMember(SAM, world.family, world.kim.id, { deleteMyEntries: true }));
+    expect(entriesOf(world.kim.id)).toEqual(kims);
+    expect(entriesOf(world.sam.id).length).toBe(1);
+  });
+
+  it("deletes nothing when leaving is refused", async () => {
+    const before = all("SELECT id FROM entries ORDER BY id");
+    // The last owner cannot leave while others are in the group, with or without the tick.
+    await expectError(await removeMember(SAM, world.family, world.sam.id, { deleteMyEntries: true }), 409, "conflict");
+    await expectError(await removeMember(LIN, world.family, world.lin.id, { deleteMyEntries: "yes" }), 400, "invalid_request");
+    expect(all("SELECT id FROM entries ORDER BY id")).toEqual(before);
+  });
+});
+
 describe("the people of a group, for its owners", () => {
-  it("lists everyone in it with their address, the invitations, and how many of Money's rows it holds", async () => {
+  it("lists everyone in it with their address, the invitations, and how many metrics it holds", async () => {
     await addMember(SAM, world.family, { email: "pat@example.com", role: "owner" });
     const response = await peopleOf(SAM, world.family);
     expect(response.status).toBe(200);
     expect(spacePeopleSchema.strict().parse(await response.json())).toEqual({
       members: [
-        { id: world.sam.id, name: world.sam.name, role: "owner", email: SAM, canAddApps: false },
-        { id: world.lin.id, name: world.lin.name, role: "member", email: LIN, canAddApps: false },
-        { id: world.kim.id, name: world.kim.name, role: "member", email: KIM, canAddApps: false },
+        { id: world.sam.id, name: world.sam.name, role: "owner", email: SAM },
+        { id: world.lin.id, name: world.lin.name, role: "member", email: LIN },
+        { id: world.kim.id, name: world.kim.name, role: "member", email: KIM },
       ],
-      invitations: [{ email: "pat@example.com", role: "owner", canAddApps: false }],
-      held: 0,
+      invitations: [{ email: "pat@example.com", role: "owner" }],
+      metrics: 0,
     });
 
-    // Money's rows, a removed Money's among them, count; GitHub Trending's, which do not come back to a group, do not.
-    hold(world.family, "m-famimoney1", "money", world.sam.id, "f1");
-    hold(world.family, "m-famimoney1", "money", world.lin.id, "f2");
-    hold(world.family, "m-famimoney2", "money", world.sam.id, "f3", { removed: true });
-    hold(world.family, "trending", "trending", world.sam.id, "f4");
-    expect(((await (await peopleOf(SAM, world.family)).json()) as { held: number }).held).toBe(3);
+    // Its Wealth's metrics count, an archived one and one its owners alone see among them.
+    const define = async (body: object) => ((await (await call(SAM, "POST", `/api/spaces/${world.family}/metrics`, body)).json()) as { id: string }).id;
+    await define({ kind: "balance", name: "Joint account", currency: "USD" });
+    const closed = await define({ kind: "balance", name: "Old savings", currency: "CNY", seenBy: "owners" });
+    expect((await call(SAM, "PATCH", `/api/spaces/${world.family}/metrics/${closed}`, { archived: true })).status).toBe(200);
+    expect(spacePeopleSchema.parse(await (await peopleOf(SAM, world.family)).json()).metrics).toBe(2);
   });
 
   it("is for any owner of the group, and refused to a member, anyone outside it, and a personal space", async () => {
@@ -591,32 +677,14 @@ describe("the people of a group, for its owners", () => {
   });
 });
 
-describe("what a space holds of the deleted apps' data, in the session", () => {
-  it("names Money's to everyone in the space, and GitHub Trending's to the person whose own space holds it", async () => {
-    hold(world.family, "m-famimoney1", "money", world.sam.id, "f1", { removed: true });
-    hold(world.family, "trending", "trending", world.sam.id, "f2");
-    hold(world.linsSpace, "m-linsmoney1", "money", world.lin.id, "l1");
-    hold(world.linsSpace, "m-linstrend1", "trending", world.lin.id, "l2");
-    hold(world.kimsSpace, "trending", "trending", world.kim.id, "k1");
-    const held = async (who: string) => (await sessionOf(who)).spaces.map((space) => [space.kind, space.held]);
-    // A group's GitHub Trending, which does not come back, is never named; a removed Money is held all the same.
-    expect(await held(SAM)).toEqual([
-      ["personal", undefined],
-      ["group", ["money"]],
-    ]);
-    expect(await held(LIN)).toEqual([
-      ["personal", ["money", "trending"]],
-      ["group", ["money"]],
-    ]);
-    expect(await held(KIM)).toEqual([
-      ["personal", ["trending"]],
-      ["group", ["money"]],
-    ]);
-    expect(await held(NOA)).toEqual([["personal", undefined]]);
-  });
-
-  it("leaves a space out once it holds nothing", async () => {
-    expect((await sessionOf(SAM)).spaces.every((space) => !("held" in space))).toBe(true);
+describe("what the deleted apps left, in the session", () => {
+  it("is named nowhere: Money and GitHub Trending came back, the latter in the person's own space", async () => {
+    // Lin has GitHub Trending turned on in her own space, as its page turns it on.
+    expect((await call(LIN, "PUT", `/api/spaces/${world.linsSpace}/github`, { on: true, languages: ["rust"] })).status).toBe(200);
+    for (const who of [SAM, LIN, KIM, NOA]) {
+      const session = (await (await call(who, "GET", "/api/session")).json()) as { spaces: Record<string, unknown>[] };
+      expect(session.spaces.filter((space) => "held" in space), who).toEqual([]);
+    }
   });
 });
 

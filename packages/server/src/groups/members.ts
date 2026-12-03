@@ -18,14 +18,11 @@
  * Every function checks who is asking and makes its change in one immediate
  * transaction, and turns a request down by throwing a Refusal.
  *
- * What of the deleted apps' data a space holds, kept until Hearth's own
- * pages take it in (docs/quantified.md, "Held until moved"), is read and
- * deleted here alone, beside `deleteGroup`: no other file but the
- * migrations names its tables (db/held-boundary.test.ts).
+ * What a person logged in a group's Wealth stays with the group when they
+ * leave, unless they leave with `deleteMyEntries` (src/numbers/store.ts).
  */
 import type {
   AddMemberRequest,
-  Held,
   MemberPatch,
   Space,
   SpaceInvitation,
@@ -39,6 +36,7 @@ import { newId } from "../db/ids";
 import { addInvitation, deleteInvitation, findUserByEmail, listSpacesForUser, membershipOf } from "../db/people";
 import { normaliseEmail } from "../email";
 import { notFound, Refusal } from "../http/errors";
+import { countMetrics, deleteEntriesBy, deleteGroupMetrics } from "../numbers/store";
 import type { GroupRights } from "./policy";
 
 /** Who asks about which space. */
@@ -176,8 +174,7 @@ export function addMember(
 }
 
 /**
- * Changes a member's role. Leaving it out changes nothing; `canAddApps`, of a
- * page loaded before Hearth's apps were deleted, is ignored.
+ * Changes a member's role. Leaving it out changes nothing.
  *
  * Throws a Refusal: 404, 403 and 409 as `requireGroupOwner`; 404 when the
  * person to change is not in the group; 409 when it would leave the group
@@ -199,7 +196,10 @@ export function changeMember(db: Db, request: SpaceRequest & { memberId: string;
 /**
  * Takes someone out of a group: an owner removing a member, or anyone
  * leaving. Their conversations with their model there go with them (the
- * database cascades).
+ * database cascades), and so do the places they were named on the group's
+ * money. What they logged in its Wealth stays, as a former member's,
+ * unless they leave with `deleteMyEntries`: then it goes too. Removing
+ * someone else ignores it.
  *
  * When the person leaving is the only one in the group, leaving deletes the
  * group (`deleteGroup`), and `confirm` must be the group's name, trimmed.
@@ -215,7 +215,10 @@ export function changeMember(db: Db, request: SpaceRequest & { memberId: string;
  * `confirm` is not its name; 409 `conflict` when the person leaving sent a
  * name but someone else is in the group.
  */
-export function removeMember(db: Db, request: SpaceRequest & { memberId: string; confirm?: string }): void {
+export function removeMember(
+  db: Db,
+  request: SpaceRequest & { memberId: string; confirm?: string; deleteMyEntries?: boolean },
+): void {
   const { userId, spaceId, memberId } = request;
   db.transaction(() => {
     const caller = membershipOf(db, userId, spaceId);
@@ -254,6 +257,8 @@ export function removeMember(db: Db, request: SpaceRequest & { memberId: string;
     keepingAnOwner(() =>
       db.prepare("DELETE FROM space_members WHERE space_id = ? AND user_id = ?").run(spaceId, memberId),
     );
+    // What they logged in the group's Wealth stays with it, as a former member's, unless they take it.
+    if (leaving && request.deleteMyEntries === true) deleteEntriesBy(db, { spaceId, userId });
   }).immediate();
 }
 
@@ -264,20 +269,19 @@ function aloneIn(db: Db, spaceId: string): boolean {
 }
 
 /**
- * Deletes a group and everything in it, for good: what it holds of the
- * deleted apps' data, rows and settings first, since the database refuses to
- * drop an install while it has either, then the installs, whose cascades
- * take who could use them; the pending invitations, with the right onto the
- * server of an address whose last invitation that was (as
- * `withdrawInvitation`); then the space, whose cascades take its members,
- * and with them their conversations, and what it held. The caller holds an
- * immediate transaction and has checked that the person asking may do
- * this. Never for a personal space.
+ * Deletes a group and everything in it, for good: its metrics with their
+ * entries, budgets and the people named on them, which no cascade from the
+ * space reaches, on purpose (src/numbers/store.ts); the pending
+ * invitations, with the right onto the server of an address whose last
+ * invitation that was (as `withdrawInvitation`); then the space, whose
+ * cascades take its members, and with them their conversations, and what
+ * moves of Money's data into it did. A group never has GitHub Trending,
+ * which is in personal spaces alone. The caller holds an immediate
+ * transaction and has checked that the person asking may do this. Never
+ * for a personal space.
  */
 function deleteGroup(db: Db, spaceId: string): void {
-  db.prepare("DELETE FROM app_rows WHERE space_id = ?").run(spaceId);
-  db.prepare("DELETE FROM app_settings WHERE space_id = ?").run(spaceId);
-  db.prepare("DELETE FROM space_apps WHERE space_id = ?").run(spaceId);
+  deleteGroupMetrics(db, spaceId);
 
   const invited = db.prepare("SELECT email FROM space_invitations WHERE space_id = ?").all(spaceId) as { email: string }[];
   db.prepare("DELETE FROM space_invitations WHERE space_id = ?").run(spaceId);
@@ -314,8 +318,8 @@ export function withdrawInvitation(db: Db, request: SpaceRequest & { email: stri
 
 /**
  * Everyone in a group and everyone invited to it, as its owners see them,
- * and how many rows of Money's it holds, which deleting it deletes too
- * (`SpacePeople`).
+ * and how many metrics it holds, which deleting it deletes too with their
+ * history (`SpacePeople`).
  *
  * Throws a Refusal: 404, 403 and 409 as `requireGroupOwner`.
  */
@@ -324,27 +328,18 @@ export function listPeople(db: Db, request: SpaceRequest): SpacePeople {
   return db
     .transaction((): SpacePeople => {
       requireGroupOwner(db, request, "Listing a group's people with their addresses");
-      const { n } = db
-        .prepare(
-          `SELECT count(*) AS n
-             FROM app_rows r
-             JOIN held_apps h ON h.space_id = r.space_id AND h.app_id = r.app_id
-            WHERE r.space_id = ? AND h.what = 'money'`,
-        )
-        .get(spaceId) as { n: number };
-      return { members: listMemberDetails(db, spaceId), invitations: listInvitations(db, spaceId), held: n };
+      return { members: listMemberDetails(db, spaceId), invitations: listInvitations(db, spaceId), metrics: countMetrics(db, spaceId) };
     })
     .deferred();
 }
 
 /**
  * Everyone in a space as its owners see them, in the order they joined, with
- * their email address, which the session does not tell other members.
- * `canAddApps` is false, for a page loaded before Hearth's apps were
- * deleted. The caller has checked that the person asking owns the space.
+ * their email address, which the session does not tell other members. The
+ * caller has checked that the person asking owns the space.
  */
 function listMemberDetails(db: Db, spaceId: string): SpaceMemberDetail[] {
-  const rows = db
+  return db
     .prepare(
       `SELECT u.id, u.name, u.email, m.role
          FROM space_members m
@@ -352,43 +347,17 @@ function listMemberDetails(db: Db, spaceId: string): SpaceMemberDetail[] {
         WHERE m.space_id = ?
         ORDER BY m.created_at, u.id`,
     )
-    .all(spaceId) as Omit<SpaceMemberDetail, "canAddApps">[];
-  return rows.map((row) => ({ ...row, canAddApps: false }));
+    .all(spaceId) as SpaceMemberDetail[];
 }
 
 /** The people invited to a space who have not arrived yet, oldest invitation first. The caller has checked who asks. */
 function listInvitations(db: Db, spaceId: string): SpaceInvitation[] {
-  const rows = db
+  return db
     .prepare(
       `SELECT email, role
          FROM space_invitations
         WHERE space_id = ?
         ORDER BY created_at, email`,
     )
-    .all(spaceId) as Omit<SpaceInvitation, "canAddApps">[];
-  return rows.map((row) => ({ ...row, canAddApps: false }));
-}
-
-/**
- * A person's spaces as the session lists them, each marked with what it
- * holds of the deleted apps' data (`Space.held`): "money" in any space that
- * holds Money's, for everyone in it, and "trending" in a personal space that
- * holds GitHub Trending's. A group's GitHub Trending, which does not come
- * back, is never named.
- */
-export function withHeld(db: Db, userId: string, spaces: readonly Space[]): Space[] {
-  const rows = db
-    .prepare(
-      `SELECT DISTINCT h.space_id AS spaceId, h.what
-         FROM space_members m
-         JOIN spaces s ON s.id = m.space_id
-         JOIN held_apps h ON h.space_id = m.space_id
-        WHERE m.user_id = ? AND (h.what = 'money' OR s.kind = 'personal')
-        ORDER BY h.space_id, h.what`,
-    )
-    .all(userId) as { spaceId: string; what: Held }[];
-  return spaces.map((space) => {
-    const held = rows.filter((row) => row.spaceId === space.id).map((row) => row.what);
-    return held.length === 0 ? space : { ...space, held };
-  });
+    .all(spaceId) as SpaceInvitation[];
 }

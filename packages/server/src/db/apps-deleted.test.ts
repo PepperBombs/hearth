@@ -12,7 +12,6 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { sessionSchema } from "@hearth/shared";
 import { describe, expect, it } from "vitest";
 import { as, testApp, testConfig } from "../testing";
 import { afterMigrating, migrate, openDatabase, type Db } from "./database";
@@ -249,7 +248,7 @@ describe("migration 11 on a server at migration 10", () => {
   it("holds Money's and GitHub Trending's installs by what each app is, and their rows untouched", () => {
     const db = before();
     const kept = heldRows(db);
-    expect(migrate(db).map((migration) => migration.id)).toEqual([APPS_DELETED]);
+    expect(migrate(db, upTo(APPS_DELETED)).map((migration) => migration.id)).toEqual([APPS_DELETED]);
 
     expect(all(db, "SELECT * FROM held_apps ORDER BY space_id, app_id")).toEqual(HELD);
     expect(heldRows(db)).toEqual(kept);
@@ -277,7 +276,7 @@ describe("migration 11 on a server at migration 10", () => {
     const untouched = ["users", "spaces", "invitations", "user_models", "chats"];
     const was = Object.fromEntries(untouched.map((table) => [table, all(db, `SELECT * FROM ${table} ORDER BY rowid`)]));
     const people = all(db, "SELECT space_id, user_id, role, created_at FROM space_members ORDER BY rowid");
-    migrate(db);
+    migrate(db, upTo(APPS_DELETED));
 
     for (const table of ["made_apps", "made_app_versions", "published_apps", "app_jobs", "app_prefs", "chat_confirmations"]) {
       expect(tables(db), table).not.toContain(table);
@@ -306,39 +305,34 @@ describe("migration 11 on a server at migration 10", () => {
     expect(() => migrate(db, upTo(10))).toThrow(/newer build/);
   });
 
-  it("gives the session what each space holds, and lets the only person in a group delete it with what it holds", async () => {
+  it("ends, after the later migrations, with each person's own GitHub Trending back, nothing held, and a group deleted with what it holds", async () => {
     const db = before();
     migrate(db);
     const { app, errors } = testApp({ db, config: testConfig() });
     const call = (who: string, path: string, init: RequestInit = {}) =>
       app.request(`http://hearth.example.com${path}`, { ...init, headers: as(who, init.body ? { "content-type": "application/json" } : {}) });
-    const held = async (who: string) =>
-      sessionSchema.parse(await (await call(who, "/api/session")).json()).spaces.map((space) => [space.id, space.held ?? []]);
-    // A group's GitHub Trending, which does not come back, is never named.
-    expect(await held("sam@example.com")).toEqual([
-      ["s-sam", ["money", "trending"]],
-      ["family", ["money"]],
-      ["flat", ["money"]],
+    // Migration 17 moved Lin's and Sam's GitHub Trending into their own spaces, and nothing of the family's; 18 dropped the rest.
+    expect(all(db, "SELECT space_id FROM github_spaces ORDER BY space_id")).toEqual([{ space_id: "s-lin" }, { space_id: "s-sam" }]);
+    // Their Hide rows here are markers, no owner/name GitHub could have given: skipped, and counted.
+    expect(all(db, "SELECT * FROM github_hidden")).toEqual([]);
+    expect(all(db, "SELECT space_id, source_app_id, json_extract(counts, '$.skipped') AS skipped FROM moves WHERE what = 'trending' ORDER BY space_id")).toEqual([
+      { space_id: "s-lin", source_app_id: "m-lintrend01", skipped: 1 },
+      { space_id: "s-sam", source_app_id: "m-samtrend01", skipped: 1 },
     ]);
-    expect(await held("lin@example.com")).toEqual([
-      ["s-lin", ["money", "trending"]],
-      ["family", ["money"]],
-    ]);
-    expect(await held("kim@example.com")).toEqual([
-      ["s-kim", ["money"]],
-      ["family", ["money"]],
-    ]);
-    // The people route counts Money's rows of the family, the copy's: its GitHub Trending's do not count.
-    expect(await (await call("sam@example.com", "/api/spaces/family/people")).json()).toMatchObject({ held: 1 });
+    for (const table of ["held_apps", "space_apps", "app_rows", "app_settings", "app_access"]) expect(tables(db), table).not.toContain(table);
+    // The session marks nothing as held any more.
+    const session = (await (await call("sam@example.com", "/api/session")).json()) as { spaces: Record<string, unknown>[] };
+    expect(session.spaces.map((space) => space["id"])).toEqual(["s-sam", "family", "flat"]);
+    expect(session.spaces.filter((space) => "held" in space)).toEqual([]);
+    // The people route counts the family's metrics: the account its copy of Money held.
+    expect(await (await call("sam@example.com", "/api/spaces/family/people")).json()).toMatchObject({ metrics: 1 });
 
-    const others = heldRows(db);
     const response = await call("sam@example.com", "/api/spaces/flat/members/u-sam", { method: "DELETE", body: JSON.stringify({ confirm: "Flat" }) });
     expect(response.status).toBe(204);
-    for (const table of ["held_apps", "space_apps", "app_rows", "app_settings", "app_access", "space_members"]) {
+    for (const table of ["space_members", "metrics", "entries", "moves"]) {
       expect(all(db, `SELECT * FROM ${table} WHERE space_id = 'flat'`), table).toEqual([]);
     }
-    const notFlat = (rows: Record<string, unknown>[]) => rows.filter((row) => row["space_id"] !== "flat");
-    expect(heldRows(db)).toEqual(Object.fromEntries(Object.entries(others).map(([table, rows]) => [table, notFlat(rows)])));
+    expect(all(db, "SELECT count(*) AS n FROM metrics WHERE space_id = 'family'")).toEqual([{ n: 1 }]);
     expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -370,7 +364,7 @@ describe("the file, written anew after migration 11", () => {
 
     const db = openDatabase(path);
     try {
-      const applied = migrate(db);
+      const applied = migrate(db, upTo(APPS_DELETED));
       expect(applied.map((migration) => migration.id)).toEqual([APPS_DELETED]);
       expect(afterMigrating(db, applied)).toBe(true);
       // The server still open: the file and its log as they are now. Without the VACUUM, the text of a

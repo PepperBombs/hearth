@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { spaceSchema } from "@hearth/shared";
 import { testDatabase } from "../testing";
 import type { Db } from "./database";
-import { createUserWithPersonalSpace, listSpacesForUser, updatePreferences } from "./people";
+import { createUserWithPersonalSpace, findUserById, listSpacesForUser, updatePreferences } from "./people";
 
 describe("listSpacesForUser", () => {
   let db: Db;
@@ -54,7 +54,6 @@ describe("listSpacesForUser", () => {
       kind: "group",
       name: "Family",
       role: "member",
-      canAddApps: false,
       assistant: "none",
       members: [
         { id: sam, name: "Sam Example", role: "owner" },
@@ -66,15 +65,16 @@ describe("listSpacesForUser", () => {
     spaceSchema.extend({ members: spaceSchema.shape.members.element.strict().array() }).strict().parse(family);
   });
 
-  it("says that nobody may add apps, owners included, since Hearth has none", () => {
+  it("says nothing of adding apps, owners included, since Hearth has none", () => {
     group("family", "Family", "2026-02-01T00:00:00.000Z", [
       [sam, "owner"],
       [lin, "member"],
     ]);
-    const canAddApps = (userId: string) =>
-      listSpacesForUser(db, userId).map((space) => [space.kind, space.canAddApps]);
-    expect(canAddApps(sam)).toEqual([["personal", false], ["group", false]]);
-    expect(canAddApps(lin)).toEqual([["personal", false], ["group", false]]);
+    for (const userId of [sam, lin]) {
+      const spaces = listSpacesForUser(db, userId);
+      expect(spaces.map((space) => space.kind)).toEqual(["personal", "group"]);
+      for (const space of spaces) expect(Object.keys(space)).not.toContain("canAddApps");
+    }
   });
 
   it("shows nothing of a space the person is not in", () => {
@@ -90,5 +90,41 @@ describe("listSpacesForUser", () => {
     });
     expect(JSON.stringify(spaces)).not.toContain("Family");
     expect(JSON.stringify(spaces)).not.toContain("Sam Example");
+  });
+});
+
+describe("a person's own day, units and currency", () => {
+  let db: Db;
+
+  beforeEach(() => {
+    db = testDatabase();
+  });
+
+  it("start with no zone, metric units unless asked, no jin and no currency of their own", () => {
+    const lin = createUserWithPersonalSpace(db, { email: "lin@example.com", locale: "zh" });
+    const sam = createUserWithPersonalSpace(db, { email: "sam@example.com", locale: "en", units: "us" });
+    expect(lin).toMatchObject({ timeZone: null, units: "metric", jin: false, currency: null });
+    expect(findUserById(db, lin.id)).toEqual(lin);
+    expect(findUserById(db, sam.id)).toMatchObject({ timeZone: null, units: "us", jin: false, currency: null });
+  });
+
+  it("are kept as given, and only what is given changes", () => {
+    const lin = createUserWithPersonalSpace(db, { email: "lin@example.com", locale: "zh" }).id;
+    const kim = createUserWithPersonalSpace(db, { email: "kim@example.com", locale: "en" }).id;
+    expect(updatePreferences(db, lin, { timeZone: "Asia/Shanghai", jin: true, currency: "CNY" })).toMatchObject({
+      timeZone: "Asia/Shanghai",
+      units: "metric",
+      jin: true,
+      currency: "CNY",
+    });
+    expect(updatePreferences(db, lin, { units: "us", jin: false })).toMatchObject({
+      timeZone: "Asia/Shanghai",
+      units: "us",
+      jin: false,
+      currency: "CNY",
+    });
+    expect(updatePreferences(db, lin, {})).toMatchObject({ timeZone: "Asia/Shanghai", units: "us", jin: false, currency: "CNY" });
+    // Nobody else's.
+    expect(findUserById(db, kim)).toMatchObject({ timeZone: null, units: "metric", jin: false, currency: null });
   });
 });

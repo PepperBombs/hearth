@@ -33,7 +33,7 @@ says, and the routes ask it again.
 | Change a member | `PATCH /api/spaces/:spaceId/members/:userId` | Its owners: the member's role. |
 | Remove a member, or leave | `DELETE /api/spaces/:spaceId/members/:userId` | Its owners, or the member themselves. Its only member leaving deletes the group, once they send its name. |
 | Take an invitation back | `DELETE /api/spaces/:spaceId/invitations` | Its owners. |
-| See its people | `GET /api/spaces/:spaceId/people` | Its owners: every person with their address, the invitations, and how many of Money's rows it holds (`held`). 403 for a member, 404 for anyone else, 409 for a personal space. |
+| See its people | `GET /api/spaces/:spaceId/people` | Its owners: every person with their address, the invitations, and how many metrics it holds (`metrics`). 403 for a member, 404 for anyone else, 409 for a personal space. |
 
 - A group may have several owners and always keeps one: the database
   refuses to remove or demote the last, and the server answers `409`.
@@ -43,7 +43,9 @@ says, and the routes ask it again.
   transaction that creates them. Taking back an address's last invitation
   to a group takes back its invitation to the server too.
 - Someone who leaves, or is removed, loses their conversations with their
-  model there.
+  model there. What they logged in its Wealth stays with the group, shown
+  as a former member's, unless they leave with "Also delete the entries I
+  logged" (`deleteMyEntries`).
 - A personal space has no members to manage: nobody joins, leaves or
   renames it.
 
@@ -51,8 +53,41 @@ In the web app (`packages/web/src/groups`), Settings has a card for each
 group the person is in. Everyone sees its people and can leave it; its
 owners also rename it, add and invite people, manage each person in a
 dialog and take invitations back. When its only member leaves, the dialog
-says what goes with the group, Money's data among it, and wants its name
-typed.
+says what goes with the group, its metrics among it, and wants its name
+typed; when anyone else leaves, a tick offers to take what they logged in
+its Wealth along.
+
+## Numbers
+
+What a person logs is Hearth's own tables, `metrics` and `entries`, one
+entry per log, added up when read (`docs/quantified.md`, "Data model").
+Each person's metrics are in their personal space; a group keeps Wealth's
+kinds alone: its accounts, from step 6 of the plan, and its Spending and
+Income, from step 7. Wealth (`packages/server/src/wealth`, `/wealth` in the
+web app) is each space's accounts and net worth, and its spending and
+income over the month against Spending's budgets, never across spaces.
+
+- Who may see a number is decided in one place, `SEEN`
+  (`packages/server/src/numbers/seen.ts`), the one SQL fragment that reads
+  across spaces: every read of numbers for a person goes through it.
+- The SQL about numbers is in `packages/server/src/numbers` alone, every
+  statement named by its space; a test reads the source
+  (`src/numbers/seen.test.ts`).
+- In a person's own space they do everything; in a group, its owners define,
+  change and delete its metrics and choose who sees each (everyone, its
+  owners, or its owners and the people they name) and who logs it, and an
+  entry is changed or deleted by its writer or an owner. Anything outside a
+  person's reach answers 404, as what does not exist.
+- A day is the writer's own date, in their time zone, at most one day after
+  their today; values travel in their kind's stored unit, and the web app
+  converts them for the reader.
+
+GitHub Trending (`packages/server/src/github`, `/github` in the web app,
+from step 8) is a person's own lists of the new repositories on GitHub
+with the most stars, in their personal space alone: the server searches
+GitHub through its one way out to other hosts (`src/outbound.ts`) when
+they look, at most once an hour, and keeps the lists of the last search
+that went well whole. A group has none.
 
 ## Checks
 
