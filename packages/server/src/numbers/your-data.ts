@@ -9,9 +9,11 @@
  * ID; an entry moved to another day while the file is read may be in it
  * twice, or not at all, as a list read in pages is.
  *
- * Nothing in the file is changed from what was written: every word in it
- * is the person's own, in their own space, which no one else writes in.
- * "Delete all my numbers" is `deleteAllNumbers` in ./store.ts.
+ * Nothing in the file is changed from what was written, but that a field
+ * of words a spreadsheet would run as a formula has a "'" put before it
+ * (`csvText`): every word in it is the person's own, in their own space,
+ * which no one else writes in. "Delete all my numbers" is
+ * `deleteAllNumbers` in ./store.ts.
  */
 import { KINDS, NUMBERS_CSV_COLUMNS, type MetricKind } from "@hearth/shared";
 import type { Db } from "../db/database";
@@ -74,6 +76,19 @@ export function csvField(text: string): string {
   return NEEDS_QUOTES.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
+/** What a spreadsheet takes for the start of a formula: "=", "+", "-" or "@", or a tab or a carriage return. */
+const FORMULA_START = /^[=+\-@\t\r]/;
+
+/**
+ * A field of words the person wrote (a name, a label, a category, a note):
+ * as it is, or after a "'" when a spreadsheet would run it as a formula
+ * (OWASP, "CSV Injection"), so that "=1+2" or "-5 off" opened in one is
+ * shown as the words it is. Numbers are written as numbers.
+ */
+export function csvText(text: string): string {
+  return FORMULA_START.test(text) ? `'${text}` : text;
+}
+
 /** One line of the file, ended as RFC 4180 ends it. */
 export function csvLine(fields: readonly string[]): string {
   return `${fields.map(csvField).join(",")}\r\n`;
@@ -98,12 +113,12 @@ function lineOf(row: CsvRow): string {
   const fields: Record<(typeof NUMBERS_CSV_COLUMNS)[number], string> = {
     day: row.day,
     time: row.at ?? "",
-    metric: row.name ?? "",
+    metric: csvText(row.name ?? ""),
     kind: row.kind,
     value: money ? moneyText(row.value) : String(row.value),
-    unit,
-    category: row.tag ?? "",
-    note: row.note ?? "",
+    unit: csvText(unit),
+    category: csvText(row.tag ?? ""),
+    note: csvText(row.note ?? ""),
     source: row.source,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
@@ -119,29 +134,39 @@ function lineOf(row: CsvRow): string {
  * reader wants more. A page that cannot be read ends the file with an
  * error, so that a download cut short is never taken for a whole one, and
  * is told to `logError`.
+ *
+ * A page is read only when the reader asks for it (a high-water mark of
+ * 0), never ahead: so a page fails while it is asked for, and the server's
+ * writer (@hono/node-server) learns it from that read and cuts the
+ * connection off. A page read ahead that failed would be learned first as
+ * the end of the stream, and the answer ended there, as if whole, with a
+ * line "Error: \u2026" after the last entry.
  */
 export function numbersCsv(db: Db, looking: Looking, logError: (error: unknown) => void): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   let after = FROM_THE_START;
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(encoder.encode(`\uFEFF${csvLine(NUMBERS_CSV_COLUMNS)}`));
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        controller.enqueue(encoder.encode(`\uFEFF${csvLine(NUMBERS_CSV_COLUMNS)}`));
+      },
+      pull(controller) {
+        let rows: CsvRow[];
+        try {
+          rows = db.transaction(() => readPage(db, looking, after)).deferred();
+        } catch (error) {
+          logError(error);
+          controller.error(error);
+          return;
+        }
+        const last = rows.at(-1);
+        if (last) {
+          controller.enqueue(encoder.encode(rows.map(lineOf).join("")));
+          after = { day: last.day, createdAt: last.createdAt, id: last.id };
+        }
+        if (rows.length < MAX_ENTRIES_READ) controller.close();
+      },
     },
-    pull(controller) {
-      let rows: CsvRow[];
-      try {
-        rows = db.transaction(() => readPage(db, looking, after)).deferred();
-      } catch (error) {
-        logError(error);
-        controller.error(error);
-        return;
-      }
-      const last = rows.at(-1);
-      if (last) {
-        controller.enqueue(encoder.encode(rows.map(lineOf).join("")));
-        after = { day: last.day, createdAt: last.createdAt, id: last.id };
-      }
-      if (rows.length < MAX_ENTRIES_READ) controller.close();
-    },
-  });
+    { highWaterMark: 0 },
+  );
 }

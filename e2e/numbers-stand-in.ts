@@ -346,11 +346,12 @@ const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  * mark and the line of columns (`NUMBERS_CSV_COLUMNS`), then every entry of
  * these metrics, the oldest day first, then as written, one line each, as
  * RFC 4180 writes them; money in its currency's own units, with two
- * decimals.
+ * decimals; a "'" before words a spreadsheet would run as a formula.
  */
 export function numbersFileOf(metrics: readonly Metric[], entries: Readonly<Record<string, readonly Entry[]>>): string {
   const field = (text: string) => (/[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
   const line = (fields: readonly string[]) => `${fields.map(field).join(",")}\r\n`;
+  const words = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
   const money = (cents: number) => {
     const whole = Math.round(Math.abs(cents));
     return `${cents < 0 && whole > 0 ? "-" : ""}${Math.floor(whole / 100)}.${String(whole % 100).padStart(2, "0")}`;
@@ -364,12 +365,12 @@ export function numbersFileOf(metrics: readonly Metric[], entries: Readonly<Reco
     const fields: Record<(typeof NUMBERS_CSV_COLUMNS)[number], string> = {
       day: entry.day,
       time: entry.at ?? "",
-      metric: metric.name ?? "",
+      metric: words(metric.name ?? ""),
       kind: metric.kind,
       value: isMoney ? money(entry.value) : String(entry.value),
-      unit,
-      category: entry.tag ?? "",
-      note: entry.note ?? "",
+      unit: words(unit),
+      category: words(entry.tag ?? ""),
+      note: words(entry.note ?? ""),
       source: entry.source,
       created_at: entry.createdAt,
       updated_at: entry.updatedAt,

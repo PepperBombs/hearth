@@ -10,15 +10,17 @@
  * anything of hers is in seen.test.ts. Sample people and numbers only.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { serve, type ServerType } from "@hono/node-server";
 import { MAX_REST_RUNS, NUMBERS_CSV_COLUMNS } from "@hearth/shared";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate, openDatabase, type Db } from "../db/database";
 import { KIM, LIN, NOA, SAM } from "../test-world";
 import { MAX_ENTRIES_READ } from "./store";
 import { expectRefusal, numbersWorld, type NumbersWorld } from "./test-numbers";
-import { csvField, csvLine, moneyText } from "./your-data";
+import { csvField, csvLine, csvText, moneyText } from "./your-data";
 
 /** Reads CSV as RFC 4180 writes it: between double quotes, a field may hold commas, doubled quotes and line breaks. */
 function parseCsv(text: string): string[][] {
@@ -72,9 +74,16 @@ describe("the file of one's numbers, field by field", () => {
     expect(csvField('say "hi"')).toBe('"say ""hi"""');
     expect(csvField("one\ntwo")).toBe('"one\ntwo"');
     expect(csvField("one\rtwo")).toBe('"one\rtwo"');
-    // Nothing is changed but that: what the person wrote is what they get back.
+    // Quoting changes nothing but that: a field a spreadsheet would run is csvText's.
     expect(csvField("=1+2")).toBe("=1+2");
     expect(csvLine(["a", "b,c", ""])).toBe('a,"b,c",\r\n');
+  });
+
+  it("puts a ' before words that a spreadsheet would run as a formula, and before nothing else", () => {
+    for (const text of ["=1+2", '=HYPERLINK("https://example.com","x")', "+1 lap", "-5 off", "-", "@SUM(A1:A2)", "\t=1+2", "\r=1+2"]) {
+      expect(csvText(text)).toBe(`'${text}`);
+    }
+    for (const text of ["", "Sleep", "喝水", "1+2", "a=b", "'=1+2", "＝1+2", "(=1)"]) expect(csvText(text)).toBe(text);
   });
 
   it("writes cents and fen in their currency's units, with two decimals, exactly", () => {
@@ -206,6 +215,34 @@ describe("Download my numbers", () => {
     expect(lines.map((fields) => fields[11])).toEqual([entry.id]);
   });
 
+  it("puts a ' before a name, a label, a category or a note that a spreadsheet would run as a formula, and leaves numbers as numbers", async () => {
+    minutes = 0;
+    const own = await w.define(LIN, w.linsSpace, { kind: "own", name: "=SUM(A1:A9)", unit: "@cups" });
+    const spending = await w.define(LIN, w.linsSpace, { kind: "spending" });
+    const cash = await w.define(LIN, w.linsSpace, { kind: "balance", name: "-Cash", currency: "CNY" });
+    const glass = await logged(LIN, w.linsSpace, own, { key: "o1", day: "2026-11-29", value: -3, note: '=HYPERLINK("https://example.com","x")' });
+    const tip = await logged(LIN, w.linsSpace, spending, { key: "s1", day: "2026-11-30", value: 1250, currency: "USD", tag: "+tip", note: "-5 off" });
+    const balance = await logged(LIN, w.linsSpace, cash, { key: "c1", day: "2026-12-01", value: -1250, note: "@bank" });
+
+    const text = await (await w.call(LIN, "GET", "/api/me/numbers.csv")).text();
+    const [, ...lines] = parseCsv(text);
+    const line = (entry: { id: string; createdAt: string; updatedAt: string }, metricId: string, fields: string[]) => [
+      ...fields,
+      "hand",
+      entry.createdAt,
+      entry.updatedAt,
+      entry.id,
+      metricId,
+    ];
+    expect(lines).toEqual([
+      line(glass, own, ["2026-11-29", "", "'=SUM(A1:A9)", "own", "-3", "'@cups", "", '\'=HYPERLINK("https://example.com","x")']),
+      line(tip, spending, ["2026-11-30", "", "", "spending", "12.50", "USD", "'+tip", "'-5 off"]),
+      line(balance, cash, ["2026-12-01", "", "'-Cash", "balance", "-12.50", "CNY", "", "'@bank"]),
+    ]);
+    // A cell's first character is its field's first: the ' goes inside the quotes of a quoted field.
+    expect(text).toContain(',"\'=HYPERLINK(""https://example.com"",""x"")",');
+  });
+
   /** Writes `count` entries of a metric of the person's own space at once, one each third of a day, in the order of their IDs. */
   const fill = (spaceId: string, userId: string, metricId: string, count: number) => {
     const insert = w.db.prepare(
@@ -261,13 +298,54 @@ describe("Download my numbers", () => {
     const response = await w.call(LIN, "GET", "/api/me/numbers.csv");
     if (!response.body) throw new Error("The file came with no body.");
     const reader = response.body.getReader();
-    // The line of columns: reading it has the first page read.
+    // The line of columns, then the first page: a page is read when it is asked for.
+    expect((await reader.read()).done).toBe(false);
     expect((await reader.read()).done).toBe(false);
     // The database goes away before the second page is read.
     w.db.close();
-    expect((await reader.read()).done).toBe(false);
     await expect(reader.read()).rejects.toThrow();
     expect(w.errors).toHaveLength(1);
+  });
+
+  it("over a real connection, comes whole, and is cut off when any page cannot be read, never ended as if whole", async () => {
+    const steps = await w.define(LIN, w.linsSpace, { kind: "steps" });
+    const ids = fill(w.linsSpace, w.lin.id, steps, 2 * MAX_ENTRIES_READ + 1);
+    // The file's query fails the time it is asked for the page `failing`; 0 is none.
+    const prepare = w.db.prepare.bind(w.db);
+    let asked = 0;
+    let failing = 0;
+    vi.spyOn(w.db, "prepare").mockImplementation((sql) => {
+      if (sql.includes("ORDER BY e.day, e.created_at, e.id")) {
+        asked += 1;
+        if (asked === failing) throw new Error("disk I/O error (sample)");
+      }
+      return prepare(sql);
+    });
+    // @hono/node-server prints an answer it could not finish, besides what Hearth tells its own log.
+    const printed = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let server: ServerType | undefined;
+    try {
+      const { port } = await new Promise<AddressInfo>((resolve) => {
+        server = serve({ fetch: w.app.fetch, hostname: "127.0.0.1", port: 0 }, resolve);
+      });
+      const download = async (page: number) => {
+        asked = 0;
+        failing = page;
+        const response = await fetch(`http://127.0.0.1:${port}/api/me/numbers.csv`, { headers: { "x-test-identity": LIN } });
+        return response.text();
+      };
+      const [columns, ...lines] = parseCsv(await download(0));
+      expect(columns).toEqual([...NUMBERS_CSV_COLUMNS]);
+      expect(lines.map((fields) => fields[11])).toEqual(ids);
+      expect(w.errors).toEqual([]);
+      // The first page, the second, and one after: @hono/node-server reads ahead of what it sends, and once
+      // took a file that failed there for a whole one, and once ended it with a line "Error: …".
+      for (const page of [1, 2, 3]) await expect(download(page)).rejects.toThrow();
+    } finally {
+      await new Promise((resolve) => (server ? server.close(resolve) : resolve(undefined)));
+      printed.mockRestore();
+    }
+    expect(w.errors).toHaveLength(3);
   });
 });
 
@@ -526,5 +604,26 @@ describe("Delete all my numbers, in the database's file", () => {
     expect(log?.length).toBe(0);
     expect(file?.includes(SAMS)).toBe(true);
     expect(file?.includes(FAMILY)).toBe(true);
+  });
+
+  it("tells the server's log when another reader of the database keeps the checkpoint from finishing, and the deletion stands", async () => {
+    const notes = await w.define(LIN, w.linsSpace, { kind: "own", name: "Notes", unit: "pages" });
+    await w.log(LIN, w.linsSpace, notes, { key: "n1", day: "2026-11-30", value: 12 });
+    // Another connection in the middle of a read, as the deploy's copy of the database (VACUUM INTO) is, holds the
+    // log: the checkpoint cannot write it all back and empty it. It waits busy_timeout for that, here not at all.
+    const reader = openDatabase(join(folder, "hearth.db"));
+    reader.prepare("BEGIN").run();
+    expect(reader.prepare("SELECT count(*) AS n FROM entries").get()).toEqual({ n: 1 });
+    db.pragma("busy_timeout = 0");
+    try {
+      expect((await deleteAll(LIN, { confirm: true })).status).toBe(204);
+    } finally {
+      reader.prepare("COMMIT").run();
+      reader.close();
+    }
+    expect(w.errors).toHaveLength(1);
+    expect(String(w.errors[0])).toContain("checkpoint");
+    expect(db.prepare("SELECT count(*) AS n FROM entries WHERE space_id = ?").get(w.linsSpace)).toEqual({ n: 0 });
+    expect(db.prepare("SELECT count(*) AS n FROM metrics WHERE space_id = ?").get(w.linsSpace)).toEqual({ n: 0 });
   });
 });

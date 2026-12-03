@@ -1458,7 +1458,10 @@ export type Today = z.infer<typeof todaySchema>;
  * person's own space, one line each, as CSV (RFC 4180: lines end with
  * CRLF, and a field that holds a comma, a double quote or a line break is
  * put between double quotes, each quote in it doubled), in UTF-8 after a
- * byte order mark, so that a spreadsheet reads Chinese as written. The
+ * byte order mark, so that a spreadsheet reads Chinese as written. A
+ * name, label, category or note that a spreadsheet would run as a formula
+ * (one that starts with "=", "+", "-" or "@", a tab or a carriage return)
+ * has a "'" put before it, so that it is shown as written. The
  * oldest day comes first, and a day's entries as they were written. It is
  * sent as it is read, as an attachment named by `numbersCsvName`.
  *

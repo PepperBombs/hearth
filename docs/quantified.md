@@ -2677,13 +2677,18 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
   mark, so that a spreadsheet reads Chinese, lines ended `\r\n`, fields
   quoted as RFC 4180 says, each value in its kind's stored unit and money
   in its currency's own with two decimals (`12.50`, `USD`), never cents.
-  Nothing in it is changed from what was written: every word is the
-  person's own, from their own space. It is named
-  `hearth-numbers-<their today>.csv`, by their zone. "Streamed" is a page
-  of 1000 entries at a time, each read in a transaction of its own, so a
-  long file holds nothing between two pages; a page that cannot be read
-  cuts the file off, never ending it as if whole, and the page says "Your
-  numbers could not be downloaded. Try again." / "无法下载你的数据，请重试。".
+  Nothing in it is changed from what was written, every word being the
+  person's own, from their own space, but that a name, label, category or
+  note a spreadsheet would run as a formula, one that starts with `=`,
+  `+`, `-` or `@` (or a tab or a carriage return), has a `'` put before
+  it, as OWASP advises, so that it is shown as written (the text above
+  was silent). It is named `hearth-numbers-<their today>.csv`, by their
+  zone. "Streamed" is a page of 1000 entries at a time, each read in a
+  transaction of its own when the answer asks for it, never ahead, and
+  sent chunked from the first line, so a long file holds nothing between
+  two pages; a page that cannot be read cuts the connection off, never
+  ending the file as if whole, and the page says "Your numbers could not
+  be downloaded. Try again." / "无法下载你的数据，请重试。".
   The page reads the file whole, through the request every call makes,
   before the browser saves it.
 - The deletion takes `{ confirm: true }`, else 409 `confirm_required` at
@@ -2696,7 +2701,9 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
   logged in a group stay. A checkpoint follows (`wal_checkpoint(TRUNCATE)`):
   `secure_delete` overwrites what it deletes in the pages it writes to the
   log, while the file keeps their older copies until a checkpoint writes
-  them back; one that fails is logged, and the deletion stands.
+  them back; one that fails is logged, and so is one that another reader
+  of the database (the deploy's copy of it) keeps from finishing, which
+  SQLite answers as busy rather than as an error; the deletion stands.
 - Its dialog, "Delete all your numbers?" / "删除你的所有数据？", says what
   goes and what it does not reach, as "Deleting, and what it does not
   reach" lists it: what they logged in a group's Wealth, which stays with

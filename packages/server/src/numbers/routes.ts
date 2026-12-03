@@ -511,6 +511,10 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
     return c.body(numbersCsv(db, { viewer: user.id, spaceId }, logError), 200, {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${name}"`,
+      // Sent in chunks from its first line. Without this, @hono/node-server reads the start of an answer before
+      // it sends it, takes a stream that fails there for one that ended, and sends what it read with a length:
+      // a file whose first page could not be read would arrive as if whole.
+      "Transfer-Encoding": "chunked",
     });
   });
 
@@ -524,9 +528,18 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
     db.transaction(() => deleteAllNumbers(db, { spaceId: ownSpace(viewer), userId: viewer })).immediate();
     // secure_delete has overwritten what was deleted in the pages written to the log; written back to the file now,
     // they replace its older copies there, and the log is emptied, rather than at the next automatic checkpoint.
-    // The numbers are deleted either way: a checkpoint that fails is told, and the next one does its work.
+    // The numbers are deleted either way: a checkpoint that fails is told, and the next one does its work. One that
+    // another reader of the database (the deploy's copy of it) kept from finishing fails without an error, as busy.
     try {
-      db.pragma("wal_checkpoint(TRUNCATE)");
+      const [done] = db.pragma("wal_checkpoint(TRUNCATE)") as { busy: number; log: number; checkpointed: number }[];
+      if (done?.busy) {
+        logError(
+          new Error(
+            `The checkpoint after "Delete all my numbers" could not finish while another reader held the log ` +
+              `(${done.checkpointed} of ${done.log} pages written back); the next checkpoint does its work.`,
+          ),
+        );
+      }
     } catch (error) {
       logError(error);
     }
