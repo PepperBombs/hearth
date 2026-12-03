@@ -2132,13 +2132,16 @@ of date:
   (read from 1900-01-01); bars for a kind whose days add up, a line for
   any other. "On target" counts days for a target per day, and the weeks
   or months of a target per week or month, read again by them over the
-  span. The entries are the span's, newest first, at most the route's
-  1,000. "Change" opens "Change the entry" / "修改记录" at what it holds
-  and sends only what changed; "Delete" takes an entry away at once and
-  says "Deleted." / "已删除。", since it is logged again in two taps. The
-  settings save with a status line of their own, then "Archive" and
-  "Delete with its history", which asks again. An account's page says its
-  balances are kept on Wealth, and opens it.
+  span; the week or month in progress counts once it has met its target,
+  and not as missed while it goes on, as a streak skips it. A target where
+  neither way is better is "Neither way is better" / "无所谓高低", which
+  nothing meets or misses. The entries are the span's, newest first, at
+  most the route's 1,000. "Change" opens "Change the entry" / "修改记录"
+  at what it holds and sends only what changed; "Delete" takes an entry
+  away at once and says "Deleted." / "已删除。", since it is logged again
+  in two taps. The settings save with a status line of their own, then
+  "Archive" and "Delete with its history", which asks again. An account's
+  page says its balances are kept on Wealth, and opens it.
 - Spending's and Income's page is a month at a time, back to earlier ones
   (`month` on `GET .../wealth`): what was spent or earned, "By category",
   and for Spending each category against its "Budget". Budgets keep no

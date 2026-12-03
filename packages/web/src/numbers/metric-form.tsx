@@ -429,12 +429,14 @@ export function MetricSettings({ space, metric, onDeleted }: MetricSettingsProps
           <Button
             size="sm"
             disabled={archive.isPending}
-            onClick={() =>
+            onClick={() => {
+              // What the last change said goes first, as when saving: a live region speaks only when its words change.
+              setMessage(null);
               archive.mutate(!archived, {
                 onSuccess: () => onSaved(archived ? "metric.unarchivedDone" : "metric.archivedDone"),
                 onError: failed,
-              })
-            }
+              });
+            }}
           >
             {archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
             {t(archived ? "metric.unarchive" : "metric.archive")}

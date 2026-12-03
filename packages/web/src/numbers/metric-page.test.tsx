@@ -53,6 +53,7 @@ const STEPS = metricOf("k-steps00001", "steps", { target: 70_000, targetPer: "we
 const SPENDING = metricOf("k-spend00001", "spending", { better: "lower", position: 2 });
 const CHECKING = metricOf("k-check00001", "balance", { name: "Everyday checking", daily: "last", currency: "USD", account: "checking", position: 3 });
 const GROCERIES = metricOf("k-groce00001", "spending", { name: "Family groceries", better: "lower" });
+const INCOME = metricOf("k-incom00001", "income", { better: "higher", position: 4 });
 
 /** Sam's today: 2 December 2026, a Wednesday, in UTC. */
 const TODAY = "2026-12-02";
@@ -161,6 +162,8 @@ class Server {
   readonly answers = new Map<string, unknown>();
   metrics: Record<string, Metric[]> = { [PERSONAL]: [SLEEP, STEPS, SPENDING, CHECKING], [FAMILY]: [GROCERIES] };
   entries: Entry[] = [];
+  /** How many changes to a metric are turned down before one is made. */
+  refuseMetrics = 0;
 
   constructor(readonly session: Session) {}
 
@@ -195,6 +198,10 @@ class Server {
       return new Response(null, { status: 204 });
     }
     const metric = /^metrics\/([^/]+)$/.exec(rest);
+    if (metric && method === "PATCH" && this.refuseMetrics > 0) {
+      this.refuseMetrics -= 1;
+      return json({ error: { code: "internal", message: "Sample failure" } }, 500);
+    }
     if (metric && method === "PATCH") {
       const patch = JSON.parse(String(init.body)) as { archived?: boolean };
       this.metrics[spaceId] = (this.metrics[spaceId] ?? []).map((kept) =>
@@ -349,8 +356,9 @@ describe("a metric's page", () => {
   it("counts the weeks on target of a target per week, and its streak in weeks", async () => {
     const server = start(`/trends/${PERSONAL}/${STEPS.id}`, sessionWith(), (server) => {
       server.days(PERSONAL, STEPS, days("day", "2026-11-03", TODAY, [period("2026-12-01", 9000, null)], { summary: { average: 9000, days: 1, daysMet: null }, streak: { per: "week", current: 2, best: 3 } }));
+      // This week, to Sunday, has not met its target yet, as the server says of it (`met` false): it is not missed till it ends.
       server.days(PERSONAL, STEPS, {
-        ...days("week", "2026-11-02", "2026-12-06", [period("2026-11-09", 72000, true), period("2026-11-16", 50000, false), period("2026-11-23", 71000, true), period("2026-11-30", 9000, null)]),
+        ...days("week", "2026-11-02", "2026-12-06", [period("2026-11-09", 72000, true), period("2026-11-16", 50000, false), period("2026-11-23", 71000, true), period("2026-11-30", 9000, false)]),
         from: "2026-11-03",
       });
     });
@@ -360,6 +368,47 @@ describe("a metric's page", () => {
     expect(image.querySelector("[data-target]")).toBeNull();
     await waitFor(async () => expect(await stats()).toEqual(["Average: 9,000 steps", "On target: 2 of 3 weeks", "Current streak: 2 weeks", "Best streak: 3 weeks"]));
     expect(server.requests).toContain(`GET /api/spaces/${PERSONAL}/metrics/${STEPS.id}/days?from=2026-11-03&to=${TODAY}&by=week`);
+  });
+
+  it("counts the month it is in once it has met its target, and not as missed before", async () => {
+    const STUDY = metricOf("k-study00001", "study", { target: 1200, targetPer: "month", position: 4 });
+    const month = (met: boolean) => ({
+      ...days("month", "2026-11-01", "2026-12-31", [period("2026-11-01", 1000, false), period("2026-12-01", met ? 1300 : 300, met)]),
+      from: "2026-11-03",
+    });
+    const server = start(`/trends/${PERSONAL}/${STUDY.id}`, sessionWith(), (server) => {
+      server.metrics[PERSONAL] = [...(server.metrics[PERSONAL] ?? []), STUDY];
+      server.days(PERSONAL, STUDY, days("day", "2026-11-03", TODAY, [period("2026-11-20", 1000, null), period("2026-12-01", 300, null)], { summary: { average: 650, days: 2, daysMet: null }, streak: { per: "month", current: 0, best: 0 } }));
+      server.days(PERSONAL, STUDY, month(false));
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Study" })).toBeTruthy();
+    // December, still going on, has not met its target yet: November alone is counted.
+    await waitFor(async () => expect((await stats())[1]).toBe("On target: 0 of 1 month"));
+    // Met, it counts.
+    server.days(PERSONAL, STUDY, month(true));
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    await waitFor(async () => expect((await stats())[1]).toBe("On target: 1 of 2 months"));
+  });
+
+  it("does not say a target set where neither way is better is none", async () => {
+    const WEIGHT = metricOf("k-weight0001", "weight", { daily: "last", better: "neither", target: 70, position: 4 });
+    start(`/trends/${PERSONAL}/${WEIGHT.id}`, sessionWith(), (server) => {
+      server.metrics[PERSONAL] = [...(server.metrics[PERSONAL] ?? []), WEIGHT];
+      server.days(PERSONAL, WEIGHT, days("day", "2026-11-03", TODAY, [period("2026-11-20", 71.2, null), period("2026-12-01", 70.6, null)], { summary: { average: 70.9, days: 2, daysMet: null } }));
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Weight" })).toBeTruthy();
+    // Its dashed line is on the chart, and Today's tile says "Target 70 kg a day": it has one, which nothing meets or misses.
+    await waitFor(async () => expect((await stats())[1]).toBe("On target: Neither way is better"));
+  });
+
+  it("says None yet of a span that holds nothing, not none of none", async () => {
+    start(`/trends/${PERSONAL}/${SLEEP.id}`, sessionWith(), (server) => {
+      // A target per day: the server counts the days met of no days, 0.
+      server.days(PERSONAL, SLEEP, days("day", "2026-11-03", TODAY, [], { summary: { average: null, days: 0, daysMet: 0 } }));
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Sleep" })).toBeTruthy();
+    await waitFor(async () => expect(await stats()).toEqual(["Average: None yet", "On target: None yet", "Current streak: 0 days", "Best streak: 0 days"]));
   });
 
   it("changes an entry's value and its day, and deletes one", async () => {
@@ -399,6 +448,35 @@ describe("a metric's page", () => {
     expect(document.activeElement).toBe(heading);
   });
 
+  it("says what came of each change to an entry, also the same words twice, which a live region speaks only when they change", async () => {
+    const server = start(`/trends/${PERSONAL}/${SLEEP.id}`, sessionWith(), sleepServer);
+    const entries = await screen.findByTestId("metric-entries");
+    await within(entries).findByRole("button", { name: "Change the entry of Dec 2, 2026" });
+    const status = within(entries).getByRole("status");
+    for (const date of ["Dec 2, 2026", "Dec 1, 2026"]) {
+      fireEvent.click(within(entries).getByRole("button", { name: `Change the entry of ${date}` }));
+      const dialog = await screen.findByRole("dialog", { name: "Change the entry" });
+      expect(status.textContent).toBe("");
+      fireEvent.change(within(dialog).getByLabelText("Hours"), { target: { value: "7.5" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(status.textContent).toBe("Saved."));
+    }
+    for (const date of ["Dec 2, 2026", "Dec 1, 2026"]) {
+      const remove = within(entries).getByRole("button", { name: `Delete the entry of ${date}` });
+      await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+      fireEvent.click(remove);
+      expect(status.textContent).toBe("");
+      await waitFor(() => expect(status.textContent).toBe("Deleted."));
+    }
+    expect(server.sent).toEqual([
+      `PATCH /api/spaces/${PERSONAL}/entries/e-0000000001 {"value":450}`,
+      `PATCH /api/spaces/${PERSONAL}/entries/e-0000000002 {"value":450}`,
+      `DELETE /api/spaces/${PERSONAL}/entries/e-0000000001`,
+      `DELETE /api/spaces/${PERSONAL}/entries/e-0000000002`,
+    ]);
+  });
+
   it("archives a metric, and deletes it with its history, back to Trends", async () => {
     const server = start(`/trends/${PERSONAL}/${SLEEP.id}`, sessionWith(), sleepServer);
     const settings = await screen.findByTestId("metric-settings");
@@ -413,6 +491,23 @@ describe("a metric's page", () => {
     fireEvent.click(within(settings).getByRole("button", { name: "Delete" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Trends" })).toBeTruthy();
     expect(server.sent[1]).toBe(`DELETE /api/spaces/${PERSONAL}/metrics/${SLEEP.id} {"confirm":"sleep"}`);
+  });
+
+  it("says an archiving turned down each time, also twice in a row", async () => {
+    const server = start(`/trends/${PERSONAL}/${SLEEP.id}`, sessionWith(), sleepServer);
+    server.refuseMetrics = 2;
+    const settings = await screen.findByTestId("metric-settings");
+    const archive = within(settings).getByRole("button", { name: "Archive" });
+    fireEvent.click(archive);
+    const status = await within(settings).findByText("That change was not made. The page now shows what is saved.");
+    await waitFor(() => expect(archive.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(archive);
+    expect(status.textContent).toBe("");
+    await waitFor(() => expect(status.textContent).toBe("That change was not made. The page now shows what is saved."));
+    expect(server.sent).toEqual([
+      `PATCH /api/spaces/${PERSONAL}/metrics/${SLEEP.id} {"archived":true}`,
+      `PATCH /api/spaces/${PERSONAL}/metrics/${SLEEP.id} {"archived":true}`,
+    ]);
   });
 
   it("says a metric is gone when it is not there", async () => {
@@ -486,6 +581,70 @@ describe("Spending's page", () => {
     expect(server.sent).toEqual([`PATCH /api/spaces/${PERSONAL}/entries/e-0000000011 {"value":5000,"currency":"CNY"}`]);
     expect(await within(entries).findByText("Saved.")).toBeTruthy();
     expect(await within(entries).findByText("CN¥50.00")).toBeTruthy();
+  });
+
+  it("says what came of each change to a month's entry, also the same words twice", async () => {
+    const server = start(`/trends/${PERSONAL}/${SPENDING.id}`, sessionWith(), (kept) => {
+      spendingServer(kept);
+      kept.entries.push(entryOf("e-0000000013", SPENDING, "2026-12-02", 3000, { currency: "USD", tag: "food" }));
+    });
+    const entries = await screen.findByTestId("metric-entries");
+    await within(entries).findByRole("button", { name: "Change the entry of Dec 2" });
+    const status = within(entries).getByRole("status");
+    for (const date of ["Dec 2", "Dec 1"]) {
+      fireEvent.click(within(entries).getByRole("button", { name: `Change the entry of ${date}` }));
+      const dialog = await screen.findByRole("dialog", { name: "Change the entry" });
+      expect(status.textContent).toBe("");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Chinese yuan" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(status.textContent).toBe("Saved."));
+    }
+    for (const date of ["Dec 2", "Dec 1"]) {
+      const remove = within(entries).getByRole("button", { name: `Delete the entry of ${date}` });
+      await waitFor(() => expect(remove.hasAttribute("disabled")).toBe(false));
+      fireEvent.click(remove);
+      expect(status.textContent).toBe("");
+      await waitFor(() => expect(status.textContent).toBe("Deleted."));
+    }
+    expect(server.sent).toHaveLength(4);
+
+    // Its settings, saved twice, say so under the entries each time.
+    for (const time of [1, 2]) {
+      fireEvent.click(within(screen.getByTestId("metric-settings")).getByRole("button", { name: "Change Spending" }));
+      const dialog = await screen.findByRole("dialog", { name: "Change Spending" });
+      expect(status.textContent).toBe("");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(status.textContent).toBe("Saved."));
+      expect(server.sent).toHaveLength(4 + time);
+    }
+  });
+
+  it("reads the month again once one of its entries is deleted, as Wealth does", async () => {
+    const server = start(`/trends/${PERSONAL}/${SPENDING.id}`, sessionWith(), spendingServer);
+    const month = await screen.findByTestId("metric-month");
+    expect(await within(month).findByText("$120.00")).toBeTruthy();
+    // What the server says of December once its entry of Dec 1 is gone.
+    server.answers.set(`/api/spaces/${PERSONAL}/wealth?range=3m`, wealthOf(DECEMBER, [{ ...spendingFlow(SPENDING), total: usd(7000) }]));
+    fireEvent.click(await within(screen.getByTestId("metric-entries")).findByRole("button", { name: "Delete the entry of Dec 1" }));
+    expect(await within(month).findByText("$70.00")).toBeTruthy();
+  });
+
+  it.each([
+    ["en", "Earned", "Salary"],
+    ["zh", "收入", "工资"],
+  ] as const)("says what an Income brought in over the month (%s)", async (locale, earned, salary) => {
+    start(`/trends/${PERSONAL}/${INCOME.id}`, sessionWith({ locale }), (server) => {
+      server.metrics[PERSONAL] = [...(server.metrics[PERSONAL] ?? []), INCOME];
+      const flow: MonthFlow = { metric: INCOME, total: usd(500000), categories: [{ category: "salary", spent: usd(500000), budget: null }], budgets: null, outside: null };
+      server.answers.set(`/api/spaces/${PERSONAL}/wealth?range=3m`, wealthOf(DECEMBER, [flow]));
+    });
+    const month = await screen.findByTestId("metric-month");
+    const term = await within(month).findByRole("term");
+    expect(term.textContent).toBe(earned);
+    expect(term.nextElementSibling?.textContent).toContain("5,000.00");
+    expect(within(within(month).getByRole("region", { name: locale === "en" ? "By category" : "按类别" })).getByRole("listitem").textContent).toContain(salary);
   });
 
   it("lets a member of a group change only what they logged, and leads back to the group's Wealth", async () => {

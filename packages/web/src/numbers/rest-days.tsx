@@ -94,7 +94,10 @@ export function RestDaysCard({ own }: { own: Space }) {
     });
   };
 
-  const takeAway = (run: RestDay) =>
+  // What the last change said goes first, as when adding: a live region speaks only when its words change, and
+  // "Rest days removed." is said again for the next run taken away.
+  const takeAway = (run: RestDay) => {
+    setSaid(null);
     remove.mutate(run, {
       onSuccess: () => {
         setSaid({ key: "rest.removed", bad: false });
@@ -103,11 +106,14 @@ export function RestDaysCard({ own }: { own: Space }) {
       },
       onError: (error) => setSaid({ key: failureCode(error) === "network" ? "rest.failed" : "rest.refused", bad: true }),
     });
+  };
 
+  // A run for one metric names it once the metrics are read; until then, or when they cannot be, it says nothing
+  // of what it is for rather than "Every metric".
   const forWhat = (run: RestDay) => {
     if (run.metricId === null) return t("rest.every");
     const metric = all.find((candidate) => candidate.id === run.metricId);
-    return metric ? metricName(metric, t) : t("rest.every");
+    return metric ? metricName(metric, t) : null;
   };
 
   return (

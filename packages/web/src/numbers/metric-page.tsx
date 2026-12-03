@@ -45,7 +45,7 @@ import { accountName, categoryName, flowName, mayChange, nextDay } from "../weal
 import type { DaysAsked } from "./api";
 import { BarChart } from "./bar-chart";
 import type { ChartTarget } from "./chart";
-import { addDays, addMonths, monthOf, monthStart } from "./days";
+import { addDays, addMonths, monthOf, monthStart, weekdayOf } from "./days";
 import { chartLabels, chartSummary, chartTitle, dotsSummary, formatWeek, metricName, shownValues, type ShownValues } from "./describe";
 import { MoneyEntryDialog, NumberEntryDialog, type FlowMetric } from "./entry-dialog";
 import { LineChart } from "./line-chart";
@@ -239,6 +239,7 @@ function NumberMetricPage({ space, metric }: { space: Space; metric: NumberMetri
                 metric={metric}
                 values={values}
                 data={data}
+                today={today}
                 judged={judgedBy ? (judged.data?.by === judgedBy && !judged.isPlaceholderData ? judged.data.periods : null) : null}
               />
             </div>
@@ -314,19 +315,40 @@ function SpanChart({ metric, name, values, span, data, today }: { metric: Number
   );
 }
 
-/** "Average", "On target", "Current streak", "Best streak". */
-function Stats({ metric, values, data, judged }: { metric: NumberMetric; values: ShownValues; data: Days; judged: Days["periods"] | null }) {
+/**
+ * "Average", "On target", "Current streak", "Best streak". The week or month
+ * `today` is in counts on target once it has met its target, and not as
+ * missed while it goes on, as a streak skips it (docs/quantified.md,
+ * "Streaks and rest"): the server judges it by its value so far.
+ */
+function Stats({
+  metric,
+  values,
+  data,
+  today,
+  judged,
+}: {
+  metric: NumberMetric;
+  values: ShownValues;
+  data: Days;
+  /** The person's today. */
+  today: string;
+  judged: Days["periods"] | null;
+}) {
   const { t } = usePreferences();
   const { summary, streak } = data;
   const count = (per: Period, value: number) => (value === 1 ? t(COUNTS[per].one) : t(COUNTS[per].other, { count: value }));
   const metOf = (per: Period, met: number, of: number) => (of === 1 ? t(MET_OF[per].one, { met }) : t(MET_OF[per].other, { met, count: of }));
 
   let onTarget: string;
-  if (metric.target === null || metric.better === "neither") onTarget = t("metric.noTarget");
+  if (metric.target === null) onTarget = t("metric.noTarget");
+  // A target where neither way is better is a line to see, which nothing meets or misses.
+  else if (metric.better === "neither") onTarget = t("metric.notJudged");
   else if (metric.targetPer === "day") onTarget = summary.daysMet === null || summary.days === 0 ? t("metric.noneYet") : metOf("day", summary.daysMet, summary.days);
   else if (judged === null) onTarget = "…";
   else {
-    const counted = judged.filter((period) => period.met !== null);
+    const current = metric.targetPer === "week" ? addDays(today, -weekdayOf(today)) : monthStart(monthOf(today));
+    const counted = judged.filter((period) => period.met === true || (period.met === false && period.start !== current));
     onTarget = counted.length === 0 ? t("metric.noneYet") : metOf(metric.targetPer, counted.filter((period) => period.met).length, counted.length);
   }
 
@@ -390,7 +412,14 @@ function NumberEntries({ space, metric, values, from, today }: { space: Space; m
   const [said, setSaid] = useState<Said | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const remove = useMetricChange(space.id, (entry: Entry) => deleteEntry(space.id, entry.id));
-  const drop = (entry: Entry) =>
+  // Each change first takes away what the last one said, so that the same words said again are heard again: a
+  // live region speaks only when its words change.
+  const change = (entry: Entry) => {
+    setSaid(null);
+    setEditing(entry);
+  };
+  const drop = (entry: Entry) => {
+    setSaid(null);
     remove.mutate(entry, {
       onSuccess: () => {
         setSaid({ text: t("metric.entryDeleted"), bad: false });
@@ -399,6 +428,7 @@ function NumberEntries({ space, metric, values, from, today }: { space: Space; m
       },
       onError: (error) => setSaid({ text: t(failureCode(error) === "network" ? "metric.changeFailed" : "metric.changeRefused"), bad: true }),
     });
+  };
 
   return (
     <EntriesCard heading={heading} count={entries.data?.length ?? null}>
@@ -420,7 +450,7 @@ function NumberEntries({ space, metric, values, from, today }: { space: Space; m
                   </span>
                   {entry.note ? <span className="text-xs text-fg-3 [overflow-wrap:anywhere]">{entry.note}</span> : null}
                 </div>
-                <EntryButtons date={date} onChange={() => setEditing(entry)} onDelete={() => drop(entry)} busy={remove.isPending} />
+                <EntryButtons date={date} onChange={() => change(entry)} onDelete={() => drop(entry)} busy={remove.isPending} />
               </Row>
             );
           })}
@@ -564,7 +594,15 @@ function FlowMetricPage({ space, metric, back }: { space: Space; metric: FlowMet
           <Card data-testid="metric-settings">
             <CardHeader icon={<Settings2 size={16} aria-hidden="true" />} title={t("metric.settings")} />
             <div>
-              <Button size="sm" aria-haspopup="dialog" onClick={() => setSettings(true)}>
+              <Button
+                size="sm"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  // Its "Saved." is said under the entries, where what the last change said goes first.
+                  setSaid(null);
+                  setSettings(true);
+                }}
+              >
                 {t("wealth.changeNamed", { name })}
               </Button>
             </div>
@@ -664,7 +702,7 @@ function MoneyEntries({
   today: string;
   userId: string;
   said: Said | null;
-  onSaid: (said: Said) => void;
+  onSaid: (said: Said | null) => void;
 }) {
   const { t, locale } = usePreferences();
   const entries = useMetricEntries(space.id, metric.id, range);
@@ -676,7 +714,13 @@ function MoneyEntries({
     const member = space.members.find((person) => person.id === entry.createdBy);
     return member ? t("wealth.by", { name: member.name }) : t("wealth.formerMember");
   };
-  const drop = (entry: Entry) =>
+  // As NumberEntries: what the last change said goes first.
+  const change = (entry: Entry) => {
+    onSaid(null);
+    setEditing(entry);
+  };
+  const drop = (entry: Entry) => {
+    onSaid(null);
     remove.mutate(entry, {
       onSuccess: () => {
         onSaid({ text: t("metric.entryDeleted"), bad: false });
@@ -684,6 +728,7 @@ function MoneyEntries({
       },
       onError: (error) => onSaid({ text: t(failureCode(error) === "network" ? "metric.changeFailed" : "metric.changeRefused"), bad: true }),
     });
+  };
 
   return (
     <EntriesCard heading={heading} count={entries.data?.length ?? null} title={t("metric.monthEntries", { month })}>
@@ -708,7 +753,7 @@ function MoneyEntries({
                   </span>
                   {detail ? <span className="text-xs text-fg-3 [overflow-wrap:anywhere]">{detail}</span> : null}
                 </div>
-                {mayEdit(entry) ? <EntryButtons date={date} onChange={() => setEditing(entry)} onDelete={() => drop(entry)} busy={remove.isPending} /> : null}
+                {mayEdit(entry) ? <EntryButtons date={date} onChange={() => change(entry)} onDelete={() => drop(entry)} busy={remove.isPending} /> : null}
               </Row>
             );
           })}

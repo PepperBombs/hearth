@@ -91,6 +91,8 @@ class Server {
   readonly sent: string[] = [];
   /** The status a new run is refused with, or null. */
   refuse: number | null = null;
+  /** Whether the person's metrics cannot be read. */
+  failMetrics = false;
 
   constructor(
     readonly session: Session,
@@ -104,7 +106,10 @@ class Server {
     if (method !== "GET") this.sent.push(`${method} ${path}${init.body ? ` ${String(init.body)}` : ""}`);
     if (path === "/api/session") return json(this.session);
     if (path === "/api/me/model") return json(null);
-    if (path === `/api/spaces/${PERSONAL}/metrics`) return json({ metrics: [SLEEP, STEPS, WEIGHT, SPENDING] });
+    if (path === `/api/spaces/${PERSONAL}/metrics`) {
+      if (this.failMetrics) return json({ error: { code: "internal", message: "Sample failure" } }, 500);
+      return json({ metrics: [SLEEP, STEPS, WEIGHT, SPENDING] });
+    }
     if (path === "/api/me/rest-days" && method === "GET") return json({ restDays: this.rest });
     if (path === "/api/me/rest-days" && method === "POST") {
       if (this.refuse !== null) return json({ error: { code: this.refuse === 409 ? "conflict" : "invalid_request", message: "Sample refusal" } }, this.refuse);
@@ -182,6 +187,52 @@ describe("Rest days on Me", () => {
     await waitFor(() => expect(listed(card)).toEqual([["Dec 24, 2026 to Jan 2, 2027", "Every metric · Travelling"]]));
     // Its button is gone: the focus is on the card's heading.
     expect(document.activeElement).toBe(within(card).getByRole("heading", { level: 2, name: "Rest days" }));
+  });
+
+  it("says each run taken away, also the second in a row, which a live region speaks only when its words change", async () => {
+    const server = start([TRIP, ILL]);
+    const card = await screen.findByTestId("rest-days");
+    await waitFor(() => expect(listed(card)).toHaveLength(2));
+    const status = within(card).getByRole("status");
+    fireEvent.click(within(card).getByRole("button", { name: "Remove the rest days Nov 10, 2026" }));
+    await waitFor(() => expect(status.textContent).toBe("Rest days removed."));
+    await waitFor(() => expect(listed(card)).toHaveLength(1));
+    const next = within(card).getByRole("button", { name: "Remove the rest days Dec 24, 2026 to Jan 2, 2027" });
+    await waitFor(() => expect(next.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(next);
+    expect(status.textContent).toBe("");
+    await waitFor(() => expect(status.textContent).toBe("Rest days removed."));
+    expect(server.sent).toEqual([`DELETE /api/me/rest-days/${ILL.id}`, `DELETE /api/me/rest-days/${TRIP.id}`]);
+  });
+
+  it("reads the person's own numbers again once a run is added or taken away, since their streaks skip rest days", async () => {
+    const server = start([TRIP, ILL]);
+    const card = await screen.findByTestId("rest-days");
+    await waitFor(() => expect(listed(card)).toHaveLength(2));
+    const numbersRead = () => server.requests.filter((request) => request === `GET /api/spaces/${PERSONAL}/metrics`).length;
+    await waitFor(() => expect(numbersRead()).toBeGreaterThan(0));
+    const before = numbersRead();
+    fireEvent.click(within(card).getByRole("button", { name: "Remove the rest days Nov 10, 2026" }));
+    expect(await within(card).findByText("Rest days removed.")).toBeTruthy();
+    expect(numbersRead()).toBe(before + 1);
+    fireEvent.click(within(card).getByRole("button", { name: "Add rest days" }));
+    expect(await within(card).findByText("Rest days added.")).toBeTruthy();
+    expect(numbersRead()).toBe(before + 2);
+  });
+
+  it("never says a run kept for one metric is for every metric, also while its metric cannot be read", async () => {
+    const server = start([TRIP, ILL]);
+    server.failMetrics = true;
+    const card = await screen.findByTestId("rest-days");
+    await waitFor(() => expect(listed(card)).toHaveLength(2));
+    await waitFor(() => expect(server.requests).toContain(`GET /api/spaces/${PERSONAL}/metrics`));
+    // The day ill is Sleep's alone: unnamed while Sleep is unknown, it is still not every metric's.
+    await waitFor(() =>
+      expect(listed(card)).toEqual([
+        ["Dec 24, 2026 to Jan 2, 2027", "Every metric · Travelling"],
+        ["Nov 10, 2026", "Ill"],
+      ]),
+    );
   });
 
   it("adds rest days for one open metric of the person's own, or every one, with a reason or none", async () => {

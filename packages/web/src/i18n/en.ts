@@ -657,6 +657,7 @@ export const en = {
   "metric.bestStreak": "Best streak",
   "metric.noneYet": "None yet",
   "metric.noTarget": "No target",
+  "metric.notJudged": "Neither way is better",
   "metric.oneDay": "1 day",
   "metric.days": "{count} days",
   "metric.oneWeek": "1 week",

@@ -4,8 +4,8 @@ import { cx } from "../lib/cx";
 /**
  * The chip look as a class string, for links: mark the current one with aria-current="page".
  * On phones a chip in a row of choices is 36px tall; a `tall` one, which does something the moment it is
- * tapped (the number sheet's "Same as yesterday" and its day), is the 44px every button is there, and grows
- * with its words where they wrap rather than letting them spill out of it.
+ * tapped (the number sheet's "Same as yesterday" and its day, Today's kinds to start with), is the 44px
+ * every button is there, and grows with its words where they wrap rather than letting them spill out of it.
  */
 export function chipClass(className?: string, { tall = false }: { tall?: boolean } = {}): string {
   return cx(

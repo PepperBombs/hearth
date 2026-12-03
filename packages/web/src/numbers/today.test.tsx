@@ -18,7 +18,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
 import { ROUTER_OPTIONS } from "../lib/router";
-import { UNDO_MS } from "./today";
+import { countsOne, UNDO_MS } from "./today";
 
 const PERSONAL = "space-personal";
 const FAMILY = "space-family";
@@ -207,6 +207,10 @@ class Server {
   readonly sent: string[] = [];
   /** How many reads of Today fail before one is answered. */
   failToday = 0;
+  /** While set, a read of Today waits for it before it is answered. */
+  holdToday: Promise<void> | null = null;
+  /** How many entries logged or taken back are turned down before one is kept. */
+  failChanges = 0;
   private entries = new Map<string, { metricId: string; value: number }>();
 
   constructor(
@@ -222,6 +226,7 @@ class Server {
     if (method !== "GET") this.sent.push(`${method} ${path}${init.body ? ` ${String(init.body)}` : ""}`);
     if (path === "/api/session") return json(this.session);
     if (path === "/api/today" && method === "GET") {
+      if (this.holdToday) await this.holdToday;
       if (this.failToday > 0) {
         this.failToday -= 1;
         return json({ error: { code: "internal", message: "Sample failure" } }, 500);
@@ -231,6 +236,11 @@ class Server {
     if (path === `/api/spaces/${PERSONAL}/github` && method === "GET") return json(this.github);
     if (path === `/api/spaces/${PERSONAL}/github/run` && method === "POST") return json({ started: true }, 202);
     const logged = new RegExp(`^/api/spaces/${PERSONAL}/metrics/([^/]+)/entries$`).exec(path);
+    const gone = new RegExp(`^/api/spaces/${PERSONAL}/entries/([^/]+)$`).exec(path);
+    if (((logged && method === "POST") || (gone && method === "DELETE")) && this.failChanges > 0) {
+      this.failChanges -= 1;
+      return json({ error: { code: "internal", message: "Sample failure" } }, 500);
+    }
     if (logged && method === "POST") {
       const metricId = logged[1] ?? "";
       const body = JSON.parse(String(init.body)) as { day: string; value: number };
@@ -255,7 +265,6 @@ class Server {
         201,
       );
     }
-    const gone = new RegExp(`^/api/spaces/${PERSONAL}/entries/([^/]+)$`).exec(path);
     if (gone && method === "DELETE") {
       const entry = this.entries.get(gone[1] ?? "");
       if (!entry) return json({ error: { code: "not_found", message: "No such entry." } }, 404);
@@ -347,6 +356,41 @@ describe("Today", () => {
     expect([...server.requests].sort()).toEqual(["GET /api/session", `GET /api/spaces/${PERSONAL}/github`, "GET /api/today"]);
   });
 
+  it("draws nothing of the day before as the person's today once their day has changed, and logs nothing on it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // A minute to Sam's midnight: Thursday, with steps logged.
+    vi.setSystemTime(new Date("2026-12-03T23:59:00.000Z"));
+    const server = start(sessionWith(), withNumbers());
+    const thursday = await region("Logged today");
+    expect(within(tileIn(thursday, STEPS)!).getByText("8,432 steps", { selector: "p" })).toBeTruthy();
+
+    // Friday comes while the page is open, nothing logged on it yet, and its answer is slow to come.
+    let answer = () => {};
+    server.holdToday = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const before = withNumbers();
+    server.today = { ...before, today: "2026-12-04", tiles: before.tiles.map((tile) => ({ ...tile, value: null })), notLogged: before.tiles.map((tile) => tile.metric.id) };
+    vi.setSystemTime(new Date("2026-12-04T00:00:30.000Z"));
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(await screen.findByText("Friday, December 4")).toBeTruthy();
+    await waitFor(() => expect(server.requests.filter((request) => request === "GET /api/today")).toHaveLength(2));
+    // Until Friday's answer comes, Thursday's tiles are not drawn as Friday's: no steps logged "today", and no tile to log on Thursday from.
+    expect(screen.queryByRole("region", { name: "Logged today" })).toBeNull();
+    expect(screen.queryAllByTestId("tile")).toEqual([]);
+    expect(screen.getByText("Loading…")).toBeTruthy();
+
+    act(() => answer());
+    const waiting = await region("Not logged yet");
+    expect(within(waiting).getAllByTestId("tile").map((tile) => tile.dataset.metric)).toEqual([SLEEP.id, STEPS.id, WATER.id, WEIGHT.id]);
+    expect(screen.queryByRole("region", { name: "Logged today" })).toBeNull();
+    fireEvent.click(within(tileIn(waiting, WATER)!).getByRole("button", { name: "Add 1 to Cups of water" }));
+    await waitFor(() => expect(server.sent).toHaveLength(1));
+    expect(server.sent[0]).toMatch(new RegExp(`^POST /api/spaces/${PERSONAL}/metrics/${WATER.id}/entries \\{"key":"[^"]+","day":"2026-12-04","value":1\\}$`));
+  });
+
   it("offers kinds to start with on a first visit, each started with a tap, and Add a metric for any other", async () => {
     const server = start(sessionWith(), firstVisit("2026-12-02"));
     const card = await screen.findByTestId("start-card");
@@ -383,6 +427,19 @@ describe("Today", () => {
     fireEvent.click(within(screen.getByTestId("start-card")).getByRole("button", { name: "Add a metric" }));
     const dialog = await screen.findByRole("dialog", { name: "Add a metric" });
     expect(within(dialog).getByRole("combobox", { name: "What to track" })).toBeTruthy();
+  });
+
+  it("makes each kind to start with as tall a touch target on a phone as a button, since one tap starts it", async () => {
+    start(sessionWith(), firstVisit("2026-12-02"));
+    const card = await screen.findByTestId("start-card");
+    const chips = within(card).getAllByRole("button", { pressed: false });
+    expect(chips).toHaveLength(8);
+    // Nothing is laid out here: what a phone draws is what the classes say below the `md` width.
+    for (const chip of chips) {
+      const classes = chip.className.split(/\s+/);
+      expect(classes).toContain("max-md:min-h-11");
+      expect(classes.filter((token) => /^(max-md:)?h-\d+$/.test(token))).toEqual([]);
+    }
   });
 
   it("shows each tile's value, target, streak and last seven days, those not logged yet first", async () => {
@@ -475,6 +532,94 @@ describe("Today", () => {
     await waitFor(() => expect(tileIn(back, WATER)).toBeTruthy());
     expect(within(tileIn(back, WATER)!).queryByRole("button", { name: /^Undo/ })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(within(tileIn(back, WATER)!).getByRole("button", { name: "Add 1 to Cups of water" })));
+  });
+
+  it("gives the focus back once, where the sheet or a tile's move left it nowhere, and takes it from no one later", async () => {
+    const server = start(sessionWith(), withNumbers());
+    const waiting = await region("Not logged yet");
+    // Sleep's sheet, opened and closed: the focus is back on its tile.
+    tap(within(waiting).getByRole("button", { name: "Log Sleep" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Log Sleep" })).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(within(tileIn(waiting, SLEEP)!).getByRole("button", { name: "Log Sleep" })));
+
+    // The person taps an empty part of the page, then comes back to it after more steps were logged elsewhere.
+    (document.activeElement as HTMLElement).blur();
+    server.today = { ...server.today, tiles: server.today.tiles.map((tile) => (tile.metric.id === STEPS.id ? { ...tile, value: 9000 } : tile)) };
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    const logged = await region("Logged today");
+    await waitFor(() => expect(within(tileIn(logged, STEPS)!).getByText("9,000 steps", { selector: "p" })).toBeTruthy());
+    // Nothing they did asks for the focus: Sleep's tile does not take it, and the page does not move to it.
+    expect(document.activeElement).toBe(document.body);
+
+    // +1 on the water, whose tile moves among those logged today: its +1 has the focus, not Sleep's tile.
+    fireEvent.click(within(tileIn(waiting, WATER)!).getByRole("button", { name: "Add 1 to Cups of water" }));
+    expect(await screen.findByText("Added 1 to Cups of water.")).toBeTruthy();
+    await waitFor(() => expect(tileIn(logged, WATER)).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(within(tileIn(logged, WATER)!).getByRole("button", { name: "Add 1 to Cups of water" })));
+  });
+
+  it("says what came of each +1 and each number logged, also in the words it said last, which a live region speaks only when they change", async () => {
+    const server = start(sessionWith(), withNumbers());
+    const waiting = await region("Not logged yet");
+    fireEvent.click(within(tileIn(waiting, WATER)!).getByRole("button", { name: "Add 1 to Cups of water" }));
+    const status = await screen.findByText("Added 1 to Cups of water.");
+    expect(status.getAttribute("role")).toBe("status");
+    const logged = await region("Logged today");
+    await waitFor(() => expect(tileIn(logged, WATER)).toBeTruthy());
+
+    // Another +1: its words go when it is tapped, and come again once it is done.
+    fireEvent.click(within(tileIn(logged, WATER)!).getByRole("button", { name: "Add 1 to Cups of water" }));
+    expect(status.textContent).toBe("");
+    await waitFor(() => expect(status.textContent).toBe("Added 1 to Cups of water."));
+    expect(server.sent).toHaveLength(2);
+
+    // A number logged after another: "Logged." each time.
+    for (const name of ["Log Sleep", "Log Weight"]) {
+      tap(screen.getByRole("button", { name }));
+      expect(status.textContent).toBe("");
+      fireEvent.click(within(screen.getByRole("dialog", { name })).getByRole("button", { name: "Log" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(status.textContent).toBe("Logged."));
+    }
+    expect(server.sent).toHaveLength(4);
+  });
+
+  it("says a +1 or an Undo turned down each time, also when it is turned down twice in a row", async () => {
+    const server = start(sessionWith(), withNumbers());
+    const waiting = await region("Not logged yet");
+    const addWater = () => within(tileIn(document.body, WATER)!).getByRole("button", { name: "Add 1 to Cups of water" });
+    server.failChanges = 2;
+    fireEvent.click(within(tileIn(waiting, WATER)!).getByRole("button", { name: "Add 1 to Cups of water" }));
+    const status = await screen.findByText("That could not be added. Try again.");
+    await waitFor(() => expect(addWater().hasAttribute("disabled")).toBe(false));
+    fireEvent.click(addWater());
+    expect(status.textContent).toBe("");
+    await waitFor(() => expect(status.textContent).toBe("That could not be added. Try again."));
+
+    // Added at the third tap; then its Undo is turned down twice.
+    await waitFor(() => expect(addWater().hasAttribute("disabled")).toBe(false));
+    fireEvent.click(addWater());
+    await waitFor(() => expect(status.textContent).toBe("Added 1 to Cups of water."));
+    server.failChanges = 2;
+    fireEvent.click(screen.getByRole("button", { name: "Undo adding 1 to Cups of water" }));
+    await waitFor(() => expect(status.textContent).toBe("That could not be taken back. Try again."));
+    const undo = screen.getByRole("button", { name: "Undo adding 1 to Cups of water" });
+    await waitFor(() => expect(undo.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(undo);
+    expect(status.textContent).toBe("");
+    await waitFor(() => expect(status.textContent).toBe("That could not be taken back. Try again."));
+    expect(server.sent.filter((sent) => sent.startsWith("POST"))).toHaveLength(3);
+    expect(server.sent.filter((sent) => sent.startsWith("DELETE"))).toHaveLength(2);
+  });
+
+  it("gives +1 only to a count of one's own, whose day adds up its entries: one more would be another day's value of any other", () => {
+    expect(countsOne({ kind: "own", daily: "sum" })).toBe(true);
+    expect(countsOne({ kind: "own", daily: "last" })).toBe(false);
+    expect(countsOne({ kind: "own", daily: "mean" })).toBe(false);
+    expect(countsOne({ kind: "steps", daily: "sum" })).toBe(false);
   });
 
   it("keeps Undo for five seconds after adding one", async () => {

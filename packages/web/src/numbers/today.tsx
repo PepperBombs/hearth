@@ -116,12 +116,15 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
     return () => clearTimeout(timer);
   }, [added]);
 
-  // After the dialog closed, which gives the focus back to what had it: to nothing, when that is gone.
+  // After the dialog closed, which gives the focus back to what had it: to nothing, when that is gone. Once,
+  // as soon as it is drawn: a change settles only once Today was read again, so the page drawn with it holds
+  // the tile wherever it moved; and a later read takes the focus from no one.
   useEffect(() => {
     if (refocus === null) return;
     const active = document.activeElement;
     if (active === null || active === document.body) document.querySelector<HTMLElement>(refocus.selector)?.focus();
-  }, [refocus, data]);
+    setRefocus(null);
+  }, [refocus]);
 
   const addOne = useNumbersChange(own.id, async (tile: NumberTile): Promise<Added> => {
     const entry = await postEntry(own.id, tile.metric.id, { key: newKey(), day: data?.today ?? day, value: 1 });
@@ -156,13 +159,20 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
   const yesterday = addDays(data.today, -1);
   const metrics = new Map(tiles.map((tile) => [tile.metric.id, tile.metric]));
 
+  // Each change first takes away what the last one said, so that the same words said again are heard again: a
+  // live region speaks only when its words change.
   // Called in the tap's own handler, so that a phone raises its keypad for the sheet's field.
-  const open = (tile: NumberTile) => openSheet(() => setSheet(tile));
+  const open = (tile: NumberTile) =>
+    openSheet(() => {
+      setStatus("");
+      setSheet(tile);
+    });
   const close = () => {
     if (sheet) setRefocus({ selector: `[data-log="${CSS.escape(sheet.metric.id)}"]` });
     setSheet(null);
   };
-  const plusOne = (tile: NumberTile) =>
+  const plusOne = (tile: NumberTile) => {
+    setStatus("");
     addOne.mutate(tile, {
       onSuccess: (done) => {
         setAdded(done);
@@ -171,7 +181,9 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
       },
       onError: () => setStatus(t("today.addFailed")),
     });
-  const takeBack = (done: Added) =>
+  };
+  const takeBack = (done: Added) => {
+    setStatus("");
     undo.mutate(done, {
       onSuccess: () => {
         setAdded(null);
@@ -180,6 +192,7 @@ function TodayNumbers({ own, day }: { own: Space; day: string }) {
       },
       onError: () => setStatus(t("today.undoFailed")),
     });
+  };
   const startedOne = (message: string) => {
     setStarting(true);
     setStatus(message);
@@ -397,7 +410,8 @@ function StartCard({ own, tiles, onAdded, onMore }: StartCardProps) {
         <div className="flex flex-wrap gap-2">
           {START_KINDS.map((kind) => (
             // Kept in reach once added, which takes the focus from no one: a tracked kind is not added twice.
-            <Chip key={kind} pressed={tracked.has(kind)} aria-disabled={tracked.has(kind) || undefined} onClick={() => pick(kind)}>
+            // Tall: a tap starts it at once.
+            <Chip key={kind} tall pressed={tracked.has(kind)} aria-disabled={tracked.has(kind) || undefined} onClick={() => pick(kind)}>
               {t(KIND_NAMES[kind])}
             </Chip>
           ))}

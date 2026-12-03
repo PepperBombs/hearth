@@ -29,13 +29,14 @@ const RETRY = { retry: worthRetrying, retryDelay: 600 } as const;
 
 /**
  * Today in one answer, for the person's own space, read again when their
- * day changes; what was shown stays while it loads.
+ * day changes. The day before's answer is not shown while the new one
+ * loads: its values are not the new day's, and what it logs is logged on
+ * the day it was read for.
  */
 export function useTodayNumbers(ownId: string, day: string) {
   return useQuery({
     queryKey: [...numbersKey(ownId), "today", day],
     queryFn: ({ signal }) => fetchToday(signal),
-    placeholderData: keepPreviousData,
     ...RETRY,
   });
 }
