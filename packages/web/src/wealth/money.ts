@@ -2,7 +2,7 @@
  * Money as Wealth shows and reads it (docs/quantified.md, "Wealth"): amounts
  * travel in cents or fen of their currency, and are written and typed in
  * the reader's language, as Money's page wrote and read them. Plain
- * functions, imported by the page, its forms and the stub's card.
+ * functions, imported by the page, its forms and its card on Today.
  */
 import { OWED_TYPES, type AccountType, type Currency, type Locale, type Money } from "@hearth/shared";
 

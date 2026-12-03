@@ -42,7 +42,7 @@
   members and their conversations. A new table with
   `space_id` must be emptied there: the test in `routes.test.ts` finds every
   such table from the schema and wants a row of the group in each, but in
-  the ones a group never has (`PERSONAL_ONLY`: GitHub Trending's four). A name sent by
+  the ones a group never has (`PERSONAL_ONLY`: GitHub Trending's four and `rest_days`). A name sent by
   someone leaving a group others are in is 409 `conflict`, never a plain
   leave: an invitee who arrived as an owner would otherwise be handed the
   group the person meant to delete.

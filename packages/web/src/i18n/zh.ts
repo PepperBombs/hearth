@@ -628,7 +628,6 @@ export const zh: Dictionary = {
   "metric.modelRead": "记录和读取",
   "metric.add": "添加",
   "metric.cancel": "取消",
-  "metric.close": "关闭",
   "metric.save": "保存更改",
   "metric.saved": "已保存。",
   "metric.changeFailed": "无法保存这项更改，请重试。",

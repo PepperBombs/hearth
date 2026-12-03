@@ -636,7 +636,6 @@ export const en = {
   "metric.modelRead": "Log and read",
   "metric.add": "Add",
   "metric.cancel": "Cancel",
-  "metric.close": "Close",
   "metric.save": "Save changes",
   "metric.saved": "Saved.",
   "metric.changeFailed": "That change could not be saved. Try again.",
