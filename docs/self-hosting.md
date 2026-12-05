@@ -416,7 +416,12 @@ request to it. It makes these connections itself:
 - **Each person's own model**, when they use the chat (docs/chat.md): the
   address they gave in Settings, which must be https on a public name, with
   their own key. What it is sent is the conversation, with the person's
-  name, the space's and the date.
+  name, the space's, the date and the time of day where they are, their
+  units and currency, and the space's metrics they see that are not set
+  to Hidden: each one's name, kind, unit and level, and what that
+  conversation itself logged in the last 24 hours. Of a metric set to
+  "Log and read" it is also sent the target and, when the model reads
+  them, the numbers.
 - **GitHub's API** (`https://api.github.com/search/repositories`), for
   GitHub Trending, only when someone who turned it on looks at it, at most
   once an hour each (or once in 10 minutes with Refresh now), without a

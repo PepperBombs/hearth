@@ -131,7 +131,7 @@ export type Reader = { user: Pick<User, "units" | "jin">; today: string };
 /**
  * The sentence of an action: "Logged 7.5 h of Sleep for Tue, Dec 1",
  * "Changed Sleep from 7.5 h to 6.5 h", "Added the metric Water", "Read
- * Sleep and Steps, Nov 23 to Nov 29". A change says what it changed: the
+ * Sleep and Steps, Nov 23 to 29". A change says what it changed: the
  * value, the day (an entry moved), both, or the note alone.
  */
 export function actionText(action: ChatAction, reader: Reader, t: Translate, locale: Locale): string {
