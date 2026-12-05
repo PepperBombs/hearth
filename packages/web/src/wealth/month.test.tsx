@@ -4,14 +4,15 @@
  * sheet's money form, and sees the month against its budget and what was
  * spent outside budgets, in both languages; the sheet starts in her own
  * currency at the category she chose last; budgets are set, changed and
- * taken away by whoever may change the Spending; a group's owners add
- * Spending saying who sees and logs it, and its members log as it says;
- * money in both currencies shows each one's own, then ≈ at the rate; a
- * log the connection dropped waits on the device and is sent again with its
- * key, and a first one whose answer is lost is kept once, in one Spending; a closed
- * Spending is listed as closed, to be opened again. The whole web app is
- * drawn against a stand-in for the server, which keeps a log once by its
- * key, as the server does.
+ * taken away by whoever may change the Spending, who also says what the
+ * chat's model may do with it; a group's owners add Spending saying who
+ * sees and logs it, and its members log as it says; money in both
+ * currencies shows each one's own, then ≈ at the rate; a log the connection
+ * dropped waits on the device and is sent again with its key, and a first
+ * one whose answer is lost is kept once, in one Spending; a closed Spending
+ * is listed as closed, to be opened again. The whole web app is drawn
+ * against a stand-in for the server, which keeps a log once by its key, as
+ * the server does.
  */
 import type { Budget, Currency, Entry, Metric, Money, MonthFlow, Session, SpaceRole, Wealth } from "@hearth/shared";
 import { QueryClient } from "@tanstack/react-query";
@@ -487,10 +488,34 @@ describe("spending, income and budgets", () => {
     fireEvent.click(within(again).getByRole("button", { name: "Save changes" }));
     expect(await screen.findByRole("region", { name: "Spending" })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("region", { name: "Closed" })).toBeNull());
+    // Its level goes with each change, as it is saved.
     expect(server.changes).toEqual([
-      `PATCH /api/spaces/${PERSONAL}/metrics/k-spending01 {"name":null,"archived":true}`,
-      `PATCH /api/spaces/${PERSONAL}/metrics/k-spending01 {"name":null,"archived":false}`,
+      `PATCH /api/spaces/${PERSONAL}/metrics/k-spending01 {"name":null,"archived":true,"model":"log"}`,
+      `PATCH /api/spaces/${PERSONAL}/metrics/k-spending01 {"name":null,"archived":false,"model":"log"}`,
     ]);
+  });
+
+  it("sets what Lin's own model may do with her Spending once it is there", async () => {
+    const server = new FakeServer();
+    server.metrics.push({ spaceId: PERSONAL, metric: flowMetric("k-spending01", "spending"), entries: [], budgets: [] });
+    start(server);
+    fireEvent.click(within(await screen.findByRole("region", { name: "Spending" })).getByRole("button", { name: "Change Spending" }));
+    let form = await screen.findByRole("dialog", { name: "Change Spending" });
+    const level = within(form).getByLabelText("Your model") as HTMLSelectElement;
+    // Every metric starts at "Log only": her model may log it, and reads none of it.
+    expect(level.value).toBe("log");
+    expect([...level.options].map((option) => option.textContent)).toEqual(["Hidden", "Log only", "Log and read"]);
+    expect(level.getAttribute("aria-describedby")).toBe(within(form).getByText("What your own model may do with it in the chat.").id);
+    expect(within(form).getByText(/^A conversation keeps what was said in it\. Its numbers are sent to the model's service again with each later message there/)).toBeTruthy();
+    fireEvent.change(level, { target: { value: "read" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(server.changes).toEqual([`PATCH /api/spaces/${PERSONAL}/metrics/k-spending01 {"name":null,"archived":false,"model":"read"}`]);
+
+    // Opened again, it starts from what is saved.
+    fireEvent.click(within(await screen.findByRole("region", { name: "Spending" })).getByRole("button", { name: "Change Spending" }));
+    form = await screen.findByRole("dialog", { name: "Change Spending" });
+    await waitFor(() => expect((within(form).getByLabelText("Your model") as HTMLSelectElement).value).toBe("read"));
   });
 
   it("starts the sheet at the category Lin chose last, not at the one of the latest day", async () => {
@@ -620,6 +645,8 @@ describe("spending, income and budgets", () => {
     expect(within(month).queryByRole("button", { name: "Log spending" })).toBeNull();
     fireEvent.click(within(month).getByRole("button", { name: "Add spending" }));
     const form = await screen.findByRole("dialog", { name: "Add spending" });
+    // What its members' models may do with it is chosen once it is there: it starts at "Log only".
+    expect(within(form).queryByLabelText("Members' models")).toBeNull();
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Household" } });
     fireEvent.click(within(form).getByRole("button", { name: "Owners and chosen people" }));
     fireEvent.click(within(form).getByRole("checkbox", { name: "Lin Example" }));
@@ -631,9 +658,23 @@ describe("spending, income and budgets", () => {
       `POST /api/spaces/${FAMILY}/metrics {"kind":"spending","name":"Household","seenBy":"listed","loggers":"owners","people":[{"userId":"u2","mayLog":true}]}`,
     ]);
     expect(await within(month).findByRole("region", { name: "Household" })).toBeTruthy();
+
+    // Its owners also say what each member's own model may do with it in the group's chat.
+    fireEvent.click(within(within(month).getByRole("region", { name: "Household" })).getByRole("button", { name: "Change Household" }));
+    const change = await screen.findByRole("dialog", { name: "Change Household" });
+    expect(within(change).queryByLabelText("Your model")).toBeNull();
+    const level = within(change).getByLabelText("Members' models") as HTMLSelectElement;
+    expect(level.value).toBe("log");
+    expect(level.getAttribute("aria-describedby")).toBe(within(change).getByText("What each member's own model may do with it in this group's chat.").id);
+    fireEvent.change(level, { target: { value: "hidden" } });
+    fireEvent.click(within(change).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(server.changes[1]).toBe(
+      `PATCH /api/spaces/${FAMILY}/metrics/k-new0000001 {"name":"Household","archived":false,"model":"hidden","seenBy":"listed","loggers":"owners","people":[{"userId":"u2","mayLog":true}]}`,
+    );
     cleanup();
 
-    // Lin, named, logs to it; what she logged shows by her name.
+    // Lin, named, logs to it by hand whatever the models may; what she logged shows by her name.
     server.me = LIN;
     start(server, `/wealth/${FAMILY}`);
     const household = await screen.findByRole("region", { name: "Household" });

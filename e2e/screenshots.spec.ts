@@ -16,13 +16,19 @@
  * the card, downloading and a download that failed; the dialog of "Delete
  * all my numbers" before and after its tick, deleting, and a deletion that
  * failed; then the card once they were deleted, and Today, Trends and Wealth
- * after. The charts and every form of the number sheet of step 9
+ * after. Step 13's chat for numbers is drawn with them too: the greeting
+ * with its examples, in the person's own space and in a group; one tapped
+ * into the box; a conversation with each kind of card, Undo beside what can
+ * be taken back, and once it was; "Ask about this" and the level in a
+ * metric's settings; the level in Wealth's dialogs, the person's own and a
+ * group's; and the Assistant card with each metric by its level. The charts
+ * and every form of the number sheet of step 9
  * are drawn side by side too, on a page built for the screenshots alone
  * (packages/web/shots.html, built only while HEARTH_SHOTS_DIR is set).
  */
 import { join } from "node:path";
 import { devices, type Page, type Route } from "@playwright/test";
-import type { Entry, Money, WealthMonth } from "../packages/shared/src/index.ts";
+import type { Chat, Entry, Money, WealthMonth } from "../packages/shared/src/index.ts";
 import { FAMILY_SPACE, PERSONAL_SPACE, expect, ownAFamily, sampleGithub, sampleWealth, sessionWithFamily, test, type FakeApi } from "./fixtures.ts";
 import { addDays, entryOf, metricOf } from "./numbers-stand-in.ts";
 
@@ -48,10 +54,13 @@ async function whole(page: Page, take: () => Promise<unknown>): Promise<void> {
 
 /** The metrics `giveNumbers` draws, by what they are. */
 const SLEEP = "k-sample0101";
+const STEPS = "k-sample0102";
+const WEIGHT = "k-sample0103";
 const WATER = "k-sample0104";
 const READING = "k-sample0105";
 const WORKOUT = "k-sample0106";
 const MOOD = "k-sample0107";
+const PUSH_UPS = "k-sample0108";
 const SPENDING = "k-sample0003";
 
 /** Yuan, in fen, as a month adds them up. */
@@ -123,6 +132,78 @@ function giveNumbers(api: FakeApi): void {
     ],
   };
   api.wealthMonths[PERSONAL_SPACE] = { [earlier]: month };
+}
+
+/**
+ * A conversation in which the person's model did each thing it can do with
+ * numbers, an hour ago: added a metric, logged a night's sleep and a
+ * weight, changed that night, and read the week. The entries are as the
+ * model left them, so Undo stands beside the weight and the change, and not
+ * beside the night as first logged, which the change replaced. What the
+ * person and the model said is sample content, in the language drawn; the
+ * cards are Hearth's own words.
+ */
+function giveChat(api: FakeApi, today: string, zh: boolean): void {
+  const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const sleep = { metricId: SLEEP, metricName: null, metricKind: "sleep" as const };
+  const steps = { metricId: STEPS, metricName: null, metricKind: "steps" as const };
+  const pushUps = zh ? "俯卧撑" : "Push-ups";
+  const said = zh
+    ? {
+        title: "开始记录俯卧撑",
+        asks: ["开始记录俯卧撑", "睡了 7.5 小时", "体重 70.2", "睡眠改成 7 小时", "我这一周怎么样？"],
+        answers: [
+          "“俯卧撑”已经加到今日页了，做了多少随时告诉我。",
+          "已记录昨晚睡眠 7.5 小时。",
+          "已记录 70.2 千克。",
+          "已把昨晚的睡眠改成 7 小时。",
+          "这一周你平均每晚睡 **7 小时 40 分**，有两晚达到了 8 小时的目标。\n\n- 睡得最好：周三，8 小时 20 分\n- 步数：有五天超过 8,000 步",
+        ],
+      }
+    : {
+        title: "Start tracking push-ups",
+        asks: ["Start tracking push-ups", "Slept 7.5 hours", "Weight 70.2", "Make the sleep 7 hours", "How was my week?"],
+        answers: [
+          "Push-ups is on Today now. Tell me a number whenever you do some.",
+          "Logged 7.5 hours of sleep for last night.",
+          "Logged 70.2 kg.",
+          "Changed last night's sleep to 7 hours.",
+          "You slept **7 h 40 min** a night on average, and met your 8 hours on two nights.\n\n- Best night: Wednesday, 8 h 20 min\n- Steps: over 8,000 on five days",
+        ],
+      };
+  const actions: Extract<Chat["entries"][number], { kind: "action" }>[] = [
+    { kind: "action", action: "metric_added", metricId: PUSH_UPS, metricName: pushUps, metricKind: "own", unit: null },
+    { kind: "action", action: "number_logged", ...sleep, unit: null, currency: null, entryId: "e-chat000001", day: today, value: 450, at: at(64) },
+    { kind: "action", action: "number_logged", metricId: WEIGHT, metricName: null, metricKind: "weight", unit: null, currency: null, entryId: "e-chat000002", day: today, value: 70.2, at: at(63) },
+    {
+      kind: "action",
+      action: "number_changed",
+      ...sleep,
+      unit: null,
+      currency: null,
+      entryId: "e-chat000001",
+      day: today,
+      value: 420,
+      note: null,
+      previousDay: today,
+      previous: 450,
+      previousNote: null,
+      at: at(62),
+    },
+    { kind: "action", action: "numbers_read", metrics: [sleep, steps], from: addDays(today, -6), to: today, by: "day" },
+  ];
+  api.chats[PERSONAL_SPACE] = [
+    {
+      chat: { id: "chat-numbers", title: said.title, createdAt: at(65), updatedAt: at(61) },
+      entries: actions.flatMap((action, index) => [{ kind: "user" as const, text: said.asks[index] ?? "" }, action, { kind: "model" as const, text: said.answers[index] ?? "" }]),
+    },
+  ];
+  // The numbers as the model left them: the metric it added, last night as it changed it, in place of the one logged by hand, and the weight.
+  const fromChat = (id: string, metricId: string, value: number, order: number): Entry => ({ ...entryOf(id, metricId, today, value, "user-1", order), source: "chat" });
+  api.numbers[PERSONAL_SPACE] = [...(api.numbers[PERSONAL_SPACE] ?? []), metricOf(PUSH_UPS, "own", { name: pushUps, color: "amber", position: 7 })];
+  api.entries[PUSH_UPS] = [];
+  api.entries[SLEEP] = [fromChat("e-chat000001", SLEEP, 420, 1), ...(api.entries[SLEEP] ?? []).filter((entry) => entry.day !== today)];
+  api.entries[WEIGHT] = [fromChat("e-chat000002", WEIGHT, 70.2, 2), ...(api.entries[WEIGHT] ?? [])];
 }
 
 /**
@@ -619,6 +700,107 @@ test.describe("screenshots", () => {
             await page.getByTestId("wealth-card").getByRole("link").click();
             await page.getByRole("main").getByRole("button", { name: zh ? "添加账户" : "Add an account" }).first().waitFor();
             await whole(page, () => shot(page, file("wealth-deleted")));
+          });
+
+          test("the chat for numbers: examples, what the model did and Undo, each metric's level and Ask about this", async ({ page, api }) => {
+            test.slow();
+            const zh = locale === "zh";
+            // Sam's own numbers, as on Today with numbers. Their model may log and read in both of their spaces;
+            // of their own metrics it may read sleep and steps, is not told of the mood, and may log the rest.
+            const session = sessionWithFamily({ theme, locale });
+            api.setSession({ ...session, spaces: session.spaces.map((space) => ({ ...space, assistant: "edit" as const })) });
+            api.model = { protocol: "openai", baseUrl: "https://api.example.com/v1", model: "sample-model", hasKey: true };
+            giveNumbers(api);
+            const levels: Record<string, "read" | "hidden"> = { [SLEEP]: "read", [STEPS]: "read", [MOOD]: "hidden" };
+            api.numbers[PERSONAL_SPACE] = (api.numbers[PERSONAL_SPACE] ?? []).map((metric) => ({ ...metric, model: levels[metric.id] ?? metric.model }));
+            const own = api.wealth[PERSONAL_SPACE];
+            if (!own) throw new Error("The sample Wealth is not set");
+            // The family's Wealth: one account its owners keep, and its Spending.
+            const joint = zh ? "家庭账户" : "Joint account";
+            api.wealth[FAMILY_SPACE] = {
+              ...own,
+              accounts: own.accounts.slice(0, 1).map((account) => ({ ...account, metric: { ...account.metric, id: "k-family0001", name: joint, loggers: "owners" as const } })),
+              byCurrency: own.byCurrency.slice(0, 1),
+              worth: { currency: "USD", assets: 120000, debts: 0, total: 120000, approximate: false },
+              line: null,
+              month: { ...own.month, flows: own.month.flows.map((flow) => ({ ...flow, metric: { ...flow.metric, id: "k-family0003" } })) },
+            };
+            const dialog = page.getByRole("dialog");
+            const box = page.getByRole("textbox", { name: zh ? "给你的模型发消息" : "Message your model" });
+            const examples = page.getByRole("group", { name: zh ? "示例" : "Examples" });
+
+            // A new conversation in the person's own space: the greeting and what to say; then an example tapped into the box.
+            await page.goto("/chat");
+            await examples.getByRole("button").first().waitFor();
+            await expect(box).toBeEnabled();
+            await shot(page, file("chat-greeting"));
+            await examples.getByRole("button").first().click();
+            await expect(box).not.toHaveValue("");
+            await shot(page, file("chat-example"));
+            // And in the family, where the examples are the group's.
+            await page.goto(`/chat?space=${FAMILY_SPACE}`);
+            await examples.getByRole("button").first().waitFor();
+            await expect(box).toBeEnabled();
+            await shot(page, file("chat-greeting-group"));
+
+            // A conversation with each kind of card: its end, as it opens, then its start.
+            giveChat(api, own.today, zh);
+            await page.goto(`/chat?space=${PERSONAL_SPACE}&chat=chat-numbers`);
+            const cards = page.locator("[data-action]");
+            await expect(cards).toHaveCount(5);
+            // Undo beside the weight and the change; not beside the night as first logged, which the change replaced.
+            await expect(cards.getByRole("button")).toHaveCount(2);
+            await shot(page, file("chat-actions"));
+            const said = page.getByRole("region", { name: zh ? "消息" : "Messages" });
+            await said.evaluate((region) => region.scrollTo(0, 0));
+            await shot(page, file("chat-actions-start"));
+            // The change taken back: the card says so, and the night can be undone in its turn.
+            await page.locator('[data-action="number_changed"]').getByRole("button").click();
+            await expect(page.locator('[data-action="number_changed"]').getByRole("status")).not.toHaveText("");
+            await expect(page.locator('[data-action="number_logged"]').getByRole("button")).toHaveCount(2);
+            await shot(page, file("chat-undone"));
+
+            // Sleep's page: "Ask about this" under its entries, and in its settings what the model may do with it.
+            await page.goto(`/trends/${PERSONAL_SPACE}/${SLEEP}`);
+            await metricShown(page);
+            await page.getByTestId("metric-year").getByRole("img").waitFor();
+            await whole(page, () => shot(page, file("metric-ask")));
+            const settings = page.getByTestId("metric-settings");
+            await settings.scrollIntoViewIfNeeded();
+            await settings.screenshot({ path: file("metric-level"), animations: "disabled" });
+            // The question it hands the chat, in the box, unsent.
+            await page.getByRole("link", { name: zh ? "问问这个" : "Ask about this" }).click();
+            await expect(box).not.toHaveValue("");
+            await expect(box).toBeFocused();
+            await shot(page, file("chat-asked"));
+
+            // The level in Wealth's dialogs: an account's and Spending's, the person's own; then an account of the family's, for its members' models.
+            const sheet = (name: string) => (size.phone ? shot(page, file(name)) : dialog.screenshot({ path: file(name), animations: "disabled" }));
+            await page.goto("/wealth");
+            await page.getByTestId("worth-total").waitFor();
+            await page.getByRole("button", { name: zh ? "修改 Savings" : "Change Savings" }).click();
+            await dialog.getByRole("combobox").last().waitFor();
+            await sheet("wealth-account-level");
+            await page.keyboard.press("Escape");
+            await page.goto(`/trends/${PERSONAL_SPACE}/${SPENDING}`);
+            await page.getByTestId("by-category").waitFor();
+            await page.getByTestId("metric-settings").getByRole("button").click();
+            await dialog.getByRole("combobox").last().waitFor();
+            await sheet("wealth-flow-level");
+            await page.keyboard.press("Escape");
+            await page.goto(`/wealth/${FAMILY_SPACE}`);
+            await page.getByTestId("worth-total").waitFor();
+            await page.getByRole("button", { name: zh ? `修改 ${joint}` : `Change ${joint}` }).click();
+            await dialog.getByRole("combobox").last().waitFor();
+            await sheet("wealth-account-level-group");
+            await page.keyboard.press("Escape");
+
+            // The Assistant card on Me: under each space's level, its metrics by what the model may do with each.
+            await page.goto("/settings");
+            const card = page.getByRole("main").getByRole("region", { name: zh ? "AI 助手" : "Assistant", exact: true });
+            await card.getByRole("list").first().waitFor();
+            await expect(card.getByRole("list")).toHaveCount(2);
+            await whole(page, () => card.screenshot({ path: file("assistant-levels"), animations: "disabled" }));
           });
         });
       }

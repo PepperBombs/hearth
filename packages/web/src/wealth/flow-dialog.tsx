@@ -1,14 +1,16 @@
 /**
  * One Spending or Income (docs/quantified.md, "Wealth"): defining it in a
  * group, as its owners do, with who sees it and who logs it; or changing it
- * (its name, closing it, and in a group who sees and logs it), and deleting
- * it with its history. In the person's own space, logging defines it, and
- * this changes it. Mounted each time its dialog opens.
+ * (its name, closing it, what a person's own model may do with it in the
+ * chat, and in a group who sees and logs it), and deleting it with its
+ * history. In the person's own space, logging defines it, and this changes
+ * it. Mounted each time its dialog opens.
  */
-import type { FlowKind, Metric, Space } from "@hearth/shared";
+import type { FlowKind, Metric, ModelLevel, Space } from "@hearth/shared";
 import { Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import type { PlainMessageKey } from "../i18n";
+import { ModelLevelField } from "../numbers/model-level";
 import { failureCode } from "../session/api";
 import { usePreferences } from "../session/preferences";
 import { Button, Checkbox, DialogBody, Field, Input } from "../ui";
@@ -37,6 +39,8 @@ export function FlowDialog({ space, kind, metric, onClose, onSaved, onDeleted }:
   const titleId = useId();
   const [name, setName] = useState(metric?.name ?? "");
   const [closed, setClosed] = useState(metric !== null && metric.archivedAt !== null);
+  // A new one starts at Log only, as every metric does: its level is chosen once it is there.
+  const [model, setModel] = useState<ModelLevel>(metric?.model ?? "log");
   const [audience, setAudience] = useState<Audience>(() => audienceOf(metric));
   const [problem, setProblem] = useState<PlainMessageKey | null>(null);
   const group = space.kind === "group";
@@ -49,7 +53,7 @@ export function FlowDialog({ space, kind, metric, onClose, onSaved, onDeleted }:
     if (metric === null) {
       await createMetric(space.id, { kind, ...(trimmed === "" ? {} : { name: trimmed }), ...shared });
     } else {
-      await patchMetric(space.id, metric.id, { name: trimmed === "" ? null : trimmed, archived: closed, ...shared });
+      await patchMetric(space.id, metric.id, { name: trimmed === "" ? null : trimmed, archived: closed, model, ...shared });
     }
   });
 
@@ -82,6 +86,7 @@ export function FlowDialog({ space, kind, metric, onClose, onSaved, onDeleted }:
               {t("wealth.closed")}
             </Checkbox>
           ) : null}
+          {metric !== null ? <ModelLevelField value={model} onChange={setModel} group={group} /> : null}
           {group ? (
             <AudienceFields
               space={space}

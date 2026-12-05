@@ -80,12 +80,13 @@ export function useDaysOf(spaceId: string, metrics: readonly Metric[], asked: Da
   });
 }
 
-/** A metric's entries from and to two days, the newest first. */
-export function useMetricEntries(spaceId: string, metricId: string, range: { from: string; to: string }) {
+/** A metric's entries from and to two days, the newest first; none asked for while not `enabled`. */
+export function useMetricEntries(spaceId: string, metricId: string, range: { from: string; to: string }, enabled = true) {
   return useQuery({
     queryKey: [...numbersKey(spaceId), "entries", metricId, range.from, range.to],
     queryFn: ({ signal }) => fetchEntries(spaceId, metricId, range, signal),
     placeholderData: keepPreviousData,
+    enabled,
     ...RETRY,
   });
 }

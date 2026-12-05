@@ -145,7 +145,15 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
   Trending's languages). One whose tap does something at once is `tall`
   (`chipClass(className, { tall: true })`): at least the 44px every button is
   there, growing with its words where they wrap, as the number sheet's
-  "Same as yesterday" and day chips are, and Today's kinds to start with.
+  "Same as yesterday" and day chips are, and Today's kinds to start with,
+  and the chat's examples.
+- A link that stands by itself, not in a sentence, is a touch target as a
+  button is: `inline-flex min-h-7 items-center max-md:min-h-11`, as "Back
+  to Trends" and the Assistant card's metric names are (otherwise 20px of
+  text, too small and too close for a finger).
+  `e2e/assistant-card.spec.ts` measures each at 44px on a phone, with a
+  60-character name wrapping inside its own link (`min-w-0
+  wrap-anywhere`).
 - Every change to a group loads the session and the group's people again
   whatever the server answered (`useGroupChange`, `groups/queries.ts`): a
   refusal usually means the page was out of date. That reload can take a

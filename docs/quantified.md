@@ -2263,9 +2263,10 @@ of date:
   "预算按现在的设置显示：预算不保留历史。". "Change" changes an amount and
   its currency together (`currency` on `PATCH .../entries/:entryId`, for
   these two kinds alone); their settings are Wealth's own dialog.
-- "Ask about this" waits for the chat's tools (step 13); "Show on a
-  leaderboard…", and the archive dialog's "Archiving it takes it off every
-  leaderboard.", for the leaderboard (step 14).
+- "Ask about this" came with the chat's tools (step 13, as built under
+  "Chat tools"); "Show on a leaderboard…", and the archive dialog's
+  "Archiving it takes it off every leaderboard.", wait for the leaderboard
+  (step 14).
 - "Rest days" on Me (`rest-days.tsx`) comes after Appearance: the runs,
   the latest first, each removed with a tap, then "First day" / "第一天",
   "Last day" / "最后一天", "For" / "适用于" ("Every metric" / "所有指标",
@@ -2359,8 +2360,8 @@ step 13 gives it what follows.
   prompt by its `- metric` line, and "How was my week" calls
   `read_numbers`.
 
-**As built (step 13, the server and the contract; the page is its second
-part).** Where the text above was silent or out of date:
+**As built (step 13, the server and the contract; the pages follow).**
+Where the text above was silent or out of date:
 
 - **Where it is.** The tools and the prompt's lines about numbers are
   `packages/server/src/model/tools.ts`, the prompt and the loop
@@ -2475,6 +2476,106 @@ part).** Where the text above was silent or out of date:
   group's account its owners alone see), `series.test.ts` (`flowValues`),
   `store.test.ts` (`recentDouble`) and `e2e/chat-history.spec.ts` (the
   stand-in logs "slept 7.5 hours" once, and reads the week).
+
+**As built (step 13, the pages).** Where the text above, and the chat's
+lines under "Pages", were silent or out of date:
+
+- **Where it is.** What the model did is a line of its conversation
+  (`packages/web/src/chat/action-card.tsx`, worded by `chat/actions.ts`)
+  on the chat's page (`src/pages/chat.tsx`); "Ask about this" hands its
+  question over through `chat/ask.ts`; a metric's level is
+  `src/numbers/model-level.tsx`, in its settings and in Wealth's dialogs,
+  and the Assistant card (`src/assistant/assistant-card.tsx`) lists them.
+  The pages needed no route and no migration.
+- **The sentences.** Days are written as the built pages write them, in
+  the reader's language: "Logged 7.5 h of Sleep for Tue, Dec 1" and "Read
+  Sleep and Steps, Nov 23 to 29", where the text above has "Tue 1 Dec" and
+  "23 to 29 Nov"; the Chinese is as above. A day outside the year of the
+  person's today has its year, days in two months read "Sep 28 to Nov 29",
+  and one day "Read Sleep, Dec 1" / "已读取睡眠（12月1日）". Values are in
+  the reader's own units (450 minutes are "7.5 h"; 70.2 kg are "154.8 lb",
+  or "140.4 jin" to whoever chose so), money in the entry's own currency.
+  A reading, whose day is its last value or their mean (a weight, a mood,
+  a balance), is logged "as" its value: "Logged Weight as 70.2 kg for Tue,
+  Dec 1" / "已把 12月1日 周二 的体重记为 70.2 千克", since "70.2 kg of
+  Weight" reads as an amount added. A change says what it changed: the
+  value, as above; the day, "Moved Sleep, 7.5 h, from Tue, Dec 1 to Mon,
+  Nov 30" / "已把睡眠的记录（7.5 小时）从 12月1日 周二 改到 11月30日 周一";
+  both, "Changed Sleep from 7.5 h on Tue, Dec 1 to 6.5 h on Mon, Nov 30" /
+  "已把睡眠从 12月1日 周二 的 7.5 小时改为 11月30日 周一 的 6.5 小时"; or
+  the note alone, "Changed the note on Sleep, 7.5 h, for Tue, Dec 1" /
+  "已修改睡眠记录（7.5 小时，12月1日 周二）的备注". A screen reader hears
+  "Your model: " / "你的模型：" before each.
+- **Undo** stands beside a number logged or changed for 24 hours from the
+  action's `at`, and only while the entry, read afresh from its metric's
+  entries of that day, still is as that action left it. So of several
+  actions on one entry only the last can be taken back (a change undone,
+  the log before it has its Undo again); a conversation opened again
+  shows none for what was undone; and nothing the person changed since on
+  the metric's page is lost with it. It then says "Undone: the entry is
+  deleted." / "已撤销：这条记录已删除。" or "Undone: the entry is as it was
+  before." / "已撤销：这条记录已恢复原样。"; of an entry deleted elsewhere
+  meanwhile, "This entry is gone already." / "这条记录已经不在了。"; of a
+  failure, "That could not be undone. Try again." / "没能撤销，请重试。".
+  The line itself stays, since the conversation keeps what the model did.
+  A conversation's delete dialog now says "It cannot be undone. What your
+  model logged stays." / "删除后无法恢复。模型记下的数据会保留。".
+- **The greeting.** A new conversation shows "What would you like to
+  log?", the intro and the examples, each a button that puts its text in
+  the box, unsent, to send or change. Only those the space allows are
+  offered: the three that log, where the space is at Read and change;
+  sleep and weight, in the person's own space alone, since a group holds
+  Wealth's kinds; the question, wherever the chat works. Without a saved
+  model, or with the assistant off there, the card that sets it up stands
+  in their place. "体重 140.4 斤" is offered whatever the reader's units:
+  it names its unit, which `log` converts.
+- **"Ask about this"** is a button under a metric's entries, above its
+  settings, and on Spending's and Income's page, a group's too. It opens
+  a new conversation in the metric's space with the question in the box,
+  unsent, the metric named as its reader reads it ("How was my Morning
+  weight this week?"). The question travels in the navigation's state,
+  not in the address, and is taken once: a reload, or coming back to that
+  entry of the history, leaves the box as the person left it. It is not
+  offered for a metric at Hidden or an archived one, of which the model
+  is not told, nor on an account's page, which only points to Wealth.
+- **Each metric's level.** "Your model" with its three levels was in a
+  metric's settings since step 10; this step puts it in Wealth's dialogs
+  too, for an account and for Spending and Income, once each is there.
+  The dialog that adds one does not ask: a new metric starts at Log only,
+  as every metric does. In a group the field is its owners', and is named
+  "Members' models" / "成员的模型", with "What each member's own model may
+  do with it in this group's chat." / "每位成员自己的模型在这个群组的对话中可以对它做什么。".
+  Under each stands what "Conversations remember" asks the settings to
+  say: "A conversation keeps what was said in it. Its numbers are sent to
+  the model's service again with each later message there, even after
+  this is changed or the metric deleted, until that conversation is
+  deleted in the chat." /
+  "对话会保留其中说过的内容。其中的数字会随之后的每条消息再次发给模型服务，即使之后改了这项设置或删除了这个指标，直到在对话中删除那个对话。".
+- **The Assistant card** lists, under each space's level, the space's
+  open metrics that the reader sees, by level, what the model may read
+  first: "Log and read:" with its metrics, then "Log only:" and "Hidden:",
+  each name a link to where its level is changed (an account's to Wealth,
+  any other's to its own page) and 44 px tall on a phone. A member sees
+  what the group's owners chose. Above the spaces it says "It logs numbers
+  only where a space is at “Read and change”, and reads only the metrics
+  at “Log and read”. A metric's level is changed in its settings." /
+  "只有空间设为“读写”时，它才能记录数据；它只能读取设为“记录和读取”的指标。指标的级别在它的设置中更改。".
+- **The stand-ins.** The model's (`e2e/model-stand-in.ts`) reads for "How
+  was my Sleep this week?" too, the question "Ask about this" writes. The
+  stand-in `/api` (`e2e/fixtures.ts`) logs "slept " and a number, or
+  "睡了 " and one, to the space's open Sleep that is not Hidden, where the
+  space is at Read and change, with the action and the model's "Logged
+  7.5 hours of sleep.", so that the pages are tried on a phone without a
+  server.
+- **Tests.** In `packages/web`: `src/chat/actions.test.ts` (each sentence
+  in both languages and units, and what Undo sends), `chat/ask.test.ts`,
+  `src/pages/chat.test.tsx` (the greeting and its examples, a question
+  handed over, each card, and Undo: only the last action on an entry,
+  not after 24 hours, not for an entry gone or changed since, not before
+  it is read again), `src/numbers/metric-page.test.tsx`,
+  `src/wealth/page.test.tsx` and `month.test.tsx` (the levels and "Ask
+  about this") and `src/assistant/assistant-card.test.tsx`. End to end:
+  "Tests", below.
 
 ## Outside data (phase 2): Apple Health
 
@@ -3011,9 +3112,16 @@ is a plain request. Sample people and numbers only.
   against the stand-in on a phone 25 hours from the person's zone, with
   +1 and Undo, "Start tracking", a metric's page and rest days.
   As built (step 13): the chat's logging is in `chat-history.spec.ts`, a
-  real-server test already, as the owner in their own space: the stand-in
-  logs "slept 7.5 hours" to their Sleep once, however often it is sent,
-  and reads the week once Sleep is at Log and read. Lin's log in the chat
+  real-server test already, as the owner in their own space, through the
+  pages: the example "Slept 7.5 hours" goes into the box and is sent, the
+  stand-in logs it to their Sleep once, however often it is said, and the
+  conversation says "Logged 7.5 h of Sleep for" its day, with Undo; Sleep
+  is set to Log and read in its settings, "Ask about this" asks, and the
+  stand-in reads the week; the Assistant card lists Sleep at its level;
+  and Undo takes the entry back. `e2e/chat.spec.ts` does the logging and
+  the Undo against the stand-in `/api` on a phone, in both languages, with
+  the examples, "Ask about this" and the level as touch targets, and
+  `e2e/assistant-card.spec.ts` the card's list. Lin's log in the chat
   waits for `numbers.spec.ts` with the rest.
 
 ## Migration and rollout

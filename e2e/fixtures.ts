@@ -30,7 +30,9 @@
  * asked of them. It answers for the chat too: the person's model (`model`), their
  * conversations in each space (`chats`), read, listed and deleted, and a
  * message, which its own made-up model answers with "Noted: " and the
- * message. All names and addresses are made up.
+ * message, but for "slept " and a number (step 13; "睡了" too), which it
+ * logs to the space's Sleep as the real server's stand-in model does, with
+ * the action the page draws as a card. All names and addresses are made up.
  */
 import { expect, test as base, type Page, type Route } from "@playwright/test";
 import {
@@ -84,6 +86,7 @@ import {
   type Metric,
   type MetricKind,
   type ModelSettings,
+  type NumberAction,
   type PreferencesPatch,
   type RestDay,
   type Session,
@@ -685,6 +688,10 @@ export class FakeApi {
    * POST /api/chat, as the server answers it with a model that only takes
    * note: the events of its stream, the first being "chat" when the message
    * started a new conversation, titled after it. What is said is kept.
+   * "slept " and a number it logs (`logSleep`), as the stand-in model of
+   * the real server's copies does (./model-stand-in.ts): the action is
+   * sent before what the model says of it, and kept with the conversation.
+   * It answers in English whatever the person's language, as that one does.
    */
   private answerChat(body: unknown): ChatEvent[] | Failure {
     const parsed = chatRequestSchema.safeParse(body);
@@ -705,11 +712,64 @@ export class FakeApi {
       chats.push(chat);
       events.push({ type: "chat", chatId: chat.chat.id, title });
     }
-    const answer = `Noted: ${message}`;
-    chat.entries.push({ kind: "user", text: message }, { kind: "model", text: answer });
+    const logged = this.logSleep(spaceId, message, now);
+    const answer = logged ? `Logged ${logged.hours} hours of sleep.` : `Noted: ${message}`;
+    chat.entries.push({ kind: "user", text: message });
+    if (logged) {
+      chat.entries.push({ kind: "action", ...logged.action });
+      events.push({ type: "action", ...logged.action });
+    }
+    chat.entries.push({ kind: "model", text: answer });
     chat.chat = { ...chat.chat, updatedAt: now };
     events.push({ type: "text", text: answer }, { type: "done" });
     return events;
+  }
+
+  /**
+   * What "slept 7.5 hours" logs (step 13 of docs/quantified.md), and "睡了
+   * 7.5 小时", the chat's example in Chinese: 450 minutes for the person's
+   * today on the space's first open Sleep that its level lets the model
+   * log to, kept as an entry from the chat. Nothing where the space does
+   * not let the model change things, or keeps no such Sleep.
+   */
+  private logSleep(spaceId: string, message: string, now: string): { hours: number; action: Extract<NumberAction, { action: "number_logged" }> } | null {
+    const slept = /(?:slept|睡了)\s*(\d+(?:\.\d+)?)/i.exec(message);
+    const space = this.current.spaces.find((candidate) => candidate.id === spaceId);
+    const sleep = (this.numbers[spaceId] ?? []).find((metric) => metric.kind === "sleep" && metric.archivedAt === null && metric.model !== "hidden");
+    if (!slept || space?.assistant !== "edit" || !sleep) return null;
+    const hours = Number(slept[1]);
+    const value = Math.round(hours * 60);
+    if (!holds("sleep", value)) return null;
+    const entry = entrySchema.parse({
+      id: this.newId("e"),
+      metricId: sleep.id,
+      day: this.today(),
+      at: null,
+      value,
+      currency: null,
+      tag: null,
+      note: null,
+      source: "chat",
+      createdBy: this.current.user.id,
+      createdAt: now,
+      updatedAt: now,
+    });
+    this.entries[sleep.id] = newestFirst([...(this.entries[sleep.id] ?? []), entry]);
+    return {
+      hours,
+      action: {
+        action: "number_logged",
+        metricId: sleep.id,
+        metricName: sleep.name,
+        metricKind: sleep.kind,
+        unit: null,
+        currency: null,
+        entryId: entry.id,
+        day: entry.day,
+        value,
+        at: now,
+      },
+    };
   }
 
   /**

@@ -10,7 +10,10 @@
  * owner shares with Lin, the owner's conversation is not in her list. With
  * the tools for numbers (step 13 of docs/quantified.md), the stand-in logs
  * "slept 7.5 hours" to the owner's Sleep once, however often it is sent, and
- * reads the week once Sleep is at "Log and read".
+ * reads the week once Sleep is at "Log and read"; all of it through the
+ * pages: an example tapped into the box, the card of what the model did,
+ * the level set in Sleep's settings, "Ask about this", the Assistant card's
+ * list, and the card's Undo, which deletes the entry.
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { MEMBER_EMAIL, MEMBER_URL } from "./servers.ts";
@@ -132,7 +135,7 @@ test("the owner's conversations are kept: listed, opened again after a reload, c
     await deleteFirst.focus();
     await page.keyboard.press("Enter");
     const confirm = page.getByRole("dialog", { name: "Delete this conversation?" });
-    await expect(confirm.getByText("It cannot be undone.", { exact: true })).toBeVisible();
+    await expect(confirm.getByText("It cannot be undone. What your model logged stays.", { exact: true })).toBeVisible();
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(confirm).toBeHidden();
     await expect(deleteFirst).toBeFocused();
@@ -217,13 +220,13 @@ test("a conversation in a group is its writer's alone: Lin, in the same group, s
 });
 
 test('the stand-in logs "slept 7.5 hours" to the owner\'s Sleep once, and reads the week once Sleep is at Log and read', async ({ page, request }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const problems = watchForProblems(page);
   const personal = (await sessionOf(request)).spaces.find((space) => space.kind === "personal");
   expect(personal).toBeDefined();
   const personalId = personal?.id ?? "";
   const levelBefore = personal?.assistant ?? "none";
-  type MetricNow = { id: string; kind: string };
+  type MetricNow = { id: string; kind: string; model: string };
   type EntryNow = { value: number; source: string };
   const metricsUrl = `/api/spaces/${personalId}/metrics`;
   // The owner keeps no Sleep on this server, or the stand-in could log to that one: an earlier run's is deleted when it ends.
@@ -248,24 +251,88 @@ test('the stand-in logs "slept 7.5 hours" to the owner\'s Sleep once, and reads 
       await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
     };
 
+    const box = page.getByRole("textbox", { name: "Message your model" });
+    const logged = page.locator('[data-action="number_logged"]');
+    const undo = logged.getByRole("button", { name: /^Undo: Logged 7\.5\sh of Sleep for / });
+    const READ = /^Read 1 metric from \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}: 1 day with a value\.$/;
+
+    // A new conversation says what to say: the first example goes into the box, to send as it is.
     await page.goto("/chat");
+    await expect(page.getByRole("heading", { name: "What would you like to log?" })).toBeVisible();
+    const examples = page.getByRole("group", { name: "Examples" });
+    await expect(examples.getByRole("button")).toHaveText(["Slept 7.5 hours", "Lunch 35", "Weight 70.2", "How was my week?"]);
+    await examples.getByRole("button", { name: "Slept 7.5 hours" }).click();
+    await expect(box).toHaveValue("Slept 7.5 hours");
+    await expect(box).toBeFocused();
+    expect(await entries()).toEqual([]);
     // The stand-in finds Sleep in the prompt and calls log with 7.5 hours: one entry of 450 minutes, from the chat.
-    await ask("I slept 7.5 hours", "Logged 7.5 hours of sleep.");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("Logged 7.5 hours of sleep.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
     expect(await entries()).toEqual([expect.objectContaining({ value: 450, source: "chat" })]);
-    // Sent again at once, it is a double: the server refuses it, the stand-in says so, and the entry stays one.
+    // What it did is a card of the conversation, in the owner's units, with Undo beside it.
+    await expect(logged).toHaveCount(1);
+    await expect(logged.locator("p").first()).toHaveText(/^Your model: Logged 7\.5\sh of Sleep for \w{3},\s\w{3}\s\d{1,2}$/);
+    await expect(undo).toBeVisible();
+    // Sent again at once, it is a double: the server refuses it, the stand-in says so, and the entry stays one, with one card.
     await ask("I slept 7.5 hours", /^Not logged: again: This very value was logged to this metric/);
     expect(await entries()).toHaveLength(1);
+    await expect(logged).toHaveCount(1);
     // What the model did is kept with the conversation, once.
     const chatId = new URL(page.url()).searchParams.get("chat") ?? "";
     const kept = (await (await request.get(`/api/spaces/${personalId}/chats/${chatId}`)).json()) as { entries: { kind: string }[] };
     expect(kept.entries.filter((entry) => entry.kind === "action")).toEqual([
       expect.objectContaining({ kind: "action", action: "number_logged", metricId: sleepId, metricKind: "sleep", value: 450 }),
     ]);
+    // Opened again, the conversation still shows it, and Undo still stands beside it.
+    await page.reload();
+    await expect(logged).toHaveCount(1);
+    await expect(undo).toBeVisible();
 
     // At "Log only" the week is not read; at "Log and read" it is, with today's 7.5 hours in it.
     await ask("How was my week?", "Nothing here is marked log and read.");
-    expect((await request.patch(`${metricsUrl}/${sleepId}`, { data: { model: "read" } })).status()).toBe(200);
-    await ask("How was my week?", /^Read 1 metric from \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}: 1 day with a value\.$/);
+    await expect(page.locator('[data-action="numbers_read"]')).toHaveCount(0);
+    // The owner sets the level where a metric's is set: in Sleep's settings, on its page.
+    await page.goto(`/trends/${personalId}/${sleepId}`);
+    const settings = page.getByTestId("metric-settings");
+    await expect(settings.getByLabel("Your model")).toHaveValue("log");
+    await settings.getByLabel("Your model").selectOption({ label: "Log and read" });
+    await settings.getByRole("button", { name: "Save changes" }).click();
+    await expect(settings.getByText("Saved.")).toBeVisible();
+    const now = ((await (await request.get(metricsUrl)).json()) as { metrics: MetricNow[] }).metrics;
+    expect(now.find((metric) => metric.id === sleepId)?.model).toBe("read");
+    // "Ask about this" hands the chat a question about Sleep, in the owner's own space, unsent.
+    await page.getByRole("link", { name: "Ask about this" }).click();
+    await expect(page).toHaveURL(new RegExp(`/chat\\?space=${personalId}$`));
+    await expect(box).toHaveValue("How was my Sleep this week?");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText(READ)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+    // What it read is a card too: which metric, and which days; nothing to undo.
+    const read = page.locator('[data-action="numbers_read"]');
+    await expect(read).toHaveCount(1);
+    await expect(read.locator("p").first()).toHaveText(/^Your model: Read Sleep, \S.* to \S.*$/);
+    await expect(read.getByRole("button")).toHaveCount(0);
+    // And asked in the first conversation as before, it is read there.
+    await page.goto(`/chat?space=${personalId}&chat=${chatId}`);
+    await expect(logged).toHaveCount(1);
+    await ask("How was my week?", READ);
+    await expect(read).toHaveCount(1);
+
+    // The Assistant card on Me lists Sleep under what the owner's model may read, and leads to its page.
+    await page.goto("/settings");
+    const levels = page.getByRole("main").getByRole("region", { name: "Assistant", exact: true }).getByRole("list", { name: "Each metric's level in your personal space", exact: true });
+    await expect(levels.locator('[data-level="read"]').getByRole("link", { name: "Sleep", exact: true })).toHaveAttribute("href", `/trends/${personalId}/${sleepId}`);
+
+    // Undo is the owner's: it deletes the entry the model logged, and the card stays to say so.
+    await page.goto(`/chat?space=${personalId}&chat=${chatId}`);
+    await undo.click();
+    await expect(logged.getByRole("status")).toHaveText("Undone: the entry is deleted.");
+    await expect(logged.getByRole("button")).toHaveCount(0);
+    expect(await entries()).toEqual([]);
+    await page.reload();
+    await expect(logged).toHaveCount(1);
+    await expect(logged.getByRole("button")).toHaveCount(0);
     expect(problems).toEqual([]);
   } finally {
     // Put things back for whoever runs next against the same server.

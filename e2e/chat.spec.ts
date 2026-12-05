@@ -4,13 +4,17 @@
  * fade where the conversation meets the box, reaching the conversation from
  * the keyboard and the box fitting its text at any width. The server is the
  * stand-in of e2e/fixtures.ts, whose made-up model answers "Noted: " and
- * the message; nothing reaches a real model. The chat only talks since
- * December 2026 (docs/chat.md): no app is made in it, and the model asks
- * nothing of the person.
+ * the message; nothing reaches a real model. And the chat for numbers
+ * (step 13 of docs/quantified.md): on a phone, in both languages, an
+ * example goes into the box, the number the stand-in logs is a card of the
+ * conversation, and its Undo takes the entry back; "Ask about this" on a
+ * metric's page hands the chat a question, once. The real server and its
+ * stand-in model do the same in chat-history.spec.ts.
  */
 import type { Page } from "@playwright/test";
 import type { Session } from "../packages/shared/src/index.ts";
 import { PERSONAL_SPACE, PHONE, expect, expectNothingPastTheEdge, sessionWithFamily, test, type FakeApi } from "./fixtures.ts";
+import { metricOf } from "./numbers-stand-in.ts";
 
 /** A session whose spaces all let the person's model work, or none of them. */
 function sessionWith(assistant: "none" | "edit", locale: "en" | "zh" = "en"): Session {
@@ -53,6 +57,15 @@ const MODEL = { protocol: "openai" as const, baseUrl: "https://api.example.com/v
 /** The conversation, which scrolls by itself above the box. */
 const messages = (page: Page) => page.getByRole("region", { name: "Messages" });
 const listOn = (page: Page) => page.getByRole("navigation", { name: "Conversations" });
+
+/** The person's Sleep, at the level every metric starts at: their model may log it. */
+const SLEEP = "k-sleep00001";
+
+/** One Sleep in the person's own space, against 8 hours a night, with nothing logged. */
+function giveSleep(api: FakeApi): void {
+  api.numbers[PERSONAL_SPACE] = [metricOf(SLEEP, "sleep", { color: "purple", target: 480 })];
+  api.entries[SLEEP] = [];
+}
 
 test.describe("the chat on a desktop", () => {
   test("a row of the list gives its title the whole row, and its delete button takes the time's place where the pointer is", async ({ page, api }) => {
@@ -218,5 +231,160 @@ test.describe("the chat on a phone", () => {
     await expect(del).toHaveCSS("opacity", "1");
     await expect(list.getByRole("listitem").filter({ hasText: short }).locator("time")).toBeVisible();
     await expectNothingPastTheEdge(page);
+  });
+});
+
+test.describe("the chat for numbers on a phone", () => {
+  test.use(PHONE);
+
+  test("an example goes into the box unsent, the number the model logs is a card, and its Undo takes the entry back, in both languages", async ({ page, api }) => {
+    const texts = [
+      {
+        locale: "en",
+        greeting: "What would you like to log?",
+        intro: "Tell your model what to log, or ask about your numbers.",
+        group: "Examples",
+        examples: ["Slept 7.5 hours", "Lunch 35", "Weight 70.2", "How was my week?"],
+        box: "Message your model",
+        send: "Send",
+        card: /^Your model: Logged 7\.5\sh of Sleep for \w{3},\s\w{3}\s\d{1,2}$/,
+        undo: /^Undo: Logged 7\.5\sh of Sleep for /,
+        undone: "Undone: the entry is deleted.",
+      },
+      {
+        locale: "zh",
+        greeting: "想记录点什么？",
+        intro: "告诉你的模型要记录什么，或者问问你的数据。",
+        group: "示例",
+        examples: ["睡了 7.5 小时", "午饭 35", "体重 140.4 斤", "我这一周怎么样？"],
+        box: "给你的模型发消息",
+        send: "发送",
+        card: /^你的模型：已记录睡眠\s7\.5\s小时（\d{1,2}月\d{1,2}日\s周.）$/,
+        undo: /^撤销：已记录睡眠/,
+        undone: "已撤销：这条记录已删除。",
+      },
+    ] as const;
+
+    for (const text of texts) {
+      api.setSession(sessionWith("edit", text.locale));
+      api.model = MODEL;
+      api.chats = {};
+      giveSleep(api);
+      const sentBefore = api.chatRequests.length;
+      await page.goto("/chat");
+      await expect(page.getByRole("heading", { name: text.greeting })).toBeVisible();
+      await expect(page.getByText(text.intro)).toBeVisible();
+      const examples = page.getByRole("group", { name: text.group });
+      await expect(examples.getByRole("button")).toHaveText([...text.examples]);
+      // Each is a touch target, and the four of them stay on the screen.
+      for (const example of await examples.getByRole("button").all()) expect((await example.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await expectNothingPastTheEdge(page);
+
+      // A tap puts the example in the box, to send or to change: nothing is sent by it.
+      const box = page.getByRole("textbox", { name: text.box });
+      await expect(box).toBeEnabled();
+      await examples.getByRole("button", { name: text.examples[0] }).tap();
+      await expect(box).toHaveValue(text.examples[0]);
+      await expect(box).toBeFocused();
+      expect(api.chatRequests).toHaveLength(sentBefore);
+
+      // Sent, the stand-in logs it: 450 minutes from the chat, and the card that says so, in the person's own units.
+      await page.getByRole("button", { name: text.send }).tap();
+      await expect(page.getByText("Logged 7.5 hours of sleep.")).toBeVisible();
+      expect(api.chatRequests.slice(sentBefore).map((request) => request.message)).toEqual([text.examples[0]]);
+      expect(api.entries[SLEEP]).toEqual([expect.objectContaining({ value: 450, source: "chat" })]);
+      const card = page.locator('[data-action="number_logged"]');
+      await expect(card).toHaveCount(1);
+      await expect(card.locator("p").first()).toHaveText(text.card);
+      const undo = card.getByRole("button", { name: text.undo });
+      await expect(undo).toBeVisible();
+      expect((await undo.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await expectNothingPastTheEdge(page);
+
+      // Undo deletes the entry, as the person; the card stays, and says so.
+      await undo.tap();
+      await expect(card.getByRole("status")).toHaveText(text.undone);
+      await expect(card.getByRole("button")).toHaveCount(0);
+      expect(api.entries[SLEEP]).toEqual([]);
+      await expectNothingPastTheEdge(page);
+
+      // Opened again, the conversation still says what the model did, with nothing left to undo.
+      await page.reload();
+      await expect(card.locator("p").first()).toHaveText(text.card);
+      await expect(page.getByText("Logged 7.5 hours of sleep.")).toBeVisible();
+      await expect(card.getByRole("button")).toHaveCount(0);
+    }
+  });
+
+  test('"Ask about this" and the model\'s level are touch targets on a metric\'s page, which fits with them, and the question fits the box, in both languages', async ({ page, api }) => {
+    const texts = [
+      { locale: "en", ask: "Ask about this", level: "Your model", question: "How was my Sleep this week?", box: "Message your model" },
+      { locale: "zh", ask: "问问这个", level: "你的模型", question: "我这一周的睡眠怎么样？", box: "给你的模型发消息" },
+    ] as const;
+    for (const text of texts) {
+      api.setSession(sessionWith("edit", text.locale));
+      api.model = MODEL;
+      api.chats = {};
+      giveSleep(api);
+      await page.goto(`/trends/${PERSONAL_SPACE}/${SLEEP}`);
+      const ask = page.getByRole("link", { name: text.ask });
+      await ask.scrollIntoViewIfNeeded();
+      expect((await ask.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      // What the person's model may do with it, in its settings: at "Log only" as every metric starts, with the note under it.
+      const level = page.getByTestId("metric-settings").getByLabel(text.level);
+      await level.scrollIntoViewIfNeeded();
+      await expect(level).toHaveValue("log");
+      expect((await level.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await expectNothingPastTheEdge(page);
+      await ask.tap();
+      const box = page.getByRole("textbox", { name: text.box });
+      await expect(box).toHaveValue(text.question);
+      await expect(box).toBeFocused();
+      await expectNothingPastTheEdge(page);
+      expect(api.chatRequests).toEqual([]);
+    }
+  });
+});
+
+test.describe('"Ask about this"', () => {
+  test("on a metric's page opens the chat in its space with a question in the box, unsent, and a reload does not bring it back", async ({ page, api }) => {
+    api.setSession(sessionWith("edit"));
+    api.model = MODEL;
+    giveSleep(api);
+    await page.goto(`/trends/${PERSONAL_SPACE}/${SLEEP}`);
+    await page.getByRole("link", { name: "Ask about this" }).click();
+    await expect(page).toHaveURL(new RegExp(`/chat\\?space=${PERSONAL_SPACE}$`));
+    const box = page.getByRole("textbox", { name: "Message your model" });
+    await expect(box).toHaveValue("How was my Sleep this week?");
+    await expect(box).toBeFocused();
+    // The question is the person's to send or to change: the examples stay beside it, and nothing went to the model.
+    await expect(page.getByRole("group", { name: "Examples" })).toBeVisible();
+    expect(api.chatRequests).toEqual([]);
+
+    // It was handed over once: a reload starts with an empty box, and so does coming back to the chat.
+    await page.reload();
+    await expect(box).toBeEnabled();
+    await expect(box).toHaveValue("");
+    await page.goBack();
+    await expect(page.getByRole("link", { name: "Ask about this" })).toBeVisible();
+    await page.goForward();
+    await expect(box).toBeEnabled();
+    await expect(box).toHaveValue("");
+    expect(api.chatRequests).toEqual([]);
+  });
+
+  test("is not offered for a metric the person hid from their model", async ({ page, api }) => {
+    api.setSession(sessionWith("edit"));
+    api.model = MODEL;
+    api.numbers[PERSONAL_SPACE] = [metricOf(SLEEP, "sleep", { color: "purple", model: "hidden" })];
+    await page.goto(`/trends/${PERSONAL_SPACE}/${SLEEP}`);
+    await expect(page.getByTestId("metric-settings").getByLabel("Your model")).toHaveValue("hidden");
+    await expect(page.getByRole("link", { name: "Ask about this" })).toHaveCount(0);
+    // Set to "Log and read" and saved, it is.
+    await page.getByTestId("metric-settings").getByLabel("Your model").selectOption("read");
+    await page.getByTestId("metric-settings").getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByTestId("metric-settings").getByText("Saved.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ask about this" })).toBeVisible();
+    expect(api.numbers[PERSONAL_SPACE]?.[0]?.model).toBe("read");
   });
 });

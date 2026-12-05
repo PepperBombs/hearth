@@ -1,7 +1,13 @@
 /**
  * The chat (docs/chat.md, "The chat"): the person talks with their own
- * model, in the chosen space. Until it has tools for numbers it only talks:
- * it sees and changes nothing in Hearth.
+ * model, in the chosen space, where it may log their numbers and read the
+ * ones they let it (docs/quantified.md, "Chat tools"). What it did there
+ * stands in the conversation, each as a line of its own
+ * (`chat/action-card.tsx`), with Undo beside a number it logged or changed.
+ *
+ * A new conversation greets with what the chat is for and a few examples,
+ * which go into the box to send or change; "Ask about this" on a metric's
+ * page opens one with its question in the box (`chat/ask.ts`).
  *
  * The server keeps each conversation, for the person alone, in its space:
  * the space and the open conversation are in the address
@@ -15,7 +21,7 @@
  * model's replies are drawn from Markdown (`components/markdown.tsx`, which
  * says what a reply may not do); what the person wrote stays their text.
  */
-import type { ChatEntry, ChatEvent, ChatFailure, ChatSummary, Space } from "@hearth/shared";
+import { chatEntrySchema, type ChatEntry, type ChatEvent, type ChatFailure, type ChatSummary, type Space } from "@hearth/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp, CircleAlert, MessagesSquare, Plus, Sparkles, Square, SquarePen, Trash2 } from "lucide-react";
 import {
@@ -29,19 +35,24 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Link, useSearchParams } from "react-router";
+import { flushSync } from "react-dom";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { Card } from "../components/card";
 import { Markdown } from "../components/markdown";
 import { Page } from "../components/shell/page";
+import { ActionCard } from "../chat/action-card";
 import { MODEL_QUERY_KEY, deleteChat, fetchModelSettings, listChats, readChat, streamChat } from "../chat/api";
+import { draftOf } from "../chat/ask";
 import { setAssistantLevel } from "../groups/api";
 import type { PlainMessageKey } from "../i18n";
 import { cx } from "../lib/cx";
 import { dayGroup, formatListTime, type DayGroup } from "../lib/date";
+import { numbersKey } from "../numbers/queries";
 import { ApiRequestError } from "../session/api";
 import { useI18n } from "../session/preferences";
 import { SESSION_QUERY_KEY, useSession } from "../session/session";
-import { Button, Dialog, DialogBody, IconButton, Segmented, buttonClass } from "../ui";
+import { Button, Dialog, DialogBody, IconButton, Segmented, buttonClass, chipClass } from "../ui";
+import { wealthKey } from "../wealth/queries";
 
 /** What the page shows: the kept entries, and two of its own, which are never kept. */
 type Entry = ChatEntry | { kind: "failure"; failure: "network" | "stopped"; detail: string };
@@ -80,6 +91,18 @@ const NOTICES: Record<Notice, PlainMessageKey> = {
   tooMany: "chat.tooMany",
 };
 
+/**
+ * What a new conversation offers to say (docs/quantified.md, "Pages"), and what each needs of its space: to
+ * log, the assistant at "Read and change" there; for sleep and weight, the person's own space, since a group
+ * holds Wealth's kinds alone. A question is asked wherever the chat works.
+ */
+const EXAMPLES = [
+  { key: "chat.example1", logs: true, own: true },
+  { key: "chat.example2", logs: true, own: false },
+  { key: "chat.example3", logs: true, own: true },
+  { key: "chat.example4", logs: false, own: false },
+] as const;
+
 const chatsQueryKey = (spaceId: string) => ["chats", spaceId] as const;
 const chatQueryKey = (chatId: string | undefined) => ["chat", chatId] as const;
 
@@ -110,6 +133,7 @@ export function Chat() {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [search, setSearch] = useSearchParams();
+  const location = useLocation();
   const model = useQuery({ queryKey: MODEL_QUERY_KEY, queryFn: ({ signal }) => fetchModelSettings(signal) });
   const personal = session.spaces.find((candidate) => candidate.kind === "personal");
   // The space of the address, or the personal one when it names none the person is in.
@@ -138,6 +162,8 @@ export function Chat() {
   /** Whether the conversation was scrolled to its end, the last time it moved: then it stays there as it grows. */
   const atEnd = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
+  /** A question another page handed over is in the box: the cursor goes after it once the box can be written in. */
+  const [handedOver, setHandedOver] = useState(false);
 
   const chats = useQuery({
     queryKey: chatsQueryKey(spaceId),
@@ -256,6 +282,33 @@ export function Chat() {
 
   const ready = model.data?.hasKey === true && space !== undefined && space.assistant !== "none" && !needsLoad;
 
+  // "Ask about this" hands its question over with the navigation (`chat/ask.ts`): into the box, unsent. Taken
+  // once: this entry of the history then carries nothing, so that coming back to it, or loading it again, does
+  // not write over what was typed since.
+  const handed = draftOf(location.state);
+  useEffect(() => {
+    if (handed === null) return;
+    setDraft(handed);
+    setHandedOver(true);
+    setSearch((now) => now, { replace: true, state: null });
+  }, [handed, setSearch]);
+  useEffect(() => {
+    const box = input.current;
+    if (!handedOver || !ready || !box) return;
+    setHandedOver(false);
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }, [handedOver, ready]);
+
+  /** Puts an example in the box, with the cursor after it, to send or change: it is not sent by itself. */
+  const takeExample = (text: string) => {
+    flushSync(() => setDraft(text));
+    const box = input.current;
+    if (!box) return;
+    box.focus();
+    box.setSelectionRange(text.length, text.length);
+  };
+
   const send = async (text: string) => {
     if (!space || !ready || text.trim() === "" || running) return;
     const sentSpace = space.id;
@@ -286,7 +339,15 @@ export function Chat() {
         open(chatSearch(sentSpace, event.chatId), true);
         void queryClient.invalidateQueries({ queryKey: chatsQueryKey(sentSpace) });
       } else if (event.type === "text") add({ kind: "model", text: event.text });
-      else if (event.type === "error") add({ kind: "failure", failure: event.failure, detail: event.detail });
+      else if (event.type === "action") {
+        // What the model did with numbers, as the entry the conversation keeps of it (the schema drops the event's `type`).
+        add(chatEntrySchema.parse({ ...event, kind: "action" }));
+        // What it added, logged or changed shows wherever the space's numbers are drawn, and is what Undo reads.
+        if (event.action !== "numbers_read") {
+          void queryClient.invalidateQueries({ queryKey: numbersKey(sentSpace) });
+          void queryClient.invalidateQueries({ queryKey: wealthKey(sentSpace) });
+        }
+      } else if (event.type === "error") add({ kind: "failure", failure: event.failure, detail: event.detail });
     };
     try {
       await streamChat({ spaceId: sentSpace, ...(sentChat === undefined ? {} : { chatId: sentChat }), message: text }, onEvent, current.stop.signal);
@@ -360,6 +421,8 @@ export function Chat() {
       </div>
     ) : null;
   const setUp = setUpView(false);
+  /** The examples that can work in this space, as its level stands. */
+  const examples = EXAMPLES.filter((example) => (!example.logs || space?.assistant === "edit") && (!example.own || space?.kind === "personal"));
 
   const switcher =
     session.spaces.length > 1 ? (
@@ -450,7 +513,23 @@ export function Chat() {
                   <p className="max-w-[460px] text-balance text-fg-2">{t("chat.intro")}</p>
                   {/* Beside the conversation, the list holds the switcher; on a phone the list is a dialog, so it is here too. */}
                   {switcher ? <div className="flex max-w-full justify-center @min-[768px]/main:hidden">{switcher}</div> : null}
-                  {setUp ? <div className="mt-2 w-full max-w-[460px]">{setUp}</div> : null}
+                  {setUp ? (
+                    <div className="mt-2 w-full max-w-[460px]">{setUp}</div>
+                  ) : (
+                    <div role="group" aria-label={t("chat.examples")} className="mt-2 flex max-w-[560px] flex-wrap justify-center gap-2">
+                      {examples.map((example) => (
+                        <button
+                          key={example.key}
+                          type="button"
+                          disabled={!ready}
+                          onClick={() => takeExample(t(example.key))}
+                          className={chipClass("max-w-full hover:border-accent hover:text-fg disabled:cursor-not-allowed disabled:opacity-55", { tall: true })}
+                        >
+                          <span className="clip">{t(example.key)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ) : null}
 
@@ -458,7 +537,7 @@ export function Chat() {
               {heard > 0 ? (
                 <div className="flex flex-col gap-5">
                   {entries.slice(0, heard).map((entry, index) => (
-                    <EntryView key={index} entry={entry} />
+                    <EntryView key={index} entry={entry} spaceId={spaceId} />
                   ))}
                 </div>
               ) : null}
@@ -477,7 +556,7 @@ export function Chat() {
                   </div>
                 ) : null}
                 {entries.slice(heard).map((entry, index) => (
-                  <EntryView key={heard + index} entry={entry} />
+                  <EntryView key={heard + index} entry={entry} spaceId={spaceId} />
                 ))}
                 {running ? <Working /> : null}
               </div>
@@ -841,7 +920,8 @@ function AllowHere({ space, compact = false }: { space: Space; compact?: boolean
   );
 }
 
-function EntryView({ entry }: { entry: Entry }) {
+/** One entry of the conversation, in `spaceId`: what was said, what the model did with numbers there, or why a turn ended. */
+function EntryView({ entry, spaceId }: { entry: Entry; spaceId: string }) {
   const { t } = useI18n();
   switch (entry.kind) {
     case "user":
@@ -859,6 +939,8 @@ function EntryView({ entry }: { entry: Entry }) {
           <Markdown text={entry.text} />
         </div>
       );
+    case "action":
+      return <ActionCard action={entry} spaceId={spaceId} />;
     case "failure": {
       const key = FAILURES[entry.failure];
       return (

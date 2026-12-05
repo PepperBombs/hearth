@@ -3,17 +3,16 @@
  * "Add a metric", from Trends and from Today's "Start tracking", and a
  * metric's settings on its page: its name, its target a day, a week or a
  * month and which way is better, its colour and what the person's own model
- * may do with it, then "Archive" and "Delete with its history". Every kind
- * but Wealth's, which Wealth's own page defines; in the person's own space,
- * the only one that keeps them. A target is typed in the person's units and
- * kept in the kind's.
+ * may do with it (`model-level.tsx`), then "Archive" and "Delete with its
+ * history". Every kind but Wealth's, which Wealth's own page defines; in
+ * the person's own space, the only one that keeps them. A target is typed
+ * in the person's units and kept in the kind's.
  */
 import {
   DAILY,
   KINDS,
   METRIC_COLORS,
   METRIC_KINDS,
-  MODEL_LEVELS,
   PERIODS,
   type Better,
   type CreateMetricRequest,
@@ -36,6 +35,7 @@ import { Button, DialogBody, Field, Input } from "../ui";
 import { createMetric, deleteMetric, patchMetric } from "../wealth/api";
 import { colorStyle } from "./chart";
 import { KIND_NAMES, metricName } from "./describe";
+import { ModelLevelField } from "./model-level";
 import { useMetricChange } from "./queries";
 import { isNumberKind, parseNumber, shownUnitOf, toShown, toStored, typedNumber, unitLabel, type NumberKind, type NumberMetric } from "./units";
 
@@ -50,7 +50,6 @@ const SELECT_CLASS = `${SELECT_LOOK} w-full`;
 const PER_NAMES: Readonly<Record<Period, PlainMessageKey>> = { day: "metric.perDay", week: "metric.perWeek", month: "metric.perMonth" };
 const BETTER_NAMES: Readonly<Record<Better, PlainMessageKey>> = { higher: "metric.higher", lower: "metric.lower", neither: "metric.neither" };
 const DAILY_NAMES: Readonly<Record<Daily, PlainMessageKey>> = { sum: "metric.dailySum", mean: "metric.dailyMean", last: "metric.dailyLast" };
-const MODEL_NAMES: Readonly<Record<ModelLevel, PlainMessageKey>> = { hidden: "metric.modelHidden", log: "metric.modelLog", read: "metric.modelRead" };
 const COLOR_NAMES: Readonly<Record<MetricColor, PlainMessageKey>> = {
   green: "color.green",
   purple: "color.purple",
@@ -404,17 +403,7 @@ export function MetricSettings({ space, metric, onDeleted }: MetricSettingsProps
             ))}
           </div>
         </fieldset>
-        <Field label={t("metric.model")} hint={t("metric.modelHint")} className="items-stretch">
-          {({ id, hintId }) => (
-            <select id={id} aria-describedby={hintId} className={SELECT_CLASS} value={model} onChange={(event) => setModel(event.target.value as ModelLevel)}>
-              {MODEL_LEVELS.map((level) => (
-                <option key={level} value={level}>
-                  {t(MODEL_NAMES[level])}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        <ModelLevelField value={model} onChange={setModel} />
         <div>
           <Button type="submit" variant="primary" disabled={save.isPending}>
             {t("metric.save")}

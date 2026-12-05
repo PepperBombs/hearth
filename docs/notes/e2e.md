@@ -72,7 +72,8 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   person's last message as the server sent it, but for two requests (step
   13), which it answers with a tool where the server offers it: "slept "
   and a number calls `log` with that many hours on the first metric of
-  kind sleep in the prompt, and "How was my week" calls `read_numbers` on
+  kind sleep in the prompt, and "How was my week", or "How was my Sleep
+  this week?" as "Ask about this" writes it, calls `read_numbers` on
   every metric the prompt marks "log and read", from the Monday of the
   week before to today. It then says what the server answered: "Logged
   7.5 hours of sleep.", "Not logged: " and the refusal, "Read 1 metric
@@ -88,7 +89,24 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   page and reads what was kept through `/api`, and puts all of it back
   when it ends. It first checks that the owner keeps no Sleep there, since
   the stand-in logs to the first it finds: a test against the real server
-  that gives the owner a Sleep deletes it when it ends.
+  that gives the owner a Sleep deletes it when it ends. It is step 13's
+  "Done when", through the pages: the example sent, the line and its Undo,
+  the level set in the metric's settings, "Ask about this", the Assistant
+  card's list, and Undo last, since what comes before needs the entry.
+- The stand-in `/api` answers a message as its own made-up model does,
+  "Noted: " and the message, but for "slept " and a number ("睡了 " too,
+  the Chinese example), which it logs as the real server's stand-in does:
+  450 minutes for 7.5 on the space's first open Sleep that is not Hidden,
+  where the space is at Read and change, with the "action" event before
+  the text and the action kept in the conversation (`logSleep` in
+  `fixtures.ts`). A test gives the space that Sleep itself (`giveSleep` in
+  `chat.spec.ts`); without one the answer is "Noted: " as before.
+- A line of what the model did is found by its kind
+  (`[data-action="number_logged"]`); its text holds no-break spaces inside
+  a value and a day, which `toHaveText` with a string reads as spaces and
+  a regular expression matches with `\s`. Its day is the person's today,
+  so a test matches it by shape (`\w{3},\s\w{3}\s\d{1,2}`), never by
+  a date.
 - `e2e/screenshots.spec.ts` takes screenshots to look at, not a test: it
   runs only with `HEARTH_SHOTS_DIR` set to the folder they go in, on a
   desktop and Playwright's iPhone 13, in light and dark, English and
@@ -105,7 +123,12 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   (`--grep "Your data"`): Me's "Your data" card, downloading and a
   download that failed, the dialog of "Delete all my numbers" before and
   after its tick, deleting and a deletion that failed, then the card,
-  Today, Trends and Wealth once all was deleted. Every form
+  Today, Trends and Wealth once all was deleted. Step 13's
+  (`--grep "the chat for numbers"`): the chat's greeting with its
+  examples, in a group too, an example in the box, what the model did
+  with Undo and after it, a metric's page with "Ask about this" and its
+  level, the question in the box, Wealth's dialogs with the level, a
+  group's among them, and the Assistant card's list. Every form
   of the charts and the number sheet is drawn side by side on
   `packages/web/shots.html` (`src/shots/`, made-up numbers for the person
   `ownAFamily` signs in), which `vite.config.ts` builds only while

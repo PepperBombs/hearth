@@ -5,11 +5,11 @@
  * what the page says when the server turns a message down. The whole web
  * app is drawn against a stand-in for the server.
  */
-import type { ChatEntry, ChatEvent, ChatSummary, Session } from "@hearth/shared";
+import type { ChatEntry, ChatEvent, ChatSummary, Entry, NumberAction, Session } from "@hearth/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, useLocation, useNavigate } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter, useLocation, useNavigate, type InitialEntry } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../app";
 import { ROUTER_OPTIONS } from "../lib/router";
 
@@ -54,15 +54,31 @@ class FakeServer {
   bodies: unknown[] = [];
   /** Whether the person has saved a model with its key, and how far the assistant may go in their own space. */
   hasKey = true;
-  personalAssistant: "none" | "edit" = "edit";
+  personalAssistant: "none" | "view" | "edit" = "edit";
+  familyAssistant: "none" | "view" | "edit" = "edit";
+  /** Whether the person reads body weight in jin. */
+  jin = false;
+  /** The entries the space's metrics hold now, which Undo deletes or changes back; what each change sent. */
+  kept: Entry[] = [];
+  patches: { entryId: string; patch: unknown }[] = [];
+  /** The status the next delete or change of an entry is refused with, once; whether reading a metric's entries fails. */
+  refuseEntry: number | null = null;
+  entriesFail = false;
+  /** Holds a delete or a change of an entry back until it settles; and a reading of a metric's entries. */
+  entryGate: Promise<void> | null = null;
+  readGate: Promise<void> | null = null;
+  /** More events of the same turn, sent once `after` settles, as a model that goes on working does; then the stream ends. */
+  later: { after: Promise<void>; events: ChatEvent[] } | null = null;
+  /** Holds back what the person's model is, as a slow network does: until then the box is off. */
+  modelGate: Promise<void> | null = null;
 
   session(): Session {
     const me = { id: "u1", name: "Sam Example", role: "owner" as const };
     return {
-      user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null },
+      user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: this.jin, currency: null },
       spaces: [
         { id: PERSONAL, kind: "personal", name: "", role: "owner", members: [me], assistant: this.personalAssistant },
-        { id: FAMILY, kind: "group", name: "Family", role: "owner", members: [me], assistant: "edit" },
+        { id: FAMILY, kind: "group", name: "Family", role: "owner", members: [me], assistant: this.familyAssistant },
       ],
       canCreateGroups: false,
       canInvitePeople: false,
@@ -97,6 +113,30 @@ class FakeServer {
       }
       return json({ chat, entries: this.entries[chat.id] ?? [] });
     }
+    const entriesOf = /^\/api\/spaces\/[^/]+\/metrics\/([^/]+)\/entries\?from=([^&]+)&to=([^&]+)$/.exec(path);
+    if (entriesOf && method === "GET") {
+      if (this.entriesFail) return json({ error: { code: "internal", message: "It failed." } }, 500);
+      const [, metricId, from, to] = entriesOf as unknown as [string, string, string, string];
+      return json({ entries: this.kept.filter((entry) => entry.metricId === metricId && entry.day >= from && entry.day <= to) });
+    }
+    const entryOf = /^\/api\/spaces\/[^/]+\/entries\/([^/]+)$/.exec(path);
+    if (entryOf && (method === "DELETE" || method === "PATCH")) {
+      if (this.refuseEntry !== null) {
+        const status = this.refuseEntry;
+        this.refuseEntry = null;
+        return json({ error: { code: status === 404 ? "not_found" : "internal", message: "Refused." } }, status);
+      }
+      const entry = this.kept.find((candidate) => candidate.id === entryOf[1]);
+      if (!entry) return refused(404, "Not found.");
+      if (method === "DELETE") {
+        this.kept = this.kept.filter((candidate) => candidate !== entry);
+        return new Response(null, { status: 204 });
+      }
+      const patch = JSON.parse(String(init.body)) as Partial<Entry>;
+      this.patches.push({ entryId: entry.id, patch });
+      Object.assign(entry, patch);
+      return json(entry);
+    }
     if (path === "/api/chat" && method === "POST") {
       const body = JSON.parse(String(init.body)) as { spaceId: string; chatId?: string; message: string };
       this.bodies.push(body);
@@ -106,9 +146,17 @@ class FakeServer {
       const text = this.events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
       const hang = this.hang;
       const finish = this.finish;
+      const later = this.later;
       const stream = new ReadableStream<Uint8Array>({
         start: (controller) => {
           controller.enqueue(new TextEncoder().encode(text));
+          if (later) {
+            void later.after.then(() => {
+              controller.enqueue(new TextEncoder().encode(later.events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")));
+              controller.close();
+            });
+            return;
+          }
           if (finish) {
             void finish.then(() => controller.close());
             return;
@@ -129,21 +177,26 @@ class FakeServer {
   }
 }
 
-/** Where the page's address is now, and the browser's Back. */
+/** Where the page's address is now, what the navigation there handed over, and the browser's Back. */
 let where = "";
+let handedOver: unknown = null;
 let back = () => {};
 function Address() {
   const location = useLocation();
   const navigate = useNavigate();
   where = location.pathname + location.search;
+  handedOver = location.state;
   back = () => void navigate(-1);
   return null;
 }
 
 /** Draws the app at `at`, or at the last of several addresses, the ones before it in the history. */
-function start(server: FakeServer, at: string | string[] = "/chat") {
+function start(server: FakeServer, at: string | InitialEntry[] = "/chat") {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
     if (server.gate && String(input) === "/api/chat") await server.gate;
+    if (server.modelGate && String(input) === "/api/me/model") await server.modelGate;
+    if (server.entryGate && /\/entries\/[^/?]+$/.test(String(input))) await server.entryGate;
+    if (server.readGate && /\/entries\?/.test(String(input))) await server.readGate;
     return server.answer(String(input), init);
   });
   const entries = Array.isArray(at) ? at : [at];
@@ -164,6 +217,8 @@ const send = (text: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
 };
 const searchOf = () => Object.fromEntries(new URL(where, "http://localhost").searchParams);
+/** What a new conversation offers to say, in the order drawn. */
+const exampleTexts = () => within(screen.getByRole("group", { name: "Examples" })).getAllByRole("button").map((button) => button.textContent);
 
 afterEach(() => {
   cleanup();
@@ -447,7 +502,8 @@ describe("deleting a conversation", () => {
 
     fireEvent.click(within(conversations()).getByRole("button", { name: "Delete conversation Plan the week" }));
     let dialog = await screen.findByRole("dialog", { name: "Delete this conversation?" });
-    expect(within(dialog).getByText("It cannot be undone.")).toBeTruthy();
+    // What the model logged is in Today and Trends, not in the conversation: the dialog says it stays.
+    expect(within(dialog).getByText("It cannot be undone. What your model logged stays.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.requests.some((request) => request.startsWith("DELETE"))).toBe(false);
@@ -588,27 +644,102 @@ describe("on a phone", () => {
 });
 
 describe("a new conversation, before anything is said", () => {
-  it("greets the person and says what the chat is, with no examples: it only talks", async () => {
+  it("greets the person, says what the chat is for and offers examples of what to say", async () => {
     const server = new FakeServer();
     start(server);
-    expect(await screen.findByRole("heading", { level: 2, name: "What's on your mind?" })).toBeTruthy();
-    expect(screen.getByText("Talk with your own model, with the key you saved. Only you see your conversations.")).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
+    expect(await screen.findByRole("heading", { level: 2, name: "What would you like to log?" })).toBeTruthy();
+    expect(screen.getByText("Tell your model what to log, or ask about your numbers.")).toBeTruthy();
+    expect(exampleTexts()).toEqual(["Slept 7.5 hours", "Lunch 35", "Weight 70.2", "How was my week?"]);
     await waitFor(() => expect((box() as HTMLTextAreaElement).disabled).toBe(false));
     expect(server.requests.some((request) => request.startsWith("POST"))).toBe(false);
 
-    // Sent, it is a conversation: the greeting goes.
+    // Sent, it is a conversation: the greeting and its examples go.
     send("Hello there");
     expect(await screen.findByText("Noted: Hello there")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "What's on your mind?" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "What would you like to log?" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
+  });
+
+  it("puts an example in the box to send or change, with the cursor after it, and sends nothing by itself", async () => {
+    const server = new FakeServer();
+    start(server);
+    const example = await screen.findByRole("button", { name: "Slept 7.5 hours" });
+    // Not before the box can be written in: an example put into a box that is off could not be sent.
+    await waitFor(() => expect((example as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(example);
+    const field = box() as HTMLTextAreaElement;
+    expect(field.value).toBe("Slept 7.5 hours");
+    expect(document.activeElement).toBe(field);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([15, 15]);
+    expect(server.bodies).toEqual([]);
+    // Still a new conversation: the examples stay, and another one takes the first one's place.
+    fireEvent.click(screen.getByRole("button", { name: "How was my week?" }));
+    expect(field.value).toBe("How was my week?");
+    expect(server.bodies).toEqual([]);
+
+    // The person changes it, and sends it themselves.
+    fireEvent.change(field, { target: { value: "How was my week? And the one before?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(server.bodies).toEqual([{ spaceId: PERSONAL, message: "How was my week? And the one before?" }]));
+  });
+
+  it("keeps its examples off until the box can be written in", async () => {
+    const server = new FakeServer();
+    let open = () => {};
+    server.modelGate = new Promise<void>((resolve) => (open = resolve));
+    start(server);
+    const example = (await screen.findByRole("button", { name: "Lunch 35" })) as HTMLButtonElement;
+    expect(example.disabled).toBe(true);
+    expect((box() as HTMLTextAreaElement).disabled).toBe(true);
+    await act(async () => open());
+    await waitFor(() => expect(example.disabled).toBe(false));
+  });
+
+  it("offers only what the space and its level allow: to log where the model may change, sleep and weight in one's own space", async () => {
+    // One's own space, where the model may only read: nothing to log.
+    const reads = new FakeServer();
+    reads.personalAssistant = "view";
+    start(reads);
+    await screen.findByRole("heading", { name: "What would you like to log?" });
+    expect(exampleTexts()).toEqual(["How was my week?"]);
+    cleanup();
+
+    // A group, which keeps Wealth's metrics alone: spending, and the question.
+    const family = new FakeServer();
+    start(family, `/chat?space=${FAMILY}`);
+    await screen.findByRole("heading", { name: "What would you like to log?" });
+    expect(exampleTexts()).toEqual(["Lunch 35", "How was my week?"]);
+    cleanup();
+
+    // A group where the model may only read.
+    const familyReads = new FakeServer();
+    familyReads.familyAssistant = "view";
+    start(familyReads, `/chat?space=${FAMILY}`);
+    await screen.findByRole("heading", { name: "What would you like to log?" });
+    expect(exampleTexts()).toEqual(["How was my week?"]);
+  });
+
+  it("greets and gives its examples in Chinese", async () => {
+    const server = new FakeServer();
+    server.locale = "zh";
+    start(server);
+    expect(await screen.findByRole("heading", { level: 2, name: "想记录点什么？" })).toBeTruthy();
+    expect(screen.getByText("告诉你的模型要记录什么，或者问问你的数据。")).toBeTruthy();
+    const examples = screen.getByRole("group", { name: "示例" });
+    expect(within(examples).getAllByRole("button").map((button) => button.textContent)).toEqual(["睡了 7.5 小时", "午饭 35", "体重 140.4 斤", "我这一周怎么样？"]);
+    const example = within(examples).getByRole("button", { name: "体重 140.4 斤" }) as HTMLButtonElement;
+    await waitFor(() => expect(example.disabled).toBe(false));
+    fireEvent.click(example);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("体重 140.4 斤");
   });
 
   it("is not what an open conversation shows: no greeting, no introduction", async () => {
     const server = new FakeServer();
     start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
     expect(await screen.findByText("Keep notes for me")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "What's on your mind?" })).toBeNull();
-    expect(screen.queryByText(/Talk with your own model/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "What would you like to log?" })).toBeNull();
+    expect(screen.queryByText(/Tell your model what to log/)).toBeNull();
+    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
   });
 
   it("asks for a model first, under the greeting, when the person has none", async () => {
@@ -616,17 +747,90 @@ describe("a new conversation, before anything is said", () => {
     server.hasKey = false;
     start(server);
     expect(await screen.findByRole("link", { name: "Choose your model" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "What's on your mind?" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What would you like to log?" })).toBeTruthy();
     expect((box() as HTMLTextAreaElement).disabled).toBe(true);
+    // In place of the examples: nothing here can be said yet.
+    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
   });
 
   it("offers to allow the assistant, under the greeting, where it is off", async () => {
     const server = new FakeServer();
     server.personalAssistant = "none";
     start(server);
-    expect(await screen.findByRole("button", { name: "Allow it here" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "What's on your mind?" })).toBeTruthy();
+    const allow = await screen.findByRole("button", { name: "Allow it here" });
+    expect(screen.getByRole("heading", { name: "What would you like to log?" })).toBeTruthy();
     expect((box() as HTMLTextAreaElement).disabled).toBe(true);
+    expect(screen.queryByRole("group", { name: "Examples" })).toBeNull();
+
+    // Allowed, the examples take its place, those of logging too: "Allow it here" lets the model change.
+    fireEvent.click(allow);
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Examples" })).not.toBeNull());
+    expect(exampleTexts()).toEqual(["Slept 7.5 hours", "Lunch 35", "Weight 70.2", "How was my week?"]);
+  });
+});
+
+describe("a question another page hands over (\"Ask about this\")", () => {
+  const asked = (state: unknown, space = PERSONAL): InitialEntry => ({ pathname: "/chat", search: `?space=${space}`, state });
+
+  it("is put in the box, unsent, with the cursor after it, and is taken once", async () => {
+    const server = new FakeServer();
+    start(server, ["/trends", asked({ draft: "How was my Sleep this week?" })]);
+    await listed();
+    const field = box() as HTMLTextAreaElement;
+    await waitFor(() => expect(field.value).toBe("How was my Sleep this week?"));
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect([field.selectionStart, field.selectionEnd]).toEqual([27, 27]);
+    expect(server.bodies).toEqual([]);
+    // A new conversation of the space, as its greeting shows.
+    expect(screen.getByRole("heading", { name: "What would you like to log?" })).toBeTruthy();
+    // Taken: this entry of the history carries it no longer, and is still the one after the page it came from.
+    expect(handedOver).toBeNull();
+    expect(searchOf()).toEqual({ space: PERSONAL });
+
+    // The person writes something else, opens a conversation and comes back: what they wrote stands.
+    fireEvent.change(field, { target: { value: "Never mind" } });
+    fireEvent.click(within(conversations()).getByRole("link", { name: /Groceries/ }));
+    expect(await screen.findByText("Groceries please")).toBeTruthy();
+    act(() => back());
+    await waitFor(() => expect(searchOf()).toEqual({ space: PERSONAL }));
+    await screen.findByRole("heading", { name: "What would you like to log?" });
+    expect((box() as HTMLTextAreaElement).value).toBe("Never mind");
+    expect(server.bodies).toEqual([]);
+
+    // Sent by the person, it is said in that space.
+    fireEvent.change(box(), { target: { value: "How was my Sleep this week?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(server.bodies).toEqual([{ spaceId: PERSONAL, message: "How was my Sleep this week?" }]));
+  });
+
+  it("waits in the box while the box is off, and takes the cursor once it can be written in", async () => {
+    const server = new FakeServer();
+    let open = () => {};
+    server.modelGate = new Promise<void>((resolve) => (open = resolve));
+    start(server, [asked({ draft: "How was my Spending this week?" }, FAMILY)]);
+    await listed();
+    const field = box() as HTMLTextAreaElement;
+    await waitFor(() => expect(field.value).toBe("How was my Spending this week?"));
+    expect(field.disabled).toBe(true);
+    expect(document.activeElement).not.toBe(field);
+    await act(async () => open());
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    expect(field.disabled).toBe(false);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([30, 30]);
+    expect(searchOf()).toEqual({ space: FAMILY });
+    expect(server.bodies).toEqual([]);
+  });
+
+  it("takes nothing that is no question: the box stays empty and takes no cursor", async () => {
+    for (const state of [null, "How was my week?", { draft: "" }, { draft: 7 }, { question: "How was my week?" }]) {
+      const server = new FakeServer();
+      start(server, [asked(state)]);
+      await listed();
+      await waitFor(() => expect((box() as HTMLTextAreaElement).disabled).toBe(false));
+      expect((box() as HTMLTextAreaElement).value).toBe("");
+      expect(document.activeElement).not.toBe(box());
+      cleanup();
+    }
   });
 });
 
@@ -780,6 +984,7 @@ describe("in Chinese", () => {
     expect(within(list).getByRole("button", { name: "新对话" })).toBeTruthy();
     fireEvent.click(await within(list).findByRole("button", { name: "删除对话“Groceries”" }));
     const dialog = await screen.findByRole("dialog", { name: "删除这个对话？" });
+    expect(within(dialog).getByText("删除后无法恢复。模型记下的数据会保留。")).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "删除" })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: "取消" })).toBeTruthy();
   });
@@ -800,7 +1005,7 @@ describe("an open conversation where the box is off", () => {
     expect(server.requests).toContain(`PUT /api/spaces/${PERSONAL}/assistant`);
     // Still the conversation: no greeting.
     expect(screen.getByText("Keep notes for me")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "What's on your mind?" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "What would you like to log?" })).toBeNull();
   });
 
   it("asks for a model above the box when the person has none", async () => {
@@ -817,9 +1022,9 @@ describe("the greeting", () => {
   it("balances its lines, so that no word or two is left alone on the last", async () => {
     const server = new FakeServer();
     start(server);
-    const heading = await screen.findByRole("heading", { level: 2, name: "What's on your mind?" });
+    const heading = await screen.findByRole("heading", { level: 2, name: "What would you like to log?" });
     expect(heading.className).toContain("text-balance");
-    expect(screen.getByText(/Talk with your own model/).className).toContain("text-balance");
+    expect(screen.getByText(/Tell your model what to log/).className).toContain("text-balance");
   });
 });
 
@@ -848,7 +1053,7 @@ describe("what a screen reader hears", () => {
   it("has it in a new conversation too, before anything is said", async () => {
     const server = new FakeServer();
     start(server);
-    const greeting = await screen.findByRole("heading", { level: 2, name: "What's on your mind?" });
+    const greeting = await screen.findByRole("heading", { level: 2, name: "What would you like to log?" });
     const region = regionOf(greeting);
     expect(region).not.toBeNull();
     expect(region!.className).not.toMatch(hidden);
@@ -897,5 +1102,295 @@ describe("reading back while a turn runs", () => {
     act(() => end());
     expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy();
     expect(top).toBe(100);
+  });
+});
+
+describe("what the model did with numbers", () => {
+  // Wednesday 2 December 2026, noon: the person's today, and the clock Undo's 24 hours are counted on.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const SLEEP = { metricId: "k-sleep00001", metricName: null, metricKind: "sleep" } as const;
+  const AN_HOUR_AGO = "2026-12-02T11:00:00.000Z";
+  const LOGGED: NumberAction = { action: "number_logged", ...SLEEP, unit: null, currency: null, entryId: "e-0000000001", day: "2026-12-01", value: 450, at: AN_HOUR_AGO };
+  const CHANGED: NumberAction = {
+    action: "number_changed",
+    ...SLEEP,
+    unit: null,
+    currency: null,
+    entryId: "e-0000000001",
+    day: "2026-12-01",
+    value: 390,
+    note: null,
+    previousDay: "2026-12-01",
+    previous: 450,
+    previousNote: null,
+    at: "2026-12-02T11:01:00.000Z",
+  };
+  const entryOf = (rest: Partial<Entry> = {}): Entry => ({
+    id: "e-0000000001",
+    metricId: SLEEP.metricId,
+    day: "2026-12-01",
+    at: null,
+    value: 450,
+    currency: null,
+    tag: null,
+    note: null,
+    source: "chat",
+    createdBy: "u1",
+    createdAt: AN_HOUR_AGO,
+    updatedAt: AN_HOUR_AGO,
+    ...rest,
+  });
+  const ENTRIES_OF_THE_DAY = `GET /api/spaces/${PERSONAL}/metrics/k-sleep00001/entries?from=2026-12-01&to=2026-12-01`;
+
+  /** A name as it is read: a value and a day keep their spaces from breaking, which no reader hears. */
+  const named = (text: string) => (name: string) => name.replaceAll(" ", " ") === text;
+  const undoOf = (sentence: string) => screen.queryByRole("button", { name: named(`Undo: ${sentence}`) });
+  const findUndoOf = (sentence: string) => screen.findByRole("button", { name: named(`Undo: ${sentence}`) });
+  /** The line of an action, and where its Undo says how it went. */
+  const cardOf = (sentence: string) => screen.getByText(sentence).closest<HTMLElement>("[data-action]")!;
+  const statusOf = (sentence: string) => within(cardOf(sentence)).getByRole("status");
+  /** Lets what was asked for be answered and drawn. */
+  const settle = async () => {
+    for (let turn = 0; turn < 5; turn += 1) await act(async () => {});
+  };
+
+  it("says a number logged as it happens, with Undo, which deletes the entry", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    server.events = [
+      { type: "chat", chatId: "c-new", title: "I slept 7.5 hours" },
+      { type: "action", ...LOGGED },
+      { type: "text", text: "Logged 7.5 hours of sleep." },
+      { type: "done" },
+    ];
+    start(server);
+    await waitFor(() => expect((box() as HTMLTextAreaElement).disabled).toBe(false));
+    send("I slept 7.5 hours");
+
+    const line = await screen.findByText("Logged 7.5 h of Sleep for Tue, Dec 1");
+    // Said by the model, for whoever cannot see where the line stands; its value and its day never break in two.
+    expect(line.textContent).toBe("Your model: Logged 7.5 h of Sleep for Tue, Dec 1");
+    expect(line.closest("[aria-live]")?.getAttribute("aria-live")).toBe("polite");
+    expect(cardOf("Logged 7.5 h of Sleep for Tue, Dec 1").dataset.action).toBe("number_logged");
+    // Its place in the conversation: after the message, before the reply.
+    const order = line.compareDocumentPosition(screen.getByText("Logged 7.5 hours of sleep."));
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const undo = await findUndoOf("Logged 7.5 h of Sleep for Tue, Dec 1");
+    expect(undo.textContent).toBe("Undo");
+    expect(server.requests).toContain(ENTRIES_OF_THE_DAY);
+    const status = statusOf("Logged 7.5 h of Sleep for Tue, Dec 1");
+    expect(status.textContent).toBe("");
+
+    undo.focus();
+    fireEvent.click(undo);
+    await waitFor(() => expect(status.textContent).toBe("Undone: the entry is deleted."));
+    expect(server.requests).toContain(`DELETE /api/spaces/${PERSONAL}/entries/e-0000000001`);
+    expect(server.kept).toEqual([]);
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    // The button went with what it did: the keyboard is where the line says so, not lost on the page.
+    expect(document.activeElement).toBe(status);
+    // The line stays: it is what happened, and what went to the provider.
+    expect(screen.getByText("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeTruthy();
+  });
+
+  it("offers Undo only for the last thing done to an entry, and puts a change back as it was", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf({ value: 390 })];
+    server.entries["c-recent"] = [
+      { kind: "user", text: "I slept 7.5 hours" },
+      { kind: "action", ...LOGGED },
+      { kind: "user", text: "No, 6.5" },
+      { kind: "action", ...CHANGED },
+    ];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    const change = await screen.findByText("Changed Sleep from 7.5 h to 6.5 h");
+    // Kept from before this visit: drawn, and not read aloud again.
+    expect(change.closest("[aria-live]")).toBeNull();
+    const undo = await findUndoOf("Changed Sleep from 7.5 h to 6.5 h");
+    // The entry no longer holds what was logged: taking that back would take the change with it.
+    expect(undoOf("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeNull();
+
+    fireEvent.click(undo);
+    await waitFor(() => expect(statusOf("Changed Sleep from 7.5 h to 6.5 h").textContent).toBe("Undone: the entry is as it was before."));
+    expect(server.patches).toEqual([{ entryId: "e-0000000001", patch: { value: 450 } }]);
+    expect(server.kept).toEqual([entryOf()]);
+    expect(undoOf("Changed Sleep from 7.5 h to 6.5 h")).toBeNull();
+    // The entry is as it was logged again, and that can be taken back in its turn.
+    fireEvent.click(await findUndoOf("Logged 7.5 h of Sleep for Tue, Dec 1"));
+    await waitFor(() => expect(statusOf("Logged 7.5 h of Sleep for Tue, Dec 1").textContent).toBe("Undone: the entry is deleted."));
+    expect(server.kept).toEqual([]);
+  });
+
+  it("takes Undo from a number logged once the model moves its entry to another day, while the turn still runs", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    let goOn = () => {};
+    const moved: NumberAction = { ...CHANGED, value: 450, day: "2026-11-30" };
+    server.events = [{ type: "chat", chatId: "c-new", title: "I slept 7.5 hours" }, { type: "action", ...LOGGED }];
+    server.later = { after: new Promise<void>((resolve) => (goOn = resolve)), events: [{ type: "action", ...moved }, { type: "done" }] };
+    start(server);
+    await waitFor(() => expect((box() as HTMLTextAreaElement).disabled).toBe(false));
+    send("I slept 7.5 hours, no, that was the night before");
+    expect(await findUndoOf("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeTruthy();
+
+    // The model's second step, as the server has done it by the time it says so.
+    server.kept = [entryOf({ day: "2026-11-30" })];
+    act(() => goOn());
+    const undo = await findUndoOf("Moved Sleep, 7.5 h, from Tue, Dec 1 to Mon, Nov 30");
+    // What the model did is read again wherever the space's numbers are drawn: the first line's day no longer holds the entry.
+    await waitFor(() => expect(undoOf("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeNull());
+    fireEvent.click(undo);
+    await waitFor(() => expect(server.patches).toEqual([{ entryId: "e-0000000001", patch: { day: "2026-12-01" } }]));
+  });
+
+  it("offers no Undo after 24 hours, and asks nothing for it", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    server.entries["c-recent"] = [{ kind: "action", ...LOGGED, at: "2026-12-01T11:59:00.000Z" }];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    expect(await screen.findByText("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeTruthy();
+    await settle();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    expect(server.requests.some((request) => request.includes("/entries"))).toBe(false);
+  });
+
+  it("offers no Undo for an entry that is gone or that was changed since, beside one that still is as it was logged", async () => {
+    const server = new FakeServer();
+    // Of three numbers logged, the first was deleted on its metric's page, and the third changed there to 7 h.
+    server.kept = [entryOf({ id: "e-0000000002", value: 30 }), entryOf({ id: "e-0000000003", value: 420 })];
+    server.entries["c-recent"] = [
+      { kind: "action", ...LOGGED },
+      { kind: "action", ...LOGGED, entryId: "e-0000000002", value: 30 },
+      { kind: "action", ...LOGGED, entryId: "e-0000000003", value: 480 },
+    ];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    expect(await findUndoOf("Logged 0.5 h of Sleep for Tue, Dec 1")).toBeTruthy();
+    expect(undoOf("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeNull();
+    expect(undoOf("Logged 8 h of Sleep for Tue, Dec 1")).toBeNull();
+    // One day of one metric is read once, however many lines are about it.
+    expect(server.requests.filter((request) => request === ENTRIES_OF_THE_DAY)).toHaveLength(1);
+  });
+
+  it("offers no Undo while the entry cannot be read", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    server.entriesFail = true;
+    server.entries["c-recent"] = [{ kind: "action", ...LOGGED }];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    expect(await screen.findByText("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeTruthy();
+    await waitFor(() => expect(server.requests).toContain(ENTRIES_OF_THE_DAY));
+    await settle();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("does not offer Undo from what an earlier visit read, before the entry is read again", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    server.entries["c-recent"] = [{ kind: "action", ...LOGGED }];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    expect(await findUndoOf("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeTruthy();
+    fireEvent.click(within(conversations()).getByRole("link", { name: /Groceries/ }));
+    expect(await screen.findByText("Groceries please")).toBeTruthy();
+
+    // Deleted meanwhile on its metric's page; the answer that says so takes its time.
+    server.kept = [];
+    let answer = () => {};
+    server.readGate = new Promise<void>((resolve) => (answer = resolve));
+    fireEvent.click(within(conversations()).getByRole("link", { name: /Plan the week/ }));
+    expect(await screen.findByText("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeTruthy();
+    await settle();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    act(() => answer());
+    await settle();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("says so when Undo fails, and takes its words back while it is tried again", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    server.entries["c-recent"] = [{ kind: "action", ...LOGGED }];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    const undo = await findUndoOf("Logged 7.5 h of Sleep for Tue, Dec 1");
+    const status = statusOf("Logged 7.5 h of Sleep for Tue, Dec 1");
+
+    server.refuseEntry = 500;
+    fireEvent.click(undo);
+    await waitFor(() => expect(status.textContent).toBe("That could not be undone. Try again."));
+    expect(status.className).toContain("text-down");
+    expect(server.kept).toHaveLength(1);
+
+    let letThrough = () => {};
+    server.entryGate = new Promise<void>((resolve) => (letThrough = resolve));
+    const again = await findUndoOf("Logged 7.5 h of Sleep for Tue, Dec 1");
+    await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(again);
+    // Emptied as the new try starts, so that the same words said again would be heard again.
+    await waitFor(() => expect(status.textContent).toBe(""));
+    expect((again as HTMLButtonElement).disabled).toBe(true);
+    act(() => letThrough());
+    await waitFor(() => expect(status.textContent).toBe("Undone: the entry is deleted."));
+    expect(status.className).not.toContain("text-down");
+    expect(server.kept).toEqual([]);
+  });
+
+  it("says that an entry is gone already, when it was deleted elsewhere since the line was drawn", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    server.entries["c-recent"] = [{ kind: "action", ...LOGGED }];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    const undo = await findUndoOf("Logged 7.5 h of Sleep for Tue, Dec 1");
+    server.kept = [];
+    fireEvent.click(undo);
+    await waitFor(() => expect(statusOf("Logged 7.5 h of Sleep for Tue, Dec 1").textContent).toBe("This entry is gone already."));
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("says a metric added and numbers read, which have nothing to undo", async () => {
+    const server = new FakeServer();
+    server.entries["c-recent"] = [
+      { kind: "user", text: "Track my water, and how was my week?" },
+      { kind: "action", action: "metric_added", metricId: "k-water00001", metricName: "Water", metricKind: "own", unit: "glasses" },
+      { kind: "action", action: "numbers_read", metrics: [SLEEP, { metricId: "k-steps00001", metricName: null, metricKind: "steps" }], from: "2026-11-23", to: "2026-11-29", by: "day" },
+    ];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    expect(await screen.findByText("Added the metric Water")).toBeTruthy();
+    expect(screen.getByText("Read Sleep and Steps, Nov 23 to 29")).toBeTruthy();
+    expect(cardOf("Added the metric Water").dataset.action).toBe("metric_added");
+    expect(cardOf("Read Sleep and Steps, Nov 23 to 29").dataset.action).toBe("numbers_read");
+    await settle();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    expect(within(cardOf("Added the metric Water")).queryByRole("status")).toBeNull();
+    expect(server.requests.some((request) => request.includes("/entries"))).toBe(false);
+  });
+
+  it("says them in Chinese, in the person's own units, and undoes in Chinese", async () => {
+    const server = new FakeServer();
+    server.locale = "zh";
+    server.jin = true;
+    const weight = { metricId: "k-weight0001", metricName: null, metricKind: "weight" } as const;
+    server.kept = [entryOf({ id: "e-0000000009", metricId: weight.metricId, value: 70.2 })];
+    server.entries["c-recent"] = [
+      { kind: "action", action: "number_logged", ...weight, unit: null, currency: null, entryId: "e-0000000009", day: "2026-12-01", value: 70.2, at: AN_HOUR_AGO },
+      { kind: "action", ...CHANGED, at: "2026-12-01T11:00:00.000Z" },
+      { kind: "action", action: "numbers_read", metrics: [SLEEP, weight], from: "2026-11-23", to: "2026-11-29", by: "day" },
+    ];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    const line = await screen.findByText("已把 12月1日 周二 的体重记为 140.4 斤");
+    expect(line.textContent).toBe("你的模型：已把 12月1日 周二 的体重记为 140.4 斤");
+    expect(screen.getByText("已把睡眠从 7.5 小时改为 6.5 小时")).toBeTruthy();
+    expect(screen.getByText("已读取睡眠和体重（11月23日至29日）")).toBeTruthy();
+    const undo = await screen.findByRole("button", { name: named("撤销：已把 12月1日 周二 的体重记为 140.4 斤") });
+    expect(undo.textContent).toBe("撤销");
+    fireEvent.click(undo);
+    expect(await screen.findByText("已撤销：这条记录已删除。")).toBeTruthy();
+    expect(server.kept).toEqual([]);
   });
 });

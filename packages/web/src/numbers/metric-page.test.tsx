@@ -3,7 +3,8 @@
  * "Pages", step 10), drawn whole against a stand-in for the server: Week,
  * Month, Year and All, each reading its span; the chart with its target's
  * band; Average, On target, Current streak and Best streak; a year of dots;
- * the span's entries with Change and Delete; its settings, archiving and
+ * the span's entries with Change and Delete; "Ask about this", which opens
+ * the chat with a question in its box; its settings, archiving and
  * deleting it with its history. Spending's page: a month by category
  * against its budgets, earlier months too, and its entries, whose amount
  * and currency change together; a group's, for a member who is not its
@@ -54,6 +55,10 @@ const SPENDING = metricOf("k-spend00001", "spending", { better: "lower", positio
 const CHECKING = metricOf("k-check00001", "balance", { name: "Everyday checking", daily: "last", currency: "USD", account: "checking", position: 3 });
 const GROCERIES = metricOf("k-groce00001", "spending", { name: "Family groceries", better: "lower" });
 const INCOME = metricOf("k-incom00001", "income", { better: "higher", position: 4 });
+
+/** What a metric's settings say under its level: a conversation keeps what was said in it. */
+const KEPT =
+  "A conversation keeps what was said in it. Its numbers are sent to the model's service again with each later message there, even after this is changed or the metric deleted, until that conversation is deleted in the chat.";
 
 /** Sam's today: 2 December 2026, a Wednesday, in UTC. */
 const TODAY = "2026-12-02";
@@ -203,9 +208,15 @@ class Server {
       return json({ error: { code: "internal", message: "Sample failure" } }, 500);
     }
     if (metric && method === "PATCH") {
-      const patch = JSON.parse(String(init.body)) as { archived?: boolean };
+      const patch = JSON.parse(String(init.body)) as { archived?: boolean; model?: Metric["model"] };
       this.metrics[spaceId] = (this.metrics[spaceId] ?? []).map((kept) =>
-        kept.id === metric[1] && patch.archived !== undefined ? { ...kept, archivedAt: patch.archived ? "2026-12-02T12:00:00.000Z" : null } : kept,
+        kept.id !== metric[1]
+          ? kept
+          : {
+              ...kept,
+              model: patch.model ?? kept.model,
+              archivedAt: patch.archived === undefined ? kept.archivedAt : patch.archived ? "2026-12-02T12:00:00.000Z" : null,
+            },
       );
       return json(this.metrics[spaceId]?.find((kept) => kept.id === metric[1]));
     }
@@ -315,9 +326,8 @@ describe("a metric's page", () => {
         `GET /api/spaces/${PERSONAL}/metrics/${SLEEP.id}/entries?from=2026-11-03&to=2026-12-03`,
       ].sort(),
     );
-    // No "Show on a leaderboard…" (step 14), no "Ask about this" (step 13).
+    // No "Show on a leaderboard…" (step 14).
     expect(screen.queryByText(/leaderboard…/)).toBeNull();
-    expect(screen.queryByText("Ask about this")).toBeNull();
   });
 
   it("reads a week, a year by week and all of it by month", async () => {
@@ -533,6 +543,45 @@ describe("a metric's page", () => {
     ]);
   });
 
+  it("sets what the person's own model may do with a metric, and says what a conversation keeps", async () => {
+    const server = start(`/trends/${PERSONAL}/${SLEEP.id}`, sessionWith(), sleepServer);
+    const settings = await screen.findByTestId("metric-settings");
+    const level = within(settings).getByLabelText("Your model") as HTMLSelectElement;
+    // Every metric starts at "Log only": its person's model may log it, and reads none of it.
+    expect(level.value).toBe("log");
+    expect([...level.options].map((option) => option.textContent)).toEqual(["Hidden", "Log only", "Log and read"]);
+    expect(level.getAttribute("aria-describedby")).toBe(within(settings).getByText("What your own model may do with it in the chat.").id);
+    expect(within(settings).getByText(KEPT)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Ask about this" })).toBeTruthy();
+
+    fireEvent.change(level, { target: { value: "read" } });
+    fireEvent.click(within(settings).getByRole("button", { name: "Save changes" }));
+    expect(await within(settings).findByText("Saved.")).toBeTruthy();
+    expect(server.sent).toEqual([
+      `PATCH /api/spaces/${PERSONAL}/metrics/${SLEEP.id} {"name":null,"target":480,"targetPer":"day","better":"higher","color":"purple","model":"read"}`,
+    ]);
+    expect(level.value).toBe("read");
+    expect(screen.getByRole("link", { name: "Ask about this" })).toBeTruthy();
+
+    // Hidden from the model, there is nothing to ask it about.
+    fireEvent.change(level, { target: { value: "hidden" } });
+    fireEvent.click(within(settings).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Ask about this" })).toBeNull());
+    expect(server.sent[1]).toBe(
+      `PATCH /api/spaces/${PERSONAL}/metrics/${SLEEP.id} {"name":null,"target":480,"targetPer":"day","better":"higher","color":"purple","model":"hidden"}`,
+    );
+    expect(level.value).toBe("hidden");
+  });
+
+  it("shows the level a metric was saved at", async () => {
+    start(`/trends/${PERSONAL}/${SLEEP.id}`, sessionWith(), (server) => {
+      sleepServer(server);
+      server.metrics[PERSONAL] = [{ ...SLEEP, model: "read" }];
+    });
+    const settings = await screen.findByTestId("metric-settings");
+    expect((within(settings).getByLabelText("Your model") as HTMLSelectElement).value).toBe("read");
+  });
+
   it("says a metric is gone when it is not there", async () => {
     start(`/trends/${PERSONAL}/k-missing0001`);
     expect(await screen.findByText("This metric is gone, or you cannot see it.")).toBeTruthy();
@@ -544,6 +593,101 @@ describe("a metric's page", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Everyday checking" })).toBeTruthy();
     expect(screen.getByText("An account's balances are kept on Wealth.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open Wealth" }).getAttribute("href")).toBe("/wealth");
+  });
+});
+
+describe("\"Ask about this\"", () => {
+  /** Whether `later` comes after `earlier` on the page. */
+  const follows = (earlier: Element, later: Element) => (earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  const chatBox = async () => (await screen.findByRole("textbox", { name: "Message your model" })) as HTMLTextAreaElement;
+
+  it("opens the chat in the metric's space with a question about it in the box, unsent", async () => {
+    const server = start(`/trends/${PERSONAL}/${SLEEP.id}`, sessionWith(), sleepServer);
+    const ask = await screen.findByRole("link", { name: "Ask about this" });
+    // The space is in the address; the question is not: it is handed over beside it.
+    expect(ask.getAttribute("href")).toBe(`/chat?space=${PERSONAL}`);
+    // After the entries and before the settings.
+    expect(follows(screen.getByTestId("metric-entries"), ask)).toBe(true);
+    expect(follows(ask, screen.getByTestId("metric-settings"))).toBe(true);
+
+    fireEvent.click(ask);
+    const box = await chatBox();
+    await waitFor(() => expect(box.value).toBe("How was my Sleep this week?"));
+    expect(server.requests).toContain(`GET /api/spaces/${PERSONAL}/chats`);
+    // Nothing is said to anyone's model until the person sends it.
+    expect(server.sent).toEqual([]);
+  });
+
+  it("asks in the reader's language, of a metric by the name its person gave it", async () => {
+    const water = metricOf("k-water00001", "own", { name: "Water", unit: "glasses", model: "read" });
+    start(`/trends/${PERSONAL}/${water.id}`, sessionWith({ locale: "zh" }), (server) => {
+      server.metrics[PERSONAL] = [water];
+    });
+    fireEvent.click(await screen.findByRole("link", { name: "问问这个" }));
+    const box = (await screen.findByRole("textbox", { name: "给你的模型发消息" })) as HTMLTextAreaElement;
+    // What the person typed is never translated.
+    await waitFor(() => expect(box.value).toBe("我这一周的Water怎么样？"));
+    cleanup();
+
+    start(`/trends/${PERSONAL}/${SLEEP.id}`, sessionWith({ locale: "zh" }), sleepServer);
+    fireEvent.click(await screen.findByRole("link", { name: "问问这个" }));
+    const next = (await screen.findByRole("textbox", { name: "给你的模型发消息" })) as HTMLTextAreaElement;
+    await waitFor(() => expect(next.value).toBe("我这一周的睡眠怎么样？"));
+  });
+
+  it("is on Spending's page too, and on a group's for a member, in the group's chat", async () => {
+    const server = start(`/trends/${PERSONAL}/${SPENDING.id}`, sessionWith(), (server) => {
+      server.answers.set(`/api/spaces/${PERSONAL}/wealth?range=3m`, wealthOf(DECEMBER, [spendingFlow(SPENDING)]));
+    });
+    const ask = await screen.findByRole("link", { name: "Ask about this" });
+    expect(follows(await screen.findByTestId("metric-entries"), ask)).toBe(true);
+    expect(follows(ask, screen.getByTestId("metric-settings"))).toBe(true);
+    fireEvent.click(ask);
+    const box = await chatBox();
+    await waitFor(() => expect(box.value).toBe("How was my Spending this week?"));
+    expect(server.sent).toEqual([]);
+    cleanup();
+
+    const family = start(`/trends/${FAMILY}/${GROCERIES.id}`, sessionWith(), (server) => {
+      server.answers.set(`/api/spaces/${FAMILY}/wealth?range=3m`, wealthOf(DECEMBER, [spendingFlow(GROCERIES)]));
+    });
+    const asks = await screen.findByRole("link", { name: "Ask about this" });
+    expect(asks.getAttribute("href")).toBe(`/chat?space=${FAMILY}`);
+    fireEvent.click(asks);
+    const theirs = await chatBox();
+    await waitFor(() => expect(theirs.value).toBe("How was my Family groceries this week?"));
+    expect(family.requests).toContain(`GET /api/spaces/${FAMILY}/chats`);
+  });
+
+  it("is not offered for a metric its person hid from their model, an archived one or an account", async () => {
+    start(`/trends/${PERSONAL}/${SLEEP.id}`, sessionWith(), (server) => {
+      sleepServer(server);
+      server.metrics[PERSONAL] = [{ ...SLEEP, model: "hidden" }];
+    });
+    await screen.findByTestId("metric-settings");
+    expect(screen.queryByRole("link", { name: "Ask about this" })).toBeNull();
+    cleanup();
+
+    start(`/trends/${PERSONAL}/${SLEEP.id}`, sessionWith(), (server) => {
+      sleepServer(server);
+      server.metrics[PERSONAL] = [{ ...SLEEP, archivedAt: "2026-12-01T08:00:00.000Z" }];
+    });
+    expect((await screen.findAllByText("Archived: it is off Today, and its history is kept.")).length).toBeGreaterThan(0);
+    await screen.findByTestId("metric-settings");
+    expect(screen.queryByRole("link", { name: "Ask about this" })).toBeNull();
+    cleanup();
+
+    start(`/trends/${PERSONAL}/${SPENDING.id}`, sessionWith(), (server) => {
+      server.metrics[PERSONAL] = [{ ...SPENDING, model: "hidden" }];
+      server.answers.set(`/api/spaces/${PERSONAL}/wealth?range=3m`, wealthOf(DECEMBER, [spendingFlow(SPENDING)]));
+    });
+    await screen.findByTestId("metric-settings");
+    expect(screen.queryByRole("link", { name: "Ask about this" })).toBeNull();
+    cleanup();
+
+    start(`/trends/${PERSONAL}/${CHECKING.id}`);
+    expect(await screen.findByText("An account's balances are kept on Wealth.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Ask about this" })).toBeNull();
   });
 });
 
@@ -604,6 +748,25 @@ describe("Spending's page", () => {
     expect(server.sent).toEqual([`PATCH /api/spaces/${PERSONAL}/entries/e-0000000011 {"value":5000,"currency":"CNY"}`]);
     expect(await within(entries).findByText("Saved.")).toBeTruthy();
     expect(await within(entries).findByText("CN¥50.00")).toBeTruthy();
+  });
+
+  it("sets what the person's own model may do with Spending, in its dialog", async () => {
+    const server = start(`/trends/${PERSONAL}/${SPENDING.id}`, sessionWith(), spendingServer);
+    expect(await screen.findByRole("link", { name: "Ask about this" })).toBeTruthy();
+    fireEvent.click(within(screen.getByTestId("metric-settings")).getByRole("button", { name: "Change Spending" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change Spending" });
+    const level = within(dialog).getByLabelText("Your model") as HTMLSelectElement;
+    expect(level.value).toBe("log");
+    expect([...level.options].map((option) => option.textContent)).toEqual(["Hidden", "Log only", "Log and read"]);
+    expect(level.getAttribute("aria-describedby")).toBe(within(dialog).getByText("What your own model may do with it in the chat.").id);
+    expect(within(dialog).getByText(KEPT)).toBeTruthy();
+
+    fireEvent.change(level, { target: { value: "hidden" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(server.sent).toEqual([`PATCH /api/spaces/${PERSONAL}/metrics/${SPENDING.id} {"name":null,"archived":false,"model":"hidden"}`]);
+    // Hidden from the model, there is nothing to ask it about.
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Ask about this" })).toBeNull());
   });
 
   it("says what came of each change to a month's entry, also the same words twice", async () => {
@@ -706,6 +869,10 @@ describe("a metric's page in Chinese", () => {
     expect(within(entries).getAllByRole("button", { name: /^删除/ })).toHaveLength(2);
     expect(within(screen.getByTestId("metric-settings")).getByRole("button", { name: "归档" })).toBeTruthy();
     expect(within(screen.getByTestId("metric-settings")).getByRole("button", { name: "连同历史删除" })).toBeTruthy();
+    const level = within(screen.getByTestId("metric-settings")).getByLabelText("你的模型") as HTMLSelectElement;
+    expect([...level.options].map((option) => option.textContent)).toEqual(["隐藏", "仅记录", "记录和读取"]);
+    expect(within(screen.getByTestId("metric-settings")).getByText("你自己的模型在对话中可以对它做什么。")).toBeTruthy();
+    expect(within(screen.getByTestId("metric-settings")).getByText(/^对话会保留其中说过的内容。.*直到在对话中删除那个对话。$/)).toBeTruthy();
   });
 
   it("names Spending's categories and budget", async () => {

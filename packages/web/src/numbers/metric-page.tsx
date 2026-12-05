@@ -6,26 +6,29 @@
  *   "Year", "All"; the span's chart with its target's band, bars for a kind
  *   whose days add up and a line for any other; "Average", "On target",
  *   "Current streak" and "Best streak"; a year of dots; the span's entries,
- *   each with "Change" and "Delete"; and its settings, then archiving it and
- *   deleting it with its history.
+ *   each with "Change" and "Delete"; "Ask about this"; and its settings,
+ *   then archiving it and deleting it with its history.
  * - Spending and Income, of the person's own space or a group's (reached
  *   from Wealth): a month at a time, back to earlier ones, what was spent
  *   or earned, "By category", and for Spending each category against its
  *   "Budget", as budgets are now, since they keep no history; the month's
  *   entries, each with "Change", which changes an amount and its currency
- *   together, and "Delete", for its writer or a group's owner; and Wealth's
- *   own dialog for its settings, for whoever may change it. Not a line: a
- *   day's entries in two currencies add up to no one number.
+ *   together, and "Delete", for its writer or a group's owner; "Ask about
+ *   this"; and Wealth's own dialog for its settings, for whoever may change
+ *   it. Not a line: a day's entries in two currencies add up to no one
+ *   number.
  * - An account, whose balances are kept on Wealth, which it points to.
  *
- * "Show on a leaderboard…" comes with the leaderboard (step 14), and "Ask
- * about this" with the chat's tools (step 13).
+ * "Ask about this" opens the chat in the metric's space with a question
+ * about it in the box, unsent (`chat/ask.ts`). "Show on a leaderboard…"
+ * comes with the leaderboard (step 14).
  */
 import { FLOW_KINDS, timeZoneOf, type Entry, type Metric, type MonthFlow, type Period, type Space } from "@hearth/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, ListOrdered, ReceiptText, RefreshCw, Settings2, Tags } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, ListOrdered, MessageCircle, ReceiptText, RefreshCw, Settings2, Tags } from "lucide-react";
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { askAbout } from "../chat/ask";
 import { Card, CardHeader } from "../components/card";
 import { Page } from "../components/shell/page";
 import type { PlainMessageKey } from "../i18n";
@@ -125,6 +128,24 @@ function BackLink({ to, children }: { to: string; children: ReactNode }) {
       <Link to={to} className="inline-flex min-h-7 items-center gap-1 text-sm text-fg-2 hover:text-fg max-md:min-h-11">
         <ArrowLeft size={16} aria-hidden="true" />
         {children}
+      </Link>
+    </div>
+  );
+}
+
+/**
+ * "Ask about this": the chat in the metric's space, with "How was my Sleep this week?" in its box, in the
+ * reader's language, for them to send or change. Not for a metric its person hid from their model, nor for an
+ * archived one: the model is told of neither.
+ */
+function AskAbout({ space, metric, name }: { space: Space; metric: Metric; name: string }) {
+  const { t } = usePreferences();
+  if (metric.model === "hidden" || metric.archivedAt !== null) return null;
+  return (
+    <div>
+      <Link {...askAbout(space.id, t("metric.askDraft", { name }))} className={buttonClass({ size: "sm" })}>
+        <MessageCircle size={16} aria-hidden="true" />
+        {t("metric.ask")}
       </Link>
     </div>
   );
@@ -247,6 +268,7 @@ function NumberMetricPage({ space, metric }: { space: Space; metric: NumberMetri
         </Card>
         <YearCard space={space} metric={metric} name={name} values={values} today={today} />
         <NumberEntries space={space} metric={metric} values={values} from={span === "all" ? ALL_FROM : asked.from} today={today} />
+        <AskAbout space={space} metric={metric} name={name} />
         <Card data-testid="metric-settings">
           <CardHeader icon={<Settings2 size={16} aria-hidden="true" />} title={t("metric.settings")} />
           {/* Gone with its history: so is this page, which leaves for Trends first. */}
@@ -594,6 +616,7 @@ function FlowMetricPage({ space, metric, back }: { space: Space; metric: FlowMet
             onSaid={setSaid}
           />
         ) : null}
+        <AskAbout space={space} metric={metric} name={name} />
         {changes ? (
           <Card data-testid="metric-settings">
             <CardHeader icon={<Settings2 size={16} aria-hidden="true" />} title={t("metric.settings")} />

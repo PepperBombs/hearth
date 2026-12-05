@@ -68,7 +68,9 @@ answer outlasts any proxy's timeout. The routes are in
   metrics by day, week or month: values, days with a value, days on
   target, streaks; spending and income by currency and category. No tool
   deletes.
-- **Each metric has its own level** (`Metric.model`, set on its page):
+- **Each metric has its own level** (`Metric.model`, "Your model" in its
+  settings, and in Wealth's dialog for an account, Spending or Income; a
+  group's owners set its Wealth's, for every member's model alike):
   Hidden, which is never named to the model; Log only, where every metric
   starts, which is logged to and never read; and Log and read. The prompt
   lists a metric's ID, its own name if it has one, its kind, unit, how
@@ -94,9 +96,13 @@ answer outlasts any proxy's timeout. The routes are in
   is sent as an "action" event (`NUMBER_ACTIONS` in `@hearth/shared`:
   `metric_added`, `number_logged`, `number_changed`, `numbers_read`) and
   kept with the conversation, so that the person sees what went to their
-  provider. The page draws them, with "Undo" on a logged or changed
-  entry for 24 hours, in the second part of step 13; Undo is the entry's
-  own `DELETE` or `PATCH`, by its writer.
+  provider. The page draws each as a line of the conversation
+  (`packages/web/src/chat/action-card.tsx`): "Logged 7.5 h of Sleep for
+  Tue, Dec 1", in the reader's language and units. "Undo" stands beside
+  a logged or changed entry for 24 hours, and only while the entry still
+  is as that action left it, so of several actions on one entry the last
+  alone is taken back; Undo is the entry's own `DELETE` or `PATCH`, by
+  its writer, and the line stays.
 
 ### The conversation is kept
 
@@ -142,7 +148,11 @@ answer outlasts any proxy's timeout. The routes are in
   only, until the conversation is deleted.
 - **The page.** `/chat?space=<id>&chat=<id>`, so that a reload keeps the
   open conversation. The list is beside it on a wide screen and behind a
-  "Conversations" button on a phone, with "New conversation".
+  "Conversations" button on a phone, with "New conversation". A new
+  conversation says what the chat is for and offers examples ("Slept 7.5
+  hours"), those its space allows, which go into the box unsent. "Ask
+  about this" on a metric's page opens one with "How was my Sleep this
+  week?" in the box, unsent too.
 
 ## The assistant's switches
 
@@ -161,7 +171,8 @@ answer outlasts any proxy's timeout. The routes are in
   and the level in words for everyone else. The web app loads the session
   once, so the card reads it again when it comes on screen and when the
   window is looked at again: a level another owner changed must not go on
-  showing as it was.
+  showing as it was. Under each space the card lists the space's open
+  metrics by their own level, each a link to where it is changed.
 - **What it allows**: Off refuses the chat in that space (`assistant_off`).
   Read only lets the model read the metrics at Log and read, and log,
   change or add nothing; Read and change lets it also log, change what

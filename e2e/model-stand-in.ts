@@ -16,10 +16,11 @@
  *   `- metric` line, on the person's today. Once the server has answered,
  *   it says "Logged 7.5 hours of sleep." or, when the server refused, "Not
  *   logged: " and why.
- * - "How was my week" calls `read_numbers` on every metric the prompt marks
- *   "log and read", by day, from the Monday of the week before to today,
- *   then says "Read 1 metric from 2026-11-23 to 2026-12-01: 1 day with a
- *   value." or, refused, "Not read: " and why.
+ * - "How was my week", and "How was my Sleep this week?" as a metric's
+ *   page asks it ("Ask about this"), calls `read_numbers` on every metric
+ *   the prompt marks "log and read", by day, from the Monday of the week
+ *   before to today, then says "Read 1 metric from 2026-11-23 to
+ *   2026-12-01: 1 day with a value." or, refused, "Not read: " and why.
  *
  * Its tool calls have the same ID every time, as a provider's may: the
  * server makes its own key for each entry. A request that carries
@@ -104,7 +105,7 @@ function answerTo(messages: readonly Message[], tools: readonly string[]): Answe
     if (!sleep) return { content: "There is no metric of sleep here to log to." };
     return { content: null, calls: [{ name: "log", input: { metric: sleep, value: Number(slept[1]), unit: "hours" } }] };
   }
-  if (/how was my week/i.test(text) && tools.includes("read_numbers")) {
+  if (/how was my (?:.+ this )?week/i.test(text) && tools.includes("read_numbers")) {
     const today = todayIn(system);
     const read = metricsIn(system, / log and read(, |$)/);
     if (!today || read.length === 0) return { content: "Nothing here is marked log and read." };

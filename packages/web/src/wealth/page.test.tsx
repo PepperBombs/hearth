@@ -2,9 +2,10 @@
  * Wealth (docs/quantified.md, "Wealth"): net worth ≈ at the space's rate
  * with its line and table, the accounts by kind, "Update balances", adding
  * and changing an account, the rate, a group's Wealth with who sees and
- * logs it, its past balances "by" their writer or "a former member", and
- * the owners' notice of a move. The whole web app is drawn against a
- * stand-in for the server that keeps Sam's own Wealth and Family's.
+ * logs it and what each member's own model may do with it, its past
+ * balances "by" their writer or "a former member", and the owners' notice
+ * of a move. The whole web app is drawn against a stand-in for the server
+ * that keeps Sam's own Wealth and Family's.
  */
 import type { Currency, Entry, Metric, Session, SpaceRole, Wealth, WealthNotice } from "@hearth/shared";
 import { QueryClient } from "@tanstack/react-query";
@@ -442,11 +443,51 @@ describe("Wealth", () => {
     fireEvent.click(within(change).getByRole("checkbox", { name: "Lin Example" }));
     fireEvent.click(within(change).getByRole("button", { name: "Owners" }));
     fireEvent.click(within(change).getByRole("checkbox", { name: "Lin Example may update balances" }));
+    // What each member's own model may do with it in the group's chat is the owners' to set too.
+    expect(within(change).queryByLabelText("Your model")).toBeNull();
+    const level = within(change).getByLabelText("Members' models") as HTMLSelectElement;
+    expect(level.value).toBe("log");
+    expect(level.getAttribute("aria-describedby")).toBe(within(change).getByText("What each member's own model may do with it in this group's chat.").id);
+    fireEvent.change(level, { target: { value: "read" } });
     fireEvent.click(within(change).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(server.changes.length).toBe(2));
     expect(server.changes[1]).toBe(
-      `PATCH /api/spaces/${FAMILY}/metrics/k-joint00001 {"name":"Joint account","account":"checking","archived":false,"seenBy":"listed","loggers":"owners","people":[{"userId":"${LIN.id}","mayLog":true}]}`,
+      `PATCH /api/spaces/${FAMILY}/metrics/k-joint00001 {"name":"Joint account","account":"checking","archived":false,"model":"read","seenBy":"listed","loggers":"owners","people":[{"userId":"${LIN.id}","mayLog":true}]}`,
     );
+  });
+
+  it("sets what the person's own model may do with an account once it is there, not while adding it", async () => {
+    const server = new FakeServer();
+    start(server);
+    const accounts = (await screen.findByRole("heading", { level: 2, name: "Accounts" })).closest("section")!;
+    fireEvent.click(within(accounts).getByRole("button", { name: "Add an account" }));
+    const form = await dialog("New account");
+    // A new account starts at "Log only", as every metric does.
+    expect(within(form).getByLabelText("Name")).toBeTruthy();
+    expect(within(form).queryByLabelText("Your model")).toBeNull();
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Change Savings" }));
+    let change = await dialog("Change account");
+    let level = within(change).getByLabelText("Your model") as HTMLSelectElement;
+    expect(level.value).toBe("log");
+    expect([...level.options].map((option) => option.textContent)).toEqual(["Hidden", "Log only", "Log and read"]);
+    expect(level.getAttribute("aria-describedby")).toBe(within(change).getByText("What your own model may do with it in the chat.").id);
+    expect(within(change).getByText(/^A conversation keeps what was said in it\. Its numbers are sent to the model's service again with each later message there/)).toBeTruthy();
+    fireEvent.change(level, { target: { value: "hidden" } });
+    fireEvent.click(within(change).getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(server.changes).toEqual([`PATCH /api/spaces/${PERSONAL}/metrics/k-savings001 {"name":"Savings","account":"savings","archived":false,"model":"hidden"}`]),
+    );
+
+    // Opened again, it starts from what is saved.
+    fireEvent.click(within(change).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Change Savings" }));
+    change = await dialog("Change account");
+    level = within(change).getByLabelText("Your model") as HTMLSelectElement;
+    expect(level.value).toBe("hidden");
   });
 
   it("lets a member open a group's Wealth they see an account of, update it, and delete only their own balances", async () => {
@@ -470,6 +511,7 @@ describe("Wealth", () => {
       "Delete the balance of Nov 1, 2026",
     ]);
     expect(within(history).queryByLabelText("Name")).toBeNull();
+    expect(within(history).queryByLabelText("Members' models")).toBeNull();
     expect(within(history).queryByRole("button", { name: "Delete account" })).toBeNull();
   });
 

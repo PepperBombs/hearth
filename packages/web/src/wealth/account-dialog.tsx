@@ -1,10 +1,11 @@
 /**
  * One account: defining it with what it holds, or changing it (its name,
- * type, closing it, and in a group who sees and logs it), with its past
- * balances, each deleted by its writer or a group's owner, and deleting it
- * with its history. Whoever may not change the account sees its past
- * balances alone. Mounted each time its dialog opens, so that it starts
- * from what is saved.
+ * type, closing it, what a person's own model may do with it in the chat,
+ * and in a group who sees and logs it), with its past balances, each
+ * deleted by its writer or a group's owner, and deleting it with its
+ * history. Whoever may not change the account sees its past balances
+ * alone. Mounted each time its dialog opens, so that it starts from what is
+ * saved.
  */
 import {
   ACCOUNT_TYPES,
@@ -13,6 +14,7 @@ import {
   type AccountType,
   type Currency,
   type Entry,
+  type ModelLevel,
   type Space,
   type WealthAccount,
 } from "@hearth/shared";
@@ -20,6 +22,7 @@ import { Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { PlainMessageKey } from "../i18n";
 import { cx } from "../lib/cx";
+import { ModelLevelField } from "../numbers/model-level";
 import { failureCode } from "../session/api";
 import { usePreferences } from "../session/preferences";
 import { useSession } from "../session/session";
@@ -85,6 +88,8 @@ function AccountForm({ space, account, today, onClose, onSaved }: AccountDialogP
   const [balance, setBalance] = useState("");
   const [day, setDay] = useState(today);
   const [closed, setClosed] = useState(metric !== null && metric.archivedAt !== null);
+  // A new one starts at Log only, as every metric does: its level is chosen once it is there.
+  const [model, setModel] = useState<ModelLevel>(metric?.model ?? "log");
   const [audience, setAudience] = useState<Audience>(() => audienceOf(metric));
   const [problem, setProblem] = useState<PlainMessageKey | null>(null);
   const group = space.kind === "group";
@@ -101,7 +106,7 @@ function AccountForm({ space, account, today, onClose, onSaved }: AccountDialogP
       const id = await createMetric(space.id, { kind: "balance", name: trimmed, currency, account: type, ...shared });
       if (cents !== null) await postBalances(space.id, { day, balances: [{ metricId: id, value: keptBalance(type, cents), key: newKey() }] });
     } else {
-      await patchMetric(space.id, metric.id, { name: trimmed, account: type, archived: closed, ...shared });
+      await patchMetric(space.id, metric.id, { name: trimmed, account: type, archived: closed, model, ...shared });
     }
   });
 
@@ -196,6 +201,7 @@ function AccountForm({ space, account, today, onClose, onSaved }: AccountDialogP
           <Checkbox checked={closed} onChange={setClosed}>
             {t("wealth.closed")}
           </Checkbox>
+          <ModelLevelField value={model} onChange={setModel} group={group} />
         </>
       )}
       {group ? (
