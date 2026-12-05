@@ -2388,9 +2388,12 @@ Where the text above was silent or out of date:
   the space is at Read and change, the prompt lists each entry this
   conversation logged in the last 24 hours that is still there, as it last
   left it: `- entry e-7k2m9x4pqa: metric k-3f9x2q7ab4, 2026-12-01, 7.5
-  hours`. Each is as the conversation's kept actions have it, not as the
-  entry reads now, so nothing is told of a Log only metric but what the
-  model itself wrote.
+  hours`. Each holds the day and the value the conversation itself wrote,
+  from its kept actions, not what the entry reads now: a kept change
+  holds the entry as it was and as it was left, for its card and Undo,
+  and counts here for the day and the value it moved alone, since the
+  rest may be what its person set right on the metric's page since. So
+  nothing is told of a Log only metric but what the model itself wrote.
 - **At Read only** the model is offered `read_numbers` alone, and the
   rules of logging give way to one: say that you cannot here.
 - **The inputs** hold a little more than the table: `define_metric` takes
@@ -2414,7 +2417,8 @@ Where the text above was silent or out of date:
   and then said in the chat is a double too), is refused at `again`
   unless `again` is true. In a group two people may each spend 35.50 at
   once, and neither's model is told of the other's entry. The refusal
-  names the earlier entry only when this conversation logged it. `log`
+  names the earlier entry only when this conversation logged it, and with
+  the day the conversation gave it, not one its person moved it to. `log`
   answers `{ logged: true, entry, day }`; at Log and read also `others`,
   the person's own other entries of that day as `{ value, currency?, tag?
   }` in the line's unit: no notes, and no one else's entries, since no
@@ -2424,8 +2428,11 @@ Where the text above was silent or out of date:
   the entry's writing, changes a value (with a `unit`), a day or a note
   (an empty one takes it away), and is refused once the entry is gone
   (Undo), its metric Hidden or archived, or its person may no longer log
-  the metric. It answers `{ changed: true, entry, day }`, and nothing of
-  what the entry held.
+  the metric. It answers `{ changed: true, entry, day }`, the day being
+  the one the model gave, in this call or the last that gave one, and
+  nothing of what the entry held or holds: a note added to an entry that
+  its person moved or set right on the metric's page leaves it as they
+  typed it, and tells the model none of it.
 - **`read_numbers`.** The 400 periods are all its metrics' together
   (metrics × periods), and a range grows to whole weeks or months as `GET
   .../days` does. It answers `{ from, to, by, today, metrics }`, each

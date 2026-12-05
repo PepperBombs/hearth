@@ -112,8 +112,30 @@ export type ToolContext = {
   emit: (event: ChatEvent) => Promise<void>;
 };
 
-/** An entry a conversation logged, as it last left it, and when it was logged. */
+/**
+ * An entry a conversation logged, and when: its day and its value as the
+ * conversation itself last wrote them, which is all a model is told of it.
+ * The entry may read otherwise by now, set right by its person on the
+ * metric's page, and that is theirs: a metric at "Log only" is not read.
+ */
 export type LoggedHere = { entryId: string; metricId: string; day: string; value: number; at: string };
+
+/**
+ * An entry this conversation logged, after a change of its own that was
+ * kept: the day and the value where the change moved them, and as the
+ * conversation knew them where it did not. A kept change holds the entry
+ * as it was (`previousDay`, `previous`) and as it was left, for its card
+ * and Undo, and not which of them the model gave: where the two agree the
+ * model wrote nothing new, and what the entry held may be what its person
+ * typed since.
+ */
+function afterChange(known: LoggedHere, change: { day: string; previousDay: string; value: number; previous: number }): LoggedHere {
+  return {
+    ...known,
+    day: change.day === change.previousDay ? known.day : change.day,
+    value: change.value === change.previous ? known.value : change.value,
+  };
+}
 
 /** The entries a conversation logged, from its kept actions, each as the conversation last left it. */
 export function loggedIn(entries: readonly ChatEntry[]): Map<string, LoggedHere> {
@@ -124,7 +146,7 @@ export function loggedIn(entries: readonly ChatEntry[]): Map<string, LoggedHere>
       logged.set(entry.entryId, { entryId: entry.entryId, metricId: entry.metricId, day: entry.day, value: entry.value, at: entry.at });
     } else if (entry.action === "number_changed") {
       const earlier = logged.get(entry.entryId);
-      if (earlier) logged.set(entry.entryId, { ...earlier, day: entry.day, value: entry.value });
+      if (earlier) logged.set(entry.entryId, afterChange(earlier, entry));
     }
   }
   return logged;
@@ -480,9 +502,11 @@ function logTool(context: ToolContext, input: Input<"log">): Done {
         const since = new Date(instant.getTime() - DOUBLE_MS).toISOString();
         const double = recentDouble(db, { spaceId, metricId: metric.id, createdBy: user.id, value, since });
         if (double) {
-          // Which entry it was is said only of one this conversation logged, which it knows already: nothing is read
-          // here from a metric at "Log only".
-          const earlier = context.logged.has(double.id) ? ` (entry ${double.id}, for ${double.day})` : "";
+          // Which entry it was is said only of one this conversation logged, and with the day the conversation gave
+          // it, which it knows already: nothing is read here from a metric at "Log only", not a day its person moved
+          // the entry to since.
+          const known = context.logged.get(double.id);
+          const earlier = known ? ` (entry ${known.entryId}, for ${known.day})` : "";
           throw new Refusal(
             409,
             "conflict",
@@ -555,9 +579,10 @@ function changeTool(context: ToolContext, input: Input<"change_entry">): Done {
   }
   if (input.unit !== undefined && input.value === undefined) throw new Refusal(400, "invalid_request", "unit: A unit goes with a value.", "unit");
   const { done, left } = db
-    .transaction((): { done: Done; left: { entryId: string; day: string; value: number } } => {
+    .transaction((): { done: Done; left: LoggedHere } => {
       const membership = allowed(db, user.id, spaceId, "edit");
-      if (!context.logged.has(input.entry)) {
+      const known = context.logged.get(input.entry);
+      if (!known) {
         throw new Refusal(404, "not_found", "entry: This conversation logged no entry with that ID; older entries are changed on their metric's page.", "entry");
       }
       const before = seenEntry(db, { viewer: user.id, spaceId, entryId: input.entry });
@@ -577,9 +602,16 @@ function changeTool(context: ToolContext, input: Input<"change_entry">): Done {
       updateEntry(db, { spaceId, entryId: before.id, patch }, instant.toISOString());
       const after = findEntry(db, { spaceId, entryId: before.id });
       if (!after) throw new Error("An entry disappeared while the chat changed it.");
+      // What the model is told of it from here on: the day and the value it gave, now or before. The action holds
+      // the entry as it is, which its person alone is shown.
+      const left: LoggedHere = {
+        ...known,
+        day: input.day === undefined ? known.day : after.day,
+        value: input.value === undefined ? known.value : after.value,
+      };
       return {
         done: {
-          answer: { changed: true, entry: after.id, day: after.day },
+          answer: { changed: true, entry: after.id, day: left.day },
           action: {
             action: "number_changed",
             ...named(metric),
@@ -595,13 +627,12 @@ function changeTool(context: ToolContext, input: Input<"change_entry">): Done {
             at: instant.toISOString(),
           },
         },
-        left: { entryId: after.id, day: after.day, value: after.value },
+        left,
       };
     })
     .immediate();
   // Once it is kept: the entry as this conversation now left it.
-  const logged = context.logged.get(left.entryId);
-  if (logged) context.logged.set(left.entryId, { ...logged, day: left.day, value: left.value });
+  context.logged.set(left.entryId, left);
   return done;
 }
 

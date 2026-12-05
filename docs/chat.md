@@ -143,7 +143,10 @@ answer outlasts any proxy's timeout. The routes are in
   person said, and texts of one side in a row joined into one message.
   No tool's answer is given again in a later turn. What the conversation
   logged in the last 24 hours is in the prompt instead, from its kept
-  actions, so that "no, 6.5" finds its entry. A number the model said
+  actions, so that "no, 6.5" finds its entry: each with the day and the
+  value the conversation itself gave it, never as the entry reads now,
+  which its person may have set right on the metric's page, and which a
+  model that may only log is not told. A number the model said
   stays in what it is given, also once its metric is set back to Log
   only, until the conversation is deleted.
 - **The page.** `/chat?space=<id>&chat=<id>`, so that a reload keeps the

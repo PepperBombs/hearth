@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { KIM, LIN, SAM } from "../test-world";
-import { ENTRY_ID, eventsOf, METRIC_ID, NOT_HERE, numbersChat, openAiAnswer, systemOf, toolCall, type Sent } from "./test-chat";
+import { ENTRY_ID, eventsOf, METRIC_ID, NOT_HERE, numbersChat, openAiAnswer, systemOf, toolCall, withoutIds, type Sent } from "./test-chat";
 
 const LOGGED_TODAY = { logged: true, entry: ENTRY_ID, day: "2026-12-01" };
 
@@ -165,6 +165,30 @@ describe("log", () => {
       ["balance", "Everyday", 1_234_567, "CNY"],
       ["balance", "Card", -250_050, "USD"],
     ]);
+    expect(w.errors).toEqual([]);
+  });
+
+  it("keeps an amount to the fen or cent where a hundred times it is no whole number in floating point, and changes one so", async () => {
+    const w = await numbersChat();
+    const mine = w.linsSpace;
+    const spending = await w.define(LIN, mine, { kind: "spending", model: "read" });
+    // 19.99 * 100 is 1998.9999999999998, 0.29 * 100 is 28.999999999999996, 8.7 * 100 is 869.9999999999999.
+    const turn = await w.ask(LIN, mine, [
+      [
+        ["log", { metric: spending, value: 19.99, tag: "food" }],
+        ["log", { metric: spending, value: 0.29, tag: "food" }],
+      ],
+      [["read_numbers", { metrics: [spending], from: "2026-12-01", to: "2026-12-01", by: "day" }]],
+    ]);
+    expect(turn.results.slice(0, 2)).toEqual([
+      { ...LOGGED_TODAY, others: [] },
+      { ...LOGGED_TODAY, others: [{ value: 19.99, currency: "CNY", tag: "food" }] },
+    ]);
+    expect(turn.results[2]).toMatchObject({ metrics: [{ periods: [{ start: "2026-12-01", amounts: [{ currency: "CNY", amount: 20.28 }] }] }] });
+    const small = (turn.results[1] as { entry: string }).entry;
+    const changed = await w.ask(LIN, mine, [["change_entry", { entry: small, value: 8.7 }]], { chatId: turn.chatId });
+    expect(changed.results).toEqual([{ changed: true, entry: small, day: "2026-12-01" }]);
+    expect((await w.entries(LIN, mine, spending)).map((entry) => entry.value).sort((a, b) => Number(a) - Number(b))).toEqual([870, 1999]);
     expect(w.errors).toEqual([]);
   });
 });
@@ -480,6 +504,81 @@ describe("change_entry", () => {
     expect((await w.call(LIN, "PATCH", `/api/spaces/${mine}/metrics/${sleep}`, { archived: false, model: "hidden" })).status).toBe(200);
     expect((await w.ask(LIN, mine, [["change_entry", { entry: kept, value: 6 }]], { chatId: here.chatId })).results).toEqual([NOT_HERE]);
     expect((await w.entries(LIN, mine, sleep)).find((entry) => entry.id === kept)).toMatchObject({ value: 330 });
+    expect(w.errors).toEqual([]);
+  });
+
+  it("tells the model nothing of what its person set right on the metric's page since: a change's answer, the next prompt and a double's refusal hold what the conversation wrote", async () => {
+    const w = await numbersChat();
+    const mine = w.linsSpace;
+    // At log only, as every metric starts: the model reads nothing of it.
+    const sleep = await w.define(LIN, mine, { kind: "sleep" });
+    const first = await w.ask(LIN, mine, [["log", { metric: sleep, value: 7.5 }]]);
+    const entry = (first.results[0] as { entry: string }).entry;
+    const patch = (body: Record<string, unknown>) => w.call(LIN, "PATCH", `/api/spaces/${mine}/entries/${entry}`, body);
+
+    // Lin moves it to another day herself. Said again within two minutes, it is a double still, of the day the conversation gave it.
+    expect((await patch({ day: "2026-11-27" })).status).toBe(200);
+    const again = await w.ask(LIN, mine, [["log", { metric: sleep, value: 7.5 }]], { chatId: first.chatId });
+    expect(again.results).toEqual([expect.stringContaining(`less than two minutes ago (entry ${entry}, for 2026-12-01), so`)]);
+
+    // And sets its value right: 6 h 13 min. A note the model adds leaves both as she typed them, and tells it neither.
+    expect((await patch({ value: 373 })).status).toBe(200);
+    const noted = await w.ask(LIN, mine, [["change_entry", { entry, note: "Woke twice" }]], { chatId: first.chatId });
+    expect(noted.results).toEqual([{ changed: true, entry, day: "2026-12-01" }]);
+    expect(await w.entries(LIN, mine, sleep)).toMatchObject([{ id: entry, value: 373, day: "2026-11-27", note: "Woke twice" }]);
+    // What Lin is shown is the entry as it is, for her card and its Undo.
+    expect(noted.actions).toMatchObject([
+      { action: "number_changed", value: 373, previous: 373, day: "2026-11-27", previousDay: "2026-11-27", note: "Woke twice", previousNote: null },
+    ]);
+    const next = await w.ask(LIN, mine, [], { chatId: first.chatId });
+    expect(systemOf(next.requests[0]!)).toContain(`- entry ${entry}: metric ${sleep}, 2026-12-01, 7.5 hours`);
+
+    // What the model changes itself it knows from then on, in the same answer too: the value, then the day, then a note again.
+    const changed = await w.ask(
+      LIN,
+      mine,
+      [
+        ["change_entry", { entry, value: 7 }],
+        ["change_entry", { entry, day: "2026-11-29" }],
+        ["change_entry", { entry, note: "" }],
+      ],
+      { chatId: first.chatId },
+    );
+    expect(changed.results).toEqual([
+      { changed: true, entry, day: "2026-12-01" },
+      { changed: true, entry, day: "2026-11-29" },
+      { changed: true, entry, day: "2026-11-29" },
+    ]);
+    expect(await w.entries(LIN, mine, sleep)).toMatchObject([{ id: entry, value: 420, day: "2026-11-29", note: null }]);
+    const last = await w.ask(LIN, mine, [], { chatId: first.chatId });
+    expect(systemOf(last.requests[0]!)).toContain(`- entry ${entry}: metric ${sleep}, 2026-11-29, 7 hours`);
+
+    // A day the model gives is the day it is answered, and knows in that answer, though Lin had moved the entry there already.
+    w.setNow("2026-12-01T01:00:00.000Z");
+    const second = await w.ask(LIN, mine, [["log", { metric: sleep, value: 8 }]], { chatId: first.chatId });
+    const other = (second.results[0] as { entry: string }).entry;
+    expect((await w.call(LIN, "PATCH", `/api/spaces/${mine}/entries/${other}`, { day: "2026-11-30" })).status).toBe(200);
+    const moved = await w.ask(
+      LIN,
+      mine,
+      [
+        ["change_entry", { entry: other, day: "2026-11-30" }],
+        ["change_entry", { entry: other, note: "A nap" }],
+      ],
+      { chatId: first.chatId },
+    );
+    expect(moved.results).toEqual([
+      { changed: true, entry: other, day: "2026-11-30" },
+      { changed: true, entry: other, day: "2026-11-30" },
+    ]);
+
+    // Nothing any request carried held the day or the value she typed for the first.
+    expect(w.sent.length).toBeGreaterThan(12);
+    for (const sent of w.sent) {
+      const carried = withoutIds(JSON.stringify(sent.body));
+      expect(carried).not.toContain("2026-11-27");
+      expect(carried).not.toMatch(/6\.22|373/);
+    }
     expect(w.errors).toEqual([]);
   });
 });

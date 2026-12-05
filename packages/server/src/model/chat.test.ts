@@ -18,7 +18,7 @@ import { family, LIN, SAM } from "../test-world";
 import { as, testApp, testConfig } from "../testing";
 import { systemPrompt, todayFor } from "./chat";
 import { checkBaseUrl } from "./settings";
-import { ENTRY_ID, fakeModel, KEY, METRIC_ID, NOT_HERE, numbersChat, openAiAnswer, systemOf, toolCall, withoutIds } from "./test-chat";
+import { ENTRY_ID, fakeModel, KEY, METRIC_ID, NOT_HERE, numbersChat, openAiAnswer, systemOf, toolCall, withoutIds, type Call } from "./test-chat";
 
 /** 23:05 UTC on Monday 30 November 2026: already Tuesday morning in Shanghai, still Monday afternoon in California. */
 const INSTANT = new Date("2026-11-30T23:05:00.000Z");
@@ -834,7 +834,123 @@ describe("the chat's tools for numbers", () => {
   });
 });
 
-type Block = { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: unknown };
+describe("an answer that stops short, or a model that does not stop", () => {
+  const CUT_OFF = { type: "error", failure: "model_failed", detail: "The model's answer was cut off at its length limit before it was complete." };
+  const DECLINED = { type: "error", failure: "model_declined", detail: "The model declined to go on." };
+
+  it("hands a model its own message back over OpenAI's protocol, calls and all, and then each call's answer under its ID", async () => {
+    const w = await numbersChat();
+    const sleep = await w.define(LIN, w.linsSpace, { kind: "sleep" });
+    const calls = [toolCall("call_a", "log", { metric: sleep, value: 7.5 }), toolCall("call_b", "log", { metric: sleep, value: 25 })];
+    w.answer(
+      () => openAiAnswer({ content: "One moment.", tool_calls: calls }, "tool_calls"),
+      () => openAiAnswer({ content: "Logged 7.5 hours." }),
+    );
+    const turn = await w.say(LIN, w.linsSpace, "slept 7.5, and 25 the night before");
+    expect(turn.events.map((event) => event.type)).toEqual(["text", "action", "text", "done"]);
+    // OpenAI's API refuses a tool's answer that does not follow the message that called it.
+    expect((w.sent[1]!.body.messages as unknown[]).slice(1)).toEqual([
+      { role: "user", content: "slept 7.5, and 25 the night before" },
+      { role: "assistant", content: "One moment.", tool_calls: calls },
+      { role: "tool", tool_call_id: "call_a", content: expect.stringMatching(/^\{"logged":true,"entry":"e-[0-9a-z]{10}","day":"2026-12-01"\}$/) },
+      { role: "tool", tool_call_id: "call_b", content: "value: A value of this metric is from 0 to 24 hours." },
+    ]);
+    expect(w.errors).toEqual([]);
+  });
+
+  it("says that the model declined, or that its answer was cut off, after what it said till then, and keeps both", async () => {
+    const w = await numbersChat();
+    w.answer(() => openAiAnswer({ content: "I cannot go on with this." }, "content_filter"));
+    const declined = await w.say(LIN, w.linsSpace, "Tell me a story");
+    expect(declined.events).toEqual([{ type: "text", text: "I cannot go on with this." }, DECLINED]);
+    w.answer(() => openAiAnswer({ content: "Once upon a" }, "length"));
+    const cut = await w.say(LIN, w.linsSpace, "Another one", declined.chatId);
+    expect(cut.events).toEqual([{ type: "text", text: "Once upon a" }, CUT_OFF]);
+    expect(await w.kept(LIN, w.linsSpace, declined.chatId)).toEqual([
+      { kind: "user", text: "Tell me a story" },
+      { kind: "model", text: "I cannot go on with this." },
+      { kind: "failure", failure: "model_declined", detail: DECLINED.detail },
+      { kind: "user", text: "Another one" },
+      { kind: "model", text: "Once upon a" },
+      { kind: "failure", failure: "model_failed", detail: CUT_OFF.detail },
+    ]);
+    expect(w.sent).toHaveLength(2);
+    expect(w.errors).toEqual([]);
+  });
+
+  it("logs nothing from a call that was cut off over OpenAI's protocol: what is no JSON is refused, and the model is asked again", async () => {
+    const w = await numbersChat();
+    const sleep = await w.define(LIN, w.linsSpace, { kind: "sleep" });
+    w.answer(
+      // Cut off inside its day: read as far as it came, the night would be logged on today.
+      () =>
+        openAiAnswer(
+          { tool_calls: [{ id: "call_1", type: "function", function: { name: "log", arguments: `{"metric":"${sleep}","value":7.5,"day":"2026-11-2` } }] },
+          "length",
+        ),
+      () => openAiAnswer({ content: "Which night was that?" }),
+    );
+    const turn = await w.say(LIN, w.linsSpace, "slept 7.5 the night before last");
+    expect(turn.events).toEqual([{ type: "text", text: "Which night was that?" }, { type: "done" }]);
+    expect((w.sent[1]!.body.messages as unknown[]).at(-1)).toEqual({
+      role: "tool",
+      tool_call_id: "call_1",
+      content: expect.stringMatching(/^The input does not fit the tool: .*expected object, received string/),
+    });
+    expect(await w.entries(LIN, w.linsSpace, sleep)).toEqual([]);
+    expect(w.errors).toEqual([]);
+  });
+
+  it("runs no tool of an answer that Claude's limit cut off or that Claude refused, though the call reads whole", async () => {
+    const its: { sleep?: string } = {};
+    const model = fakeModel([
+      // Cut off inside its day: the SDK reads what came before it as the whole input, which would log the night on today.
+      () =>
+        claudeStream(
+          [
+            { type: "text", text: "Logging it." },
+            { type: "tool_use", id: "toolu_1", name: "log", input: {}, partial: `{"metric":"${its.sleep}","value":7.5,"day":"2026-11-2` },
+          ],
+          "max_tokens",
+        ),
+      () => claudeStream([{ type: "tool_use", id: "toolu_1", name: "log", input: { metric: its.sleep, value: 7.5 } }], "refusal"),
+      () => claudeStream([{ type: "text", text: "Once upon a" }], "max_tokens"),
+    ]);
+    const { samsSpace, saveModel, assistant, chat, call, errors } = world(model.fetch, () => INSTANT);
+    await saveModel({ protocol: "anthropic", baseUrl: "https://api.anthropic.com", model: "claude-opus-5-5", apiKey: KEY });
+    assistant(samsSpace, "edit");
+    const defined = await call(`/api/spaces/${samsSpace}/metrics`, { method: "POST", body: JSON.stringify({ kind: "sleep" }) });
+    its.sleep = ((await defined.json()) as { id: string }).id;
+
+    const cut = await chat(samsSpace, "slept 7.5 the night before last");
+    expect([...cut]).toEqual([{ type: "text", text: "Logging it." }, CUT_OFF]);
+    expect([...(await chat(samsSpace, "slept 7.5", cut.chatId))]).toEqual([DECLINED]);
+    expect([...(await chat(samsSpace, "Tell me a story", cut.chatId))]).toEqual([{ type: "text", text: "Once upon a" }, CUT_OFF]);
+    // Each was one request: nothing was run, and nothing handed back.
+    expect(model.sent).toHaveLength(3);
+    const entries = (await (await call(`/api/spaces/${samsSpace}/metrics/${its.sleep}/entries`)).json()) as { entries: unknown[] };
+    expect(entries.entries).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it("stops a model that still calls tools at its tenth step, and keeps what the ten did", async () => {
+    const w = await numbersChat();
+    const water = await w.define(LIN, w.linsSpace, { kind: "own", name: "Water", unit: "glasses" });
+    // Told twelve steps of one call each, it is asked ten times.
+    const steps = Array.from({ length: 12 }, (_, step): Call[] => [["log", { metric: water, value: step + 1 }]]);
+    const turn = await w.ask(LIN, w.linsSpace, steps);
+    expect(turn.requests).toHaveLength(10);
+    expect(turn.events.map((event) => event.type)).toEqual([...Array.from({ length: 10 }, () => "action"), "error"]);
+    expect(turn.events.at(-1)).toEqual({ type: "error", failure: "too_many_steps", detail: "The model took more than 10 steps; it was stopped." });
+    const logged = (await w.entries(LIN, w.linsSpace, water)).map((entry) => Number(entry.value)).sort((a, b) => a - b);
+    expect(logged).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const kept = await w.kept(LIN, w.linsSpace, turn.chatId);
+    expect(kept.map((entry) => entry.kind)).toEqual(["user", ...Array.from({ length: 10 }, () => "action"), "failure"]);
+    expect(w.errors).toEqual([]);
+  });
+});
+
+type Block = { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: unknown; /** Its input as it was streamed, where that is not all of it. */ partial?: string };
 
 /** What Anthropic's Messages API streams for a message of these blocks. */
 function claudeStream(blocks: Block[], stopReason: string): Response {
@@ -853,7 +969,7 @@ function claudeStream(blocks: Block[], stopReason: string): Response {
       events.push(["content_block_delta", { type: "content_block_delta", index, delta: { type: "text_delta", text: block.text } }]);
     } else {
       events.push(["content_block_start", { type: "content_block_start", index, content_block: { type: "tool_use", id: block.id, name: block.name, input: {} } }]);
-      events.push(["content_block_delta", { type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input) } }]);
+      events.push(["content_block_delta", { type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: block.partial ?? JSON.stringify(block.input) } }]);
     }
     events.push(["content_block_stop", { type: "content_block_stop", index }]);
   });
