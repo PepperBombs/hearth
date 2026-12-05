@@ -31,17 +31,14 @@
  * each read one deferred transaction.
  */
 import {
-  currencyOf,
   createMetricRequestSchema,
   dayValuesQuerySchema,
   deleteMetricRequestSchema,
   deleteNumbersRequestSchema,
   entryListQuerySchema,
   entryPatchSchema,
-  KINDS,
   MAX_REST_DAYS,
   MAX_REST_RUNS,
-  METRIC_COLORS,
   metricPatchSchema,
   newEntryRequestSchema,
   newRestDaysRequestSchema,
@@ -52,13 +49,11 @@ import {
   type Entry,
   type EntryList,
   type Metric,
-  type MetricColor,
   type MetricList,
   type MyEntries,
   type RestDay,
   type RestDayList,
   type Today,
-  WEALTH_KINDS,
 } from "@hearth/shared";
 import type { Hono } from "hono";
 import { dayNumber, localTime } from "../days";
@@ -67,17 +62,13 @@ import { findUserById, membershipOf, personalSpaceOf, type Membership } from "..
 import { readBody, readOptionalBody, readQuery } from "../http/body";
 import type { Env, RequireMember } from "../http/env";
 import { notFound, Refusal } from "../http/errors";
-import { checkDay, checkValue, isFlow, requireChanger, requireLogger } from "./checks";
+import { checkDay, checkValue, isFlow, requireChanger } from "./checks";
 import { dayValues, MAX_PERIODS, rangeFor } from "./series";
 import { seenEntry, seenMetric, seenMetrics } from "./seen";
 import {
-  addEntry,
   addRestDays,
-  colorsInUse,
   countEntriesBy,
-  countMetrics,
   countRestDays,
-  createMetric,
   deleteAllNumbers,
   deleteEntry,
   deleteMetric,
@@ -86,13 +77,13 @@ import {
   findEntry,
   listEntries,
   listRestDays,
-  MAX_METRICS,
   setMetricPeople,
   updateEntry,
   updateMetric,
 } from "./store";
 import { readStreak, restFor } from "./streaks";
 import { readToday } from "./today";
+import { checkPeople, defineMetric, logEntry, refuseAudience } from "./writes";
 import { numbersCsv } from "./your-data";
 
 export type NumbersRoutesOptions = {
@@ -106,32 +97,6 @@ export type NumbersRoutesOptions = {
 
 /** The source of an entry logged through these routes, and through "Update balances": typed by hand. */
 export const BY_HAND = "hand";
-
-/** The colour fewest of the space's open metrics have, the first of `METRIC_COLORS` among equals. */
-function freeColor(db: Db, spaceId: string): MetricColor {
-  const used = colorsInUse(db, spaceId);
-  let best: MetricColor = METRIC_COLORS[0];
-  for (const color of METRIC_COLORS) {
-    if ((used.get(color) ?? 0) < (used.get(best) ?? 0)) best = color;
-  }
-  return best;
-}
-
-/**
- * 400 for who sees and logs a metric of a personal space, which is its
- * person's alone: only the defaults, said or left out.
- */
-function refuseAudience(request: { seenBy?: string; loggers?: string; people?: readonly unknown[] }): void {
-  if (request.seenBy !== undefined && request.seenBy !== "members") {
-    throw new Refusal(400, "invalid_request", "seenBy: A metric of one's own space is its person's alone.", "seenBy");
-  }
-  if (request.loggers !== undefined && request.loggers !== "members") {
-    throw new Refusal(400, "invalid_request", "loggers: A metric of one's own space is its person's alone.", "loggers");
-  }
-  if (request.people !== undefined && request.people.length > 0) {
-    throw new Refusal(400, "invalid_request", "people: A metric of one's own space is its person's alone.", "people");
-  }
-}
 
 /** Adds the routes to the application. Call it before the catch-all for unknown `/api` paths. */
 export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOptions): void {
@@ -156,15 +121,6 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
     const spaceId = personalSpaceOf(db, userId);
     if (spaceId === null) throw new Error("A person on the server has no space of their own.");
     return spaceId;
-  };
-
-  /** 400 unless each person named is a member of the group who is not an owner, who sees and logs every metric of it already. */
-  const checkPeople = (spaceId: string, people: readonly { userId: string }[]) => {
-    for (const person of people) {
-      if (membershipOf(db, person.userId, spaceId)?.role !== "member") {
-        throw new Refusal(400, "invalid_request", "people: Name members of the group who are not its owners.", "people");
-      }
-    }
   };
 
   /**
@@ -194,67 +150,10 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
   // A new metric: of any kind in one's own space, of Wealth's in a group.
   app.post("/api/spaces/:spaceId/metrics", requireMember, async (c) => {
     const request = await readBody(c, createMetricRequestSchema);
-    const user = c.get("user");
+    const userId = c.get("user").id;
     const spaceId = c.req.param("spaceId");
-    const { kind } = request;
     const id = db
-      .transaction(() => {
-        const membership = memberOf(user.id, spaceId);
-        requireChanger(membership, "Defining a group's metrics");
-        if (membership.kind === "group") {
-          if (!(WEALTH_KINDS as readonly string[]).includes(kind)) {
-            throw new Refusal(400, "invalid_request", "kind: A group keeps Wealth's metrics alone.", "kind");
-          }
-          checkPeople(spaceId, request.people ?? []);
-        } else {
-          refuseAudience(request);
-        }
-        const rules = KINDS[kind];
-        if (kind === "own") {
-          if (request.name === undefined) throw new Refusal(400, "invalid_request", "name: A metric of one's own needs a name.", "name");
-        } else {
-          if (request.unit !== undefined) throw new Refusal(400, "invalid_request", "unit: Only a metric of one's own has a unit to choose.", "unit");
-          if (request.daily !== undefined && request.daily !== rules.daily) {
-            throw new Refusal(400, "invalid_request", "daily: How a day adds up is fixed by the metric's kind.", "daily");
-          }
-        }
-        if (kind === "balance") {
-          if (request.name === undefined) throw new Refusal(400, "invalid_request", "name: An account needs a name.", "name");
-          if (request.currency === undefined) throw new Refusal(400, "invalid_request", "currency: An account needs its currency.", "currency");
-        } else {
-          if (request.currency !== undefined) throw new Refusal(400, "invalid_request", "currency: Only an account has a currency of its own.", "currency");
-          if (request.account !== undefined) throw new Refusal(400, "invalid_request", "account: Only an account has a type.", "account");
-        }
-        if (countMetrics(db, spaceId) >= MAX_METRICS) {
-          throw new Refusal(409, "conflict", `A space holds at most ${MAX_METRICS} metrics. Delete one to add another.`);
-        }
-        const instant = now().toISOString();
-        const metricId = createMetric(
-          db,
-          {
-            spaceId,
-            createdBy: user.id,
-            kind,
-            name: request.name ?? null,
-            unit: request.unit ?? null,
-            daily: rules.daily ?? request.daily ?? "sum",
-            better: request.better ?? rules.better,
-            target: request.target ?? null,
-            targetPer: request.targetPer ?? "day",
-            color: request.color ?? freeColor(db, spaceId),
-            model: request.model ?? "log",
-            currency: kind === "balance" ? (request.currency ?? null) : null,
-            account: kind === "balance" ? (request.account ?? "other") : null,
-            seenBy: request.seenBy ?? "members",
-            loggers: request.loggers ?? "members",
-          },
-          instant,
-        );
-        if (request.people && request.people.length > 0) {
-          setMetricPeople(db, { spaceId, metricId, people: request.people, chosenBy: user.id }, instant);
-        }
-        return metricId;
-      })
+      .transaction(() => defineMetric(db, { userId, spaceId, membership: memberOf(userId, spaceId), metric: request }, now()))
       .immediate();
     return c.json({ id } satisfies CreateMetricResponse, 201);
   });
@@ -278,7 +177,7 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
         if (patch.account !== undefined && metric.kind !== "balance") {
           throw new Refusal(400, "invalid_request", "account: Only an account has a type.", "account");
         }
-        if (membership.kind === "group") checkPeople(spaceId, patch.people ?? []);
+        if (membership.kind === "group") checkPeople(db, spaceId, patch.people ?? []);
         else refuseAudience(patch);
         const instant = now().toISOString();
         updateMetric(db, { spaceId, metricId, patch }, instant);
@@ -345,29 +244,25 @@ export function registerNumbersRoutes(app: Hono<Env>, options: NumbersRoutesOpti
           }
           return { entry: earlier, kept: true };
         }
-        requireLogger(membership, metric, user.id);
-        if (request.currency !== undefined && !isFlow(metric.kind)) {
-          throw new Refusal(400, "invalid_request", "currency: Only spending and income take a currency of their own.", "currency");
-        }
-        checkValue(metric.kind, request.value);
-        checkDay(user, request.day, instant);
-        const entry = addEntry(
+        const entry = logEntry(
           db,
           {
+            user,
             spaceId,
-            metricId,
-            createdBy: user.id,
-            day: request.day,
-            at: request.at ?? null,
-            value: request.value,
-            currency: metric.kind === "balance" ? metric.currency : isFlow(metric.kind) ? (request.currency ?? currencyOf(user)) : null,
-            tag: request.tag ?? null,
-            // An empty note is none.
-            note: request.note || null,
-            source: BY_HAND,
-            key: request.key,
+            membership,
+            metric,
+            value: {
+              day: request.day,
+              at: request.at ?? null,
+              value: request.value,
+              ...(request.currency === undefined ? {} : { currency: request.currency }),
+              tag: request.tag ?? null,
+              note: request.note ?? null,
+              source: BY_HAND,
+              key: request.key,
+            },
           },
-          instant.toISOString(),
+          instant,
         );
         return { entry, kept: false };
       })

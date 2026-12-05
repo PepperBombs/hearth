@@ -9,6 +9,7 @@
 import {
   chatRequestSchema,
   modelSettingsRequestSchema,
+  numberActionSchema,
   type ChatEntry,
   type ChatEvent,
   type ChatList,
@@ -24,6 +25,7 @@ import type { Env, RequireMember } from "../http/env";
 import { notFound, Refusal } from "../http/errors";
 import { runChat } from "./chat";
 import {
+  ChatGone,
   MAX_ENTRIES,
   appendEntry,
   countEntries,
@@ -41,23 +43,18 @@ import { deleteModelSettings, readModelSettings, saveModelSettings } from "./set
 /** How often an open chat says it is still there, so that no proxy between takes it for dead. */
 const PING_MS = 15_000;
 
-/** What of an event is kept with the conversation: "text" and "error"; "chat", "done" and "ping" are not. */
+/** What of an event is kept with the conversation: "text", "action" and "error"; "chat", "done" and "ping" are not. */
 function entryOf(event: ChatEvent): ChatEntry | null {
   switch (event.type) {
     case "text":
       return { kind: "model", text: event.text };
+    case "action":
+      // What the model did with numbers, as it was sent: its own fields, under the entry's kind.
+      return { ...numberActionSchema.parse(event), kind: "action" };
     case "error":
       return { kind: "failure", failure: event.failure, detail: event.detail };
     default:
       return null;
-  }
-}
-
-/** Thrown into the run when its conversation was deleted while it answered: the run stops, and nothing more is kept. */
-class ChatGone extends Error {
-  constructor() {
-    super("The conversation was deleted while it answered.");
-    this.name = "ChatGone";
   }
 }
 
@@ -160,9 +157,10 @@ export function registerModelRoutes(
         const ping = setInterval(() => void write({ type: "ping" }).catch(() => {}), PING_MS);
         try {
           if (started) await write({ type: "chat", chatId, title: started.title });
-          await runChat(deps, user, { spaceId: scope.spaceId, history }, send, stop.signal);
+          await runChat(deps, user, { spaceId: scope.spaceId, chatId, history }, send, stop.signal);
         } catch (error) {
-          if (!stop.signal.aborted) {
+          // A stop, or a conversation that is gone, ends the stream as it is.
+          if (!stop.signal.aborted && !(error instanceof ChatGone)) {
             deps.logError(error);
             await send({ type: "error", failure: "model_failed", detail: "Something went wrong on the server." }).catch(() => {});
           }

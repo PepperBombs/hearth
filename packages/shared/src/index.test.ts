@@ -14,6 +14,9 @@ import {
   assistantLevelRequestSchema,
   chatEntrySchema,
   chatEventSchema,
+  NUMBER_ACTIONS,
+  numberActionSchema,
+  type NumberAction,
   chatRequestSchema,
   chatSchema,
   createMetricRequestSchema,
@@ -349,10 +352,55 @@ describe("the chat", () => {
     expect(accepts(chatEntrySchema, { kind: "failure", failure: "network", detail: "" })).toBe(false);
   });
 
-  it("keeps no change made in an app, nor sends one: the chat only talks", () => {
+  it("keeps no change made in an app, nor sends one: the apps are gone", () => {
     const change = { action: "row_added", appId: "app-1", appName: "List" };
     expect(accepts(chatEntrySchema, { kind: "action", ...change })).toBe(false);
     expect(accepts(chatEventSchema, { type: "action", ...change })).toBe(false);
+  });
+
+  it("keeps and sends what the model did with numbers, each action with what it names, and no other", () => {
+    const sleep = { metricId: "k-3f9x2q7ab4", metricName: null, metricKind: "sleep" };
+    const actions = [
+      { action: "metric_added", metricId: "k-water00001", metricName: "Water", metricKind: "own", unit: "glasses" },
+      { action: "number_logged", ...sleep, unit: null, currency: null, entryId: "e-0000000001", day: "2026-12-01", value: 450, at: "2026-11-30T23:05:00.000Z" },
+      {
+        action: "number_changed",
+        ...sleep,
+        unit: null,
+        currency: null,
+        entryId: "e-0000000001",
+        day: "2026-12-01",
+        value: 390,
+        note: null,
+        previousDay: "2026-12-01",
+        previous: 450,
+        previousNote: null,
+        at: "2026-11-30T23:06:00.000Z",
+      },
+      {
+        action: "numbers_read",
+        metrics: [sleep, { metricId: "k-steps00001", metricName: "Steps", metricKind: "steps" }],
+        from: "2026-11-23",
+        to: "2026-11-29",
+        by: "day",
+      },
+    ];
+    expect(new Set(actions.map((action) => action.action))).toEqual(new Set(NUMBER_ACTIONS));
+    for (const action of actions) {
+      expect(chatEntrySchema.parse({ kind: "action", ...action })).toEqual({ kind: "action", ...action });
+      expect(chatEventSchema.parse({ type: "action", ...action })).toEqual({ type: "action", ...action });
+      // Each holds what it names: without its metric, or as another action, it is refused.
+      const unnamed = Object.fromEntries(Object.entries(action).filter(([field]) => field !== "metricId"));
+      if ("metricId" in action) expect(accepts(chatEntrySchema, { kind: "action", ...unnamed })).toBe(false);
+    }
+    expect(accepts(chatEntrySchema, { kind: "action", ...actions[1], action: "numbers_read" })).toBe(false);
+    expect(accepts(chatEntrySchema, { kind: "action", ...actions[1], action: "number_deleted" })).toBe(false);
+    expect(accepts(chatEventSchema, { type: "action", ...actions[3], by: "year" })).toBe(false);
+    // An entry is no event, and an event no entry.
+    expect(accepts(chatEntrySchema, { type: "action", ...actions[0] })).toBe(false);
+    expect(accepts(chatEventSchema, { kind: "action", ...actions[0] })).toBe(false);
+    expectTypeOf<NumberAction["action"]>().toEqualTypeOf<(typeof NUMBER_ACTIONS)[number]>();
+    expect(numberActionSchema.parse(actions[2])).toEqual(actions[2]);
   });
 
   it("names a new conversation in the first event", () => {

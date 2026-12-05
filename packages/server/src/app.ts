@@ -142,7 +142,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     requireMember,
     logError,
     ...(options.modelFetch ? { fetch: options.modelFetch } : {}),
-    ...(options.now ? { now: options.now } : {}),
+    now,
   });
 
   app.all("/api", (c) => apiError(c, 404, "not_found", NOTHING_HERE));

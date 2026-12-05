@@ -4,7 +4,9 @@
  * conversation of one space reached through another; rows left behind when
  * someone leaves a group; entries kept out of order; the history the model
  * is given going over its budget or not alternating; the limits; two runs
- * of one conversation at once; and a conversation deleted while it answers.
+ * of one conversation at once; a conversation deleted while it answers; and
+ * an answer stopped half-way through its changes (step 13's tools), which
+ * must make no more of them, and keep in the conversation each one it made.
  * Nothing here reaches a real model.
  */
 import type { ChatEntry } from "@hearth/shared";
@@ -44,7 +46,13 @@ function world(modelFetch?: typeof fetch) {
       method: "PUT",
       body: JSON.stringify({ protocol: "openai", baseUrl: "https://api.example.com/v1", model: "chat-1", apiKey: "sk-test" }),
     });
-  return { ...people, app, db, errors, call, post, eventsOf, start, list, count, saveModel };
+  /** Adds a metric to a space, and gives its ID. */
+  const define = async (email: string, spaceId: string, metric: Record<string, unknown>) => {
+    const response = await call(email, `/api/spaces/${spaceId}/metrics`, { method: "POST", body: JSON.stringify(metric) });
+    expect(response.status).toBe(201);
+    return ((await response.json()) as { id: string }).id;
+  };
+  return { ...people, app, db, errors, call, post, eventsOf, start, list, count, saveModel, define };
 }
 
 const answer = (content: string) =>
@@ -213,35 +221,90 @@ describe("one run per conversation", () => {
     expect(errors).toEqual([]);
   });
 
-  it("stops a run whose conversation is deleted while it answers, and keeps nothing more", async () => {
-    const its: { world?: ReturnType<typeof world>; chatId?: string } = {};
+  it.each([
+    ["text and a tool call", "Logging it."],
+    ["a tool call alone", null],
+  ])("stops a run whose conversation is deleted while it answers, and keeps and changes nothing more: %s", async (_what, content) => {
+    const its: { world?: ReturnType<typeof world>; chatId?: string; metric?: string } = {};
     const asked: unknown[] = [];
     const model = (async (_input: unknown, init?: RequestInit) => {
       asked.push(init?.body);
       // The person deletes it in another tab while the model is thinking.
       expect((await its.world!.call(SAM, `/api/spaces/${its.world!.samsSpace}/chats/${its.chatId}`, { method: "DELETE" })).status).toBe(204);
-      // Text and a tool call: without the stop, the model would be told there is no such tool, and asked again.
-      const call = { id: "call_1", type: "function", function: { name: "list_rows", arguments: JSON.stringify({ appId: "app-1", collection: "items" }) } };
+      // Without the stop, the number would be logged and the model asked again: with text before the call, which
+      // cannot be kept, and with none, where the call is the first thing the run does.
+      const call = { id: "call_1", type: "function", function: { name: "log", arguments: JSON.stringify({ metric: its.metric, value: 9000 }) } };
       return Response.json({
-        choices: [{ index: 0, finish_reason: "tool_calls", message: { role: "assistant", content: "Adding it.", tool_calls: [call] } }],
+        choices: [{ index: 0, finish_reason: "tool_calls", message: { role: "assistant", content, tool_calls: [call] } }],
       });
     }) as unknown as typeof fetch;
     its.world = world(model);
-    const { samsSpace, db, saveModel, start, post, eventsOf, count, errors } = its.world;
+    const { samsSpace, db, saveModel, start, post, eventsOf, count, define, errors } = its.world;
     await saveModel(SAM);
     const chatId = await start(SAM, samsSpace);
     its.chatId = chatId;
     db.prepare("UPDATE spaces SET assistant = 'edit' WHERE id = ?").run(samsSpace);
+    its.metric = await define(SAM, samsSpace, { kind: "steps" });
 
-    const events = await eventsOf(await post(SAM, { spaceId: samsSpace, chatId, message: "Add milk" }));
-    // The model's text would have been the next entry: neither kept nor sent, and the run asked no more.
+    const events = await eventsOf(await post(SAM, { spaceId: samsSpace, chatId, message: "9000 steps" }));
+    // Nothing of the answer is kept or sent, no number is logged, and the run asked no more.
     expect(events).toEqual([]);
     expect(asked).toHaveLength(1);
     expect(count("chats")).toBe(0);
     expect(count("chat_entries")).toBe(0);
+    expect(count("entries")).toBe(0);
     expect(errors).toEqual([]);
     // The conversation is free again, and gone.
     expect((await post(SAM, { spaceId: samsSpace, chatId, message: "Again" })).status).toBe(404);
+  });
+
+  it("keeps nothing a stop prevented: no further change of the step, and no further step", async () => {
+    let asked = 0;
+    const its: { metric?: string } = {};
+    const log = (id: string, value: number) => ({ id, type: "function", function: { name: "log", arguments: JSON.stringify({ metric: its.metric, value }) } });
+    const model = (async (_input: unknown, init?: RequestInit) => {
+      // As a real fetch does, a stopped request is not sent.
+      init?.signal?.throwIfAborted();
+      asked++;
+      return Response.json({
+        choices: [
+          {
+            index: 0,
+            finish_reason: "tool_calls",
+            message: { role: "assistant", content: "Logging three.", tool_calls: [log("call_1", 1000), log("call_2", 2000), log("call_3", 3000)] },
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+    const { samsSpace, db, sam, saveModel, post, count, define, errors } = world(model);
+    await saveModel(SAM);
+    db.prepare("UPDATE spaces SET assistant = 'edit' WHERE id = ?").run(samsSpace);
+    its.metric = await define(SAM, samsSpace, { kind: "steps" });
+
+    // The person presses Stop once the first number shows.
+    const response = await post(SAM, { spaceId: samsSpace, message: "Three walks" });
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let seen = "";
+    while (!seen.includes('"type":"action"')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      seen += decoder.decode(value, { stream: true });
+    }
+    const chatId = /"chatId":"([^"]+)"/.exec(seen)![1]!;
+    await reader.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // The one number it logged stays, and the conversation says so: its card is where the person takes it back.
+    const [entry] = db.prepare("SELECT id, value FROM entries WHERE space_id = ?").all(samsSpace) as { id: string; value: number }[];
+    expect(readChat(db, { spaceId: samsSpace, userId: sam.id, chatId })!.entries).toEqual([
+      { kind: "user", text: "Three walks" },
+      { kind: "model", text: "Logging three." },
+      expect.objectContaining({ kind: "action", action: "number_logged", entryId: entry!.id, value: 1000 }),
+    ]);
+    expect(count("entries")).toBe(1);
+    expect(asked).toBe(1);
+    expect(errors).toEqual([]);
   });
 });
 
@@ -249,20 +312,33 @@ describe("historyFor", () => {
   const user = (text: string): ChatEntry => ({ kind: "user", text });
   const model = (text: string): ChatEntry => ({ kind: "model", text });
 
-  it("gives what was said as plain text, without failures, the steps of one side joined", () => {
+  it("gives what was said as plain text, without changes or failures, the steps of one side joined", () => {
     expect(
       historyFor([
-        user("Make a list"),
-        model("Making it."),
+        user("slept 7.5"),
+        model("Logging it."),
+        {
+          kind: "action",
+          action: "number_logged",
+          metricId: "k-0123456789",
+          metricName: null,
+          metricKind: "sleep",
+          unit: null,
+          currency: null,
+          entryId: "e-0123456789",
+          day: "2026-03-01",
+          value: 450,
+          at: AT,
+        },
         model("Done."),
-        user("Add milk"),
+        user("and 9000 steps"),
         { kind: "failure", failure: "model_failed", detail: "Cut off." },
         user("Again?"),
       ]),
     ).toEqual([
-      { role: "user", content: "Make a list" },
-      { role: "assistant", content: "Making it.\n\nDone." },
-      { role: "user", content: "Add milk\n\nAgain?" },
+      { role: "user", content: "slept 7.5" },
+      { role: "assistant", content: "Logging it.\n\nDone." },
+      { role: "user", content: "and 9000 steps\n\nAgain?" },
     ]);
   });
 

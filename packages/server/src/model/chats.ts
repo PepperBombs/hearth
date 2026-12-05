@@ -28,6 +28,18 @@ const TITLE_LENGTH = 80;
 /** Whose conversations: one person's, in one space. */
 export type ChatScope = { spaceId: string; userId: string };
 
+/**
+ * Thrown into a run whose conversation was deleted while it answered, by
+ * its person or with their place in the space: the run stops, nothing more
+ * is kept, and no tool is run for it.
+ */
+export class ChatGone extends Error {
+  constructor() {
+    super("The conversation was deleted while it answered.");
+    this.name = "ChatGone";
+  }
+}
+
 type SummaryRow = ChatSummary;
 type EntryRow = { kind: ChatEntry["kind"]; data: string };
 

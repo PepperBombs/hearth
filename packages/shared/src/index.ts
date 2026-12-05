@@ -131,9 +131,10 @@ export const spaceSchema = z.object({
   /**
    * What the assistant, each person's own model in the chat, may do here
    * for the people in it, as the space's owners chose: "none" (off, where
-   * every space starts), "view" (read only) or "edit" (read and change).
-   * Until the chat has tools of its own again it only talks wherever it is
-   * not off (docs/chat.md).
+   * every space starts), "view" (read only: its tools read the metrics at
+   * "Log and read") or "edit" (read and change: they log, change what the
+   * conversation logged and add metrics too), each metric's own level
+   * (`Metric.model`) saying the rest (docs/chat.md).
    */
   assistant: memberAccessSchema,
   /**
@@ -463,37 +464,9 @@ export type ChatSummary = z.infer<typeof chatSummarySchema>;
 export const chatListSchema = z.object({ chats: z.array(chatSummarySchema) });
 export type ChatList = z.infer<typeof chatListSchema>;
 
-/**
- * One entry of a kept conversation, in the order it happened: what the
- * person said, what the model said in one step, or why a turn ended
- * without an answer.
- */
-export const chatEntrySchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("user"), text: z.string() }),
-  z.object({ kind: z.literal("model"), text: z.string() }),
-  z.object({ kind: z.literal("failure"), failure: z.enum(CHAT_FAILURES), detail: z.string() }),
-]);
-export type ChatEntry = z.infer<typeof chatEntrySchema>;
-
-/** GET /api/spaces/:spaceId/chats/:chatId: one conversation of the person's, whole. */
-export const chatSchema = z.object({ chat: chatSummarySchema, entries: z.array(chatEntrySchema) });
-export type Chat = z.infer<typeof chatSchema>;
-
-/**
- * One event of POST /api/chat's answer, a stream of server-sent events whose
- * data is this JSON. "chat" comes first when the message started a new
- * conversation; "text" is what the model said in one step; the stream ends
- * with "done" or "error". "text" and "error" are kept with the conversation
- * as they are sent.
- */
-export const chatEventSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("chat"), chatId: z.string(), title: z.string() }),
-  z.object({ type: z.literal("text"), text: z.string() }),
-  z.object({ type: z.literal("error"), failure: z.enum(CHAT_FAILURES), detail: z.string() }),
-  z.object({ type: z.literal("done") }),
-  z.object({ type: z.literal("ping") }),
-]);
-export type ChatEvent = z.infer<typeof chatEventSchema>;
+// A kept conversation's entries (`chatEntrySchema`) and the chat's events
+// (`chatEventSchema`) are below the numbers, whose kinds and periods the
+// model's actions name: "The chat's entries and events".
 
 // ---------------------------------------------------------------------------
 // Numbers: metrics, their entries and their day values (docs/quantified.md,
@@ -705,13 +678,13 @@ const withoutNul = (schema: z.ZodString) =>
   schema.refine((text) => !text.includes("\u0000"), { message: "Text may not hold a NUL character." });
 
 /** A metric's name in the person's own words, never translated. */
-const metricNameSchema = withoutNul(z.string().trim().min(1).max(60));
+export const metricNameSchema = withoutNul(z.string().trim().min(1).max(60));
 /** The label of a metric of one's own for its values, which nothing converts. */
-const unitSchema = withoutNul(z.string().trim().min(1).max(16));
+export const metricUnitSchema = withoutNul(z.string().trim().min(1).max(16));
 /** An entry's category, or a workout's name. */
-const tagSchema = withoutNul(z.string().trim().min(1).max(40));
+export const tagSchema = withoutNul(z.string().trim().min(1).max(40));
 /** An entry's note; an empty one is none. */
-const noteSchema = withoutNul(z.string().trim().max(500));
+export const noteSchema = withoutNul(z.string().trim().max(500));
 /** A target, in the stored unit, per day, week or month. */
 const targetSchema = z.number().min(0).max(MONEY_MAX);
 
@@ -796,7 +769,7 @@ const metricPeopleSchema = z
 export const createMetricRequestSchema = z.strictObject({
   kind: metricKindSchema,
   name: metricNameSchema.optional(),
-  unit: unitSchema.optional(),
+  unit: metricUnitSchema.optional(),
   daily: dailySchema.optional(),
   better: betterSchema.optional(),
   target: targetSchema.optional(),
@@ -875,7 +848,7 @@ export const entrySchema = z.object({
   /** A category (Spending's and Income's: one of Money's keys, or any other text), or a workout's name. */
   tag: z.string().nullable(),
   note: z.string().nullable(),
-  /** Where it came from: "hand" (typed), and in later steps "chat", "apple_health" and Money's. */
+  /** Where it came from: "hand" (typed), "chat" (the chat's `log`, step 13), what was moved from Money ("money", "money_ledger"), and in a later step "apple_health". */
   source: z.string(),
   /** Who logged it. */
   createdBy: z.string(),
@@ -1032,6 +1005,149 @@ export const dayValuesSchema = z.object({
   streak: streakSchema,
 });
 export type DayValues = z.infer<typeof dayValuesSchema>;
+
+// ---------------------------------------------------------------------------
+// The chat's entries and events, with what the person's model did with their
+// numbers (docs/quantified.md, "Chat tools"): here, below the numbers, whose
+// kinds and periods the actions name.
+// ---------------------------------------------------------------------------
+
+/**
+ * What a person's model did with their numbers in the chat (step 13): a
+ * metric added (`define_metric`), a number logged (`log`), one changed
+ * (`change_entry`), numbers read (`read_numbers`). Each is kept with the
+ * conversation as an entry of kind "action" and sent as an event of type
+ * "action" when it is done, so that the person sees what went to their
+ * provider. No tool deletes: "Undo" on a number logged deletes its entry,
+ * through the ordinary route (DELETE /api/spaces/:spaceId/entries/:entryId),
+ * by its writer, for 24 hours from `at`; on a number changed it puts back
+ * what the change replaced, through PATCH on the same address. A
+ * conversation's entries are kept for good, so a field added later must be
+ * optional, and none is renamed or taken away.
+ */
+export const NUMBER_ACTIONS = ["metric_added", "number_logged", "number_changed", "numbers_read"] as const;
+
+/**
+ * A metric as an action names it, as it was when the model used it. Its
+ * kind is `metricKind`, since an entry's own `kind` is "action".
+ */
+const actionMetricFields = {
+  metricId: z.string(),
+  /** The person's own words, never translated; null: its kind's name, in the reader's language. */
+  metricName: z.string().nullable(),
+  metricKind: metricKindSchema,
+};
+
+/** What an action's values need to be shown, with those of its metric. */
+const actionValueFields = {
+  /** A metric of one's own's label for its values (`Metric.unit`); null for every other kind, or none. */
+  unit: z.string().nullable(),
+  /** The currency of a value in cents or fen (`Entry.currency`); null for every other kind. */
+  currency: currencySchema.nullable(),
+};
+
+const metricAddedSchema = z.object({
+  action: z.literal("metric_added"),
+  ...actionMetricFields,
+  /** A metric of one's own's label for its values; null for every other kind, or none. */
+  unit: z.string().nullable(),
+});
+
+const numberLoggedSchema = z.object({
+  action: z.literal("number_logged"),
+  ...actionMetricFields,
+  ...actionValueFields,
+  entryId: z.string(),
+  /** The writer's own date. */
+  day: z.string(),
+  /** In the kind's stored unit (`KINDS[metricKind].stored`), as the entry keeps it. */
+  value: z.number(),
+  /** When it was logged, by the server's clock: "Undo" deletes it for 24 hours from then. */
+  at: z.string(),
+});
+
+const numberChangedSchema = z.object({
+  action: z.literal("number_changed"),
+  ...actionMetricFields,
+  ...actionValueFields,
+  entryId: z.string(),
+  /** The entry's day, value (in the stored unit) and note as the change left them. */
+  day: z.string(),
+  value: z.number(),
+  note: z.string().nullable(),
+  /** And as they were before it: what "Undo" puts back, where they differ. */
+  previousDay: z.string(),
+  previous: z.number(),
+  previousNote: z.string().nullable(),
+  /** When it was changed, by the server's clock: "Undo" puts it back for 24 hours from then. */
+  at: z.string(),
+});
+
+const numbersReadSchema = z.object({
+  action: z.literal("numbers_read"),
+  /** The metrics read, in the order the model asked for them. */
+  metrics: z.array(z.object(actionMetricFields)),
+  /** The days read, grown to whole weeks or months when read by them (`DayValues`' `from` and `to`). */
+  from: z.string(),
+  to: z.string(),
+  by: periodSchema,
+});
+
+/** One of `NUMBER_ACTIONS`, with what it names. */
+export const numberActionSchema = z.discriminatedUnion("action", [metricAddedSchema, numberLoggedSchema, numberChangedSchema, numbersReadSchema]);
+export type NumberAction = z.infer<typeof numberActionSchema>;
+
+const asEntry = { kind: z.literal("action") };
+const asEvent = { type: z.literal("action") };
+
+/**
+ * One entry of a kept conversation, in the order it happened: what the
+ * person said, what the model said in one step, why a turn ended without
+ * an answer, or what the model did with numbers (`NUMBER_ACTIONS`, from
+ * step 13 of docs/quantified.md; migration 11 deleted every action of the
+ * apps before it).
+ */
+export const chatEntrySchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("user"), text: z.string() }),
+  z.object({ kind: z.literal("model"), text: z.string() }),
+  z.object({ kind: z.literal("failure"), failure: z.enum(CHAT_FAILURES), detail: z.string() }),
+  z.discriminatedUnion("action", [
+    metricAddedSchema.extend(asEntry),
+    numberLoggedSchema.extend(asEntry),
+    numberChangedSchema.extend(asEntry),
+    numbersReadSchema.extend(asEntry),
+  ]),
+]);
+export type ChatEntry = z.infer<typeof chatEntrySchema>;
+/** An entry of what the model did with numbers. */
+export type ChatAction = Extract<ChatEntry, { kind: "action" }>;
+
+/** GET /api/spaces/:spaceId/chats/:chatId: one conversation of the person's, whole. */
+export const chatSchema = z.object({ chat: chatSummarySchema, entries: z.array(chatEntrySchema) });
+export type Chat = z.infer<typeof chatSchema>;
+
+/**
+ * One event of POST /api/chat's answer, a stream of server-sent events whose
+ * data is this JSON. "chat" comes first when the message started a new
+ * conversation; "text" is what the model said in one step; "action" what it
+ * did with numbers, once it is done; the stream ends with "done" or
+ * "error". "text", "action" and "error" are kept with the conversation as
+ * they are sent.
+ */
+export const chatEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("chat"), chatId: z.string(), title: z.string() }),
+  z.object({ type: z.literal("text"), text: z.string() }),
+  z.discriminatedUnion("action", [
+    metricAddedSchema.extend(asEvent),
+    numberLoggedSchema.extend(asEvent),
+    numberChangedSchema.extend(asEvent),
+    numbersReadSchema.extend(asEvent),
+  ]),
+  z.object({ type: z.literal("error"), failure: z.enum(CHAT_FAILURES), detail: z.string() }),
+  z.object({ type: z.literal("done") }),
+  z.object({ type: z.literal("ping") }),
+]);
+export type ChatEvent = z.infer<typeof chatEventSchema>;
 
 // ---------------------------------------------------------------------------
 // Wealth: accounts, balances and net worth, spending, income and budgets, a

@@ -208,6 +208,30 @@ export function entryByKey(db: Db, target: { spaceId: string; metricId: string; 
   return row ?? null;
 }
 
+/**
+ * The newest entry a person wrote to a metric with this very value since
+ * `since`, for any day and from any source, or null: what the chat's `log`
+ * takes for the double of a message sent twice (src/model/tools.ts). Only
+ * the person's own count: in a group, what another member logged neither
+ * stops a log nor is told to anyone's model.
+ */
+export function recentDouble(
+  db: Db,
+  target: { spaceId: string; metricId: string; createdBy: string; value: number; since: string },
+): Entry | null {
+  const row = db
+    .prepare(
+      `SELECT ${ENTRY_COLUMNS}
+         FROM entries e
+        WHERE e.space_id = @spaceId AND e.metric_id = @metricId AND e.created_by = @createdBy
+          AND e.value = @value AND e.created_at >= @since
+        ORDER BY e.created_at DESC, e.id DESC
+        LIMIT 1`,
+    )
+    .get(target) as Entry | undefined;
+  return row ?? null;
+}
+
 export type NewEntry = {
   spaceId: string;
   metricId: string;

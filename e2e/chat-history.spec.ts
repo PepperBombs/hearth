@@ -7,7 +7,10 @@
  * "Noted: " and the message; nothing reaches a real model. What is said is
  * kept on the server: listed, opened again after a reload, continued,
  * started afresh and deleted. And it is the person's alone: in a group the
- * owner shares with Lin, the owner's conversation is not in her list.
+ * owner shares with Lin, the owner's conversation is not in her list. With
+ * the tools for numbers (step 13 of docs/quantified.md), the stand-in logs
+ * "slept 7.5 hours" to the owner's Sleep once, however often it is sent, and
+ * reads the week once Sleep is at "Log and read".
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { MEMBER_EMAIL, MEMBER_URL } from "./servers.ts";
@@ -210,5 +213,65 @@ test("a conversation in a group is its writer's alone: Lin, in the same group, s
     await request.delete("/api/me/model");
     await linContext.close();
     await linApi.dispose();
+  }
+});
+
+test('the stand-in logs "slept 7.5 hours" to the owner\'s Sleep once, and reads the week once Sleep is at Log and read', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const problems = watchForProblems(page);
+  const personal = (await sessionOf(request)).spaces.find((space) => space.kind === "personal");
+  expect(personal).toBeDefined();
+  const personalId = personal?.id ?? "";
+  const levelBefore = personal?.assistant ?? "none";
+  type MetricNow = { id: string; kind: string };
+  type EntryNow = { value: number; source: string };
+  const metricsUrl = `/api/spaces/${personalId}/metrics`;
+  // The owner keeps no Sleep on this server, or the stand-in could log to that one: an earlier run's is deleted when it ends.
+  const before = ((await (await request.get(metricsUrl)).json()) as { metrics: MetricNow[] }).metrics;
+  expect(before.filter((metric) => metric.kind === "sleep")).toEqual([]);
+  let sleepId = "";
+
+  try {
+    expect((await request.put("/api/me/model", { data: { protocol: "openai", baseUrl: "https://api.example.com/v1", model: "sample-model", apiKey: "sample-key-not-a-real-one" } })).status()).toBe(200);
+    expect((await request.put(`/api/spaces/${personalId}/assistant`, { data: { level: "edit" } })).status()).toBe(204);
+    await forgetChats(request, personalId);
+    const created = await request.post(metricsUrl, { data: { kind: "sleep" } });
+    expect(created.status()).toBe(201);
+    sleepId = ((await created.json()) as { id: string }).id;
+    const entries = async () => ((await (await request.get(`${metricsUrl}/${sleepId}/entries`)).json()) as { entries: EntryNow[] }).entries;
+
+    /** Sends a message in the open conversation and waits for the stand-in's answer, once the turn has ended. */
+    const ask = async (text: string, answer: string | RegExp) => {
+      await page.getByRole("textbox", { name: "Message your model" }).fill(text);
+      await page.getByRole("button", { name: "Send" }).click();
+      await expect(page.getByText(answer)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+    };
+
+    await page.goto("/chat");
+    // The stand-in finds Sleep in the prompt and calls log with 7.5 hours: one entry of 450 minutes, from the chat.
+    await ask("I slept 7.5 hours", "Logged 7.5 hours of sleep.");
+    expect(await entries()).toEqual([expect.objectContaining({ value: 450, source: "chat" })]);
+    // Sent again at once, it is a double: the server refuses it, the stand-in says so, and the entry stays one.
+    await ask("I slept 7.5 hours", /^Not logged: again: This very value was logged to this metric/);
+    expect(await entries()).toHaveLength(1);
+    // What the model did is kept with the conversation, once.
+    const chatId = new URL(page.url()).searchParams.get("chat") ?? "";
+    const kept = (await (await request.get(`/api/spaces/${personalId}/chats/${chatId}`)).json()) as { entries: { kind: string }[] };
+    expect(kept.entries.filter((entry) => entry.kind === "action")).toEqual([
+      expect.objectContaining({ kind: "action", action: "number_logged", metricId: sleepId, metricKind: "sleep", value: 450 }),
+    ]);
+
+    // At "Log only" the week is not read; at "Log and read" it is, with today's 7.5 hours in it.
+    await ask("How was my week?", "Nothing here is marked log and read.");
+    expect((await request.patch(`${metricsUrl}/${sleepId}`, { data: { model: "read" } })).status()).toBe(200);
+    await ask("How was my week?", /^Read 1 metric from \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}: 1 day with a value\.$/);
+    expect(problems).toEqual([]);
+  } finally {
+    // Put things back for whoever runs next against the same server.
+    await forgetChats(request, personalId);
+    if (sleepId) await request.delete(`${metricsUrl}/${sleepId}`, { data: { confirm: "sleep" } });
+    await request.put(`/api/spaces/${personalId}/assistant`, { data: { level: levelBefore } });
+    await request.delete("/api/me/model");
   }
 });

@@ -69,11 +69,26 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   both off again when it ends.
 - The chat of every copy asks `e2e/model-stand-in.ts`, never a real model.
   It answers `POST /chat/completions` alone, with "Noted: " and the
-  person's last message as the server sent it, and 400 to a request that
-  carries `tools` or `tool_choice`. Every copy has the same `HEARTH_SECRET`,
-  so Lin's copy opens the keys the owner's sealed. A test may save any
-  OpenAI-compatible model in Settings (`https://api.example.com/v1`, a
-  made-up key): nothing reaches that host.
+  person's last message as the server sent it, but for two requests (step
+  13), which it answers with a tool where the server offers it: "slept "
+  and a number calls `log` with that many hours on the first metric of
+  kind sleep in the prompt, and "How was my week" calls `read_numbers` on
+  every metric the prompt marks "log and read", from the Monday of the
+  week before to today. It then says what the server answered: "Logged
+  7.5 hours of sleep.", "Not logged: " and the refusal, "Read 1 metric
+  from 2026-11-23 to 2026-12-01: 1 day with a value.", "Not read: " and
+  the refusal. Its calls all have one ID, as a provider's may. It answers
+  400 to an empty list of tools, and to `tool_choice` without them. Every
+  copy has the same `HEARTH_SECRET`, so Lin's copy opens the keys the
+  owner's sealed. A test may save any OpenAI-compatible model in Settings
+  (`https://api.example.com/v1`, a made-up key): nothing reaches that
+  host.
+- `chat-history.spec.ts`'s test of the tools gives the owner a model, their
+  own space the level Read and change and one Sleep, asks through the
+  page and reads what was kept through `/api`, and puts all of it back
+  when it ends. It first checks that the owner keeps no Sleep there, since
+  the stand-in logs to the first it finds: a test against the real server
+  that gives the owner a Sleep deletes it when it ends.
 - `e2e/screenshots.spec.ts` takes screenshots to look at, not a test: it
   runs only with `HEARTH_SHOTS_DIR` set to the folder they go in, on a
   desktop and Playwright's iPhone 13, in light and dark, English and

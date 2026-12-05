@@ -8,19 +8,28 @@ import { apiErrorSchema, type ApiError, type ApiErrorCode } from "@hearth/shared
 import { expect } from "vitest";
 import type { Db } from "../db/database";
 import { family } from "../test-world";
-import { as, testApp } from "../testing";
+import { as, testApp, testConfig } from "../testing";
 
 const BASE = "http://hearth.example.com";
+
+/** The secret a world with a model seals its people's keys with. */
+export const MODEL_SECRET = "a-secret-for-tests-only-32-chars!!";
 
 /**
  * Sam owns the server and Family, Lin and Kim are in Family, Noa is on the
  * server alone. The clock reads `start` until told otherwise. The database
- * is a new one in memory, unless a test gives its own, migrated.
+ * is a new one in memory, unless a test gives its own, migrated. With
+ * `modelFetch`, what answers in place of anyone's model, the server has a
+ * secret to seal their keys with, and so a chat (src/model/test-chat.ts).
  */
-export function numbersWorld(start = "2026-12-01T04:00:00.000Z", db?: Db) {
+export function numbersWorld(start = "2026-12-01T04:00:00.000Z", db?: Db, options: { modelFetch?: typeof fetch } = {}) {
   const world = family(db);
   let instant = new Date(start);
-  const { app, errors } = testApp({ db: world.db, now: () => new Date(instant) });
+  const { app, errors } = testApp({
+    db: world.db,
+    now: () => new Date(instant),
+    ...(options.modelFetch ? { modelFetch: options.modelFetch, config: testConfig({ secret: MODEL_SECRET }) } : {}),
+  });
 
   /** A request as a person, with a JSON body when one is given (a string is sent as it is), and any other headers. */
   const call = (who: string, method: string, path: string, body?: unknown, more: Record<string, string> = {}) => {

@@ -8,8 +8,9 @@
  * 30 February, a day too far ahead and a value out of its kind's range.
  * Accounts came with Wealth (step 6), Spending and Income with step 7, each
  * entry of theirs in its own currency: who sees and logs a group's money is
- * in seen.test.ts, net worth, the month and budgets in src/wealth. Sample
- * people and numbers only.
+ * in seen.test.ts, net worth, the month and budgets in src/wealth. Step
+ * 13 added the look for a value just logged (`recentDouble`), which the
+ * chat's `log` takes for one said twice. Sample people and numbers only.
  */
 import {
   entryListSchema,
@@ -26,6 +27,7 @@ import {
 } from "@hearth/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import { KIM, LIN, NOA, SAM } from "../test-world";
+import { recentDouble } from "./store";
 import { expectRefusal, numbersWorld, type NumbersWorld } from "./test-numbers";
 
 let w: NumbersWorld;
@@ -785,5 +787,41 @@ describe("reading a metric's entries", () => {
     ["something it does not know", "?from=2026-12-01&limit=5", undefined],
   ])("refuses %s", async (_label, query, place) => {
     await expectRefusal(await w.call(LIN, "GET", `${metricPath(w.linsSpace, sleep)}/entries${query}`), 400, "invalid_request", place);
+  });
+});
+
+describe("a value logged a moment ago", () => {
+  it("is found for its writer, metric and value alone, of any day and source, the newest first, and not from before the moment asked", async () => {
+    const spending = await w.define(SAM, w.family, { kind: "spending" });
+    const income = await w.define(SAM, w.family, { kind: "income" });
+    const samsSteps = await w.define(SAM, w.samsSpace, { kind: "steps" });
+    const at = (iso: string) => w.setNow(iso);
+    at("2026-12-01T04:00:00.000Z");
+    const old = await w.log(SAM, w.family, spending, { key: "a", day: "2026-11-20", value: 3550, currency: "USD" });
+    at("2026-12-01T04:01:00.000Z");
+    const lins = await w.log(LIN, w.family, spending, { key: "b", day: "2026-12-01", value: 3550, currency: "CNY" });
+    at("2026-12-01T04:02:00.000Z");
+    const newer = await w.log(SAM, w.family, spending, { key: "c", day: "2026-12-02", value: 3550, currency: "CNY", note: "Again" });
+    await w.log(SAM, w.family, income, { key: "d", day: "2026-12-01", value: 3550 });
+    await w.log(SAM, w.samsSpace, samsSteps, { key: "e", day: "2026-12-01", value: 3550 });
+
+    const look = (over: Partial<Parameters<typeof recentDouble>[1]> = {}) =>
+      recentDouble(w.db, { spaceId: w.family, metricId: spending, createdBy: w.sam.id, value: 3550, since: "2026-12-01T04:00:00.000Z", ...over })?.id ?? null;
+    // Sam's own, the one written last, whatever its day or currency.
+    expect(look()).toBe(newer.id);
+    // From an instant on, that instant included.
+    expect(look({ since: "2026-12-01T04:02:00.000Z" })).toBe(newer.id);
+    expect(look({ since: "2026-12-01T04:02:00.001Z" })).toBeNull();
+    // Lin's is hers alone, though it is in the same metric of the same group.
+    expect(look({ createdBy: w.lin.id })).toBe(lins.id);
+    expect(look({ createdBy: w.kim.id })).toBeNull();
+    // Another value, another metric, another space: nothing.
+    expect(look({ value: 3551 })).toBeNull();
+    expect(look({ metricId: samsSteps })).toBeNull();
+    expect(look({ spaceId: w.samsSpace })).toBeNull();
+    expect(look({ spaceId: w.samsSpace, metricId: samsSteps })).not.toBeNull();
+    // Once the newer one is gone, the older is the double.
+    expect((await w.call(SAM, "DELETE", `/api/spaces/${w.family}/entries/${newer.id}`)).status).toBe(204);
+    expect(look()).toBe(old.id);
   });
 });

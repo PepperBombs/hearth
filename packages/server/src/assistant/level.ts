@@ -12,6 +12,16 @@ import { notFound, Refusal } from "../http/errors";
 export type AssistantLevelRequest = { userId: string; spaceId: string; level: MemberAccess };
 
 /**
+ * What an assistant may do in a space now, or null for a space that is not
+ * there: read again by each of the chat's tools in its own transaction, so
+ * that owners who switch it off or down mid-answer are obeyed at once.
+ */
+export function assistantLevelOf(db: Db, spaceId: string): MemberAccess | null {
+  const row = db.prepare("SELECT assistant FROM spaces WHERE id = ?").get(spaceId) as { assistant: MemberAccess } | undefined;
+  return row?.assistant ?? null;
+}
+
+/**
  * Sets what an assistant may do in a space for the people in it: "none",
  * "view" or "edit". Owners only, of a personal space as of a group.
  *

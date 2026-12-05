@@ -7,13 +7,15 @@
  * met; the days read added up whole ("Average", "On target", step 10);
  * and five years of sample entries read in one request, with the metric's
  * streaks over them. The streaks' rule, with rest days, is in
- * streaks.test.ts. Sample people and numbers only.
+ * streaks.test.ts. Then Spending and Income as the chat's `read_numbers`
+ * reads them (`flowValues`, step 13): by currency, never joined. Sample
+ * people and numbers only.
  */
 import { dayValuesSchema, type DayValues } from "@hearth/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import { addDays, dayNumber } from "../days";
 import { LIN, SAM } from "../test-world";
-import { DAY_VALUES, MAX_PERIODS } from "./series";
+import { DAY_VALUES, FLOW_DAYS, flowValues, MAX_PERIODS } from "./series";
 import { expectRefusal, numbersWorld, type NumbersWorld } from "./test-numbers";
 
 let w: NumbersWorld;
@@ -315,5 +317,102 @@ describe("five years of sample entries", () => {
     );
     expect(plan.some((detail) => /SEARCH entries USING (COVERING )?INDEX entries_by_day/.test(detail))).toBe(true);
     expect(w.errors).toEqual([]);
+  });
+});
+
+describe("spending and income, by currency", () => {
+  /** Logs spending or income: [day, amount in cents or fen, currency, category]. */
+  async function spend(spaceId: string, metricId: string, who: string, logs: readonly (readonly [string, number, string, string?])[]) {
+    for (const [day, value, currency, tag] of logs) {
+      keys += 1;
+      await w.log(who, spaceId, metricId, { key: `flow-${keys}`, day, value, currency, ...(tag ? { tag } : {}) });
+    }
+  }
+
+  it("adds up each day, week and month in each currency apart, with the days that have entries, and the whole by category", async () => {
+    w.setNow("2026-12-20T04:00:00.000Z");
+    const spending = await w.define(LIN, w.linsSpace, { kind: "spending" });
+    const income = await w.define(LIN, w.linsSpace, { kind: "income" });
+    await spend(w.linsSpace, spending, LIN, [
+      // Saturday 28 November, twice in yuan; Monday 30 November in dollars; Tuesday 1 December in both.
+      ["2026-11-28", 3550, "CNY", "food"],
+      ["2026-11-28", 1800, "CNY", "transport"],
+      ["2026-11-30", 1299, "USD", "shopping"],
+      ["2026-12-01", 4200, "CNY", "food"],
+      ["2026-12-01", 500, "CNY"],
+      ["2026-12-01", 250, "USD", "food"],
+    ]);
+    // Another metric's, which no read of this one counts.
+    await spend(w.linsSpace, income, LIN, [["2026-12-01", 2_000_000, "CNY", "salary"]]);
+
+    const read = (by: "day" | "week" | "month", from = "2026-11-25", to = "2026-12-01") => flowValues(w.db, { id: spending }, { spaceId: w.linsSpace, from, to, by });
+    const cny = (amount: number) => ({ currency: "CNY", amount });
+    const usd = (amount: number) => ({ currency: "USD", amount });
+    const summary = {
+      days: 3,
+      amounts: [cny(10_050), usd(1549)],
+      // By currency, the largest first; what has no category is its own line.
+      categories: [
+        { ...cny(7750), category: "food" },
+        { ...cny(1800), category: "transport" },
+        { ...cny(500), category: null },
+        { ...usd(1299), category: "shopping" },
+        { ...usd(250), category: "food" },
+      ],
+    };
+    expect(read("day")).toEqual({
+      by: "day",
+      from: "2026-11-25",
+      to: "2026-12-01",
+      // Only the days with entries, the oldest first.
+      periods: [
+        { start: "2026-11-28", days: 1, amounts: [cny(5350)] },
+        { start: "2026-11-30", days: 1, amounts: [usd(1299)] },
+        { start: "2026-12-01", days: 1, amounts: [cny(4700), usd(250)] },
+      ],
+      summary,
+    });
+    // Weeks from Monday, read whole.
+    expect(read("week")).toEqual({
+      by: "week",
+      from: "2026-11-23",
+      to: "2026-12-06",
+      periods: [
+        { start: "2026-11-23", days: 1, amounts: [cny(5350)] },
+        { start: "2026-11-30", days: 2, amounts: [cny(4700), usd(1549)] },
+      ],
+      summary,
+    });
+    expect(read("month")).toEqual({
+      by: "month",
+      from: "2026-11-01",
+      to: "2026-12-31",
+      periods: [
+        { start: "2026-11-01", days: 2, amounts: [cny(5350), usd(1299)] },
+        { start: "2026-12-01", days: 1, amounts: [cny(4700), usd(250)] },
+      ],
+      summary,
+    });
+    // Between the days asked, both included; and nothing where nothing was spent.
+    expect(read("day", "2026-11-29", "2026-11-30").periods).toEqual([{ start: "2026-11-30", days: 1, amounts: [usd(1299)] }]);
+    expect(read("day", "2026-11-01", "2026-11-27")).toEqual({ by: "day", from: "2026-11-01", to: "2026-11-27", periods: [], summary: { days: 0, amounts: [], categories: [] } });
+    expect(flowValues(w.db, { id: income }, { spaceId: w.linsSpace, from: "2026-12-01", to: "2026-12-01", by: "day" }).summary).toEqual({
+      days: 1,
+      amounts: [cny(2_000_000)],
+      categories: [{ ...cny(2_000_000), category: "salary" }],
+    });
+  });
+
+  it("adds up a group's spending whoever logged it, and reads no other space's under the same metric's ID", async () => {
+    w.setNow("2026-12-20T04:00:00.000Z");
+    const group = await w.define(SAM, w.family, { kind: "spending" });
+    await spend(w.family, group, SAM, [["2026-12-01", 1000, "USD", "groceries"]]);
+    await spend(w.family, group, LIN, [["2026-12-01", 2550, "USD", "groceries"]]);
+    const range = { from: "2026-12-01", to: "2026-12-01", by: "day" as const };
+    expect(flowValues(w.db, { id: group }, { spaceId: w.family, ...range }).periods).toEqual([{ start: "2026-12-01", days: 1, amounts: [{ currency: "USD", amount: 3550 }] }]);
+    expect(flowValues(w.db, { id: group }, { spaceId: w.linsSpace, ...range }).periods).toEqual([]);
+    // The statement names its space and its metric, and reads the index of a metric's days.
+    const plan = w.db.prepare(`EXPLAIN QUERY PLAN ${FLOW_DAYS}`).all({ spaceId: w.family, metricId: group, from: "2026-12-01", to: "2026-12-01" }) as { detail: string }[];
+    expect(plan.map((row) => row.detail).join("\n")).toMatch(/SEARCH e USING INDEX \w+ \(space_id=\? AND metric_id=\? AND day>\? AND day<\?\)/);
   });
 });

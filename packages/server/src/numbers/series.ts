@@ -8,7 +8,9 @@
  * (./streaks.ts, step 10), and Today's tiles and "This week" from the
  * periods made here (./today.ts). Wealth reads its accounts' balances here
  * too (`balanceDays`), for src/wealth/worth.ts, and its spending and income
- * over a month (`flowTotals`), for src/wealth/month.ts.
+ * over a month (`flowTotals`), for src/wealth/month.ts. The chat's
+ * `read_numbers` (src/model/tools.ts) reads a metric with `dayValues` and
+ * its streaks, and one of Spending or Income by currency (`flowValues`).
  */
 import type { Currency, DayValuePeriod, DayValues, DayValuesSummary, Metric, Period } from "@hearth/shared";
 import { addDays, dayNumber, monthEnd, monthsBetween, monthStart, weekStart } from "../days";
@@ -211,4 +213,80 @@ export type FlowTotal = { metricId: string; currency: Currency; category: string
 export function flowTotals(db: Db, looking: Looking & { from: string; to: string }): FlowTotal[] {
   const rows = db.prepare(FLOW_TOTALS).all(looking) as { metricId: string; currency: string | null; category: string | null; amount: number }[];
   return rows.map((row) => ({ ...row, currency: row.currency === "CNY" ? "CNY" : "USD" }));
+}
+
+/**
+ * Each day's entries of one metric of Spending or Income, added up by
+ * currency and category (`tag`), the oldest first: a day of either holds
+ * money in each currency it was spent or earned in, which no sum may join.
+ * The caller has found the metric through `SEEN`.
+ */
+export const FLOW_DAYS = `SELECT e.day, e.currency, e.tag AS category, sum(e.value) AS amount
+  FROM entries e
+ WHERE e.space_id = @spaceId AND e.metric_id = @metricId AND e.day BETWEEN @from AND @to
+ GROUP BY e.day, e.currency, e.tag
+ ORDER BY e.day, e.currency, e.tag`;
+
+/** An amount of money in one currency, in its cents or fen. */
+export type CurrencyAmount = { currency: Currency; amount: number };
+
+/** A period of a metric of Spending or Income: its first day, how many of its days have entries, and its totals by currency. */
+export type FlowPeriod = { start: string; days: number; amounts: CurrencyAmount[] };
+
+/** The days read of such a metric added up whole: how many have entries, the totals by currency, and by currency and category. */
+export type FlowSummary = { days: number; amounts: CurrencyAmount[]; categories: (CurrencyAmount & { category: string | null })[] };
+
+/** Totals by currency, the currencies in the order of their codes. */
+function byCurrency(totals: ReadonlyMap<Currency, number>): CurrencyAmount[] {
+  return [...totals].map(([currency, amount]) => ({ currency, amount })).sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+/**
+ * A metric of Spending or Income from `from` to `to` by day, week or month,
+ * as `dayValues` reads any other, but kept apart by currency: an entry with
+ * none, or one Hearth does not keep, counts in US dollars, as in
+ * `flowTotals`. The range grows to whole weeks or months (`rangeFor`).
+ */
+export function flowValues(
+  db: Db,
+  metric: Pick<Metric, "id">,
+  range: { spaceId: string; from: string; to: string; by: Period },
+): { by: Period; from: string; to: string; periods: FlowPeriod[]; summary: FlowSummary } {
+  const { from, to } = rangeFor(range.by, range.from, range.to);
+  const rows = db.prepare(FLOW_DAYS).all({ spaceId: range.spaceId, metricId: metric.id, from, to }) as {
+    day: string;
+    currency: string | null;
+    category: string | null;
+    amount: number;
+  }[];
+  const startOf = range.by === "week" ? weekStart : range.by === "month" ? monthStart : (day: string) => day;
+  const periods = new Map<string, { days: Set<string>; totals: Map<Currency, number> }>();
+  const days = new Set<string>();
+  const totals = new Map<Currency, number>();
+  const categories = new Map<string, CurrencyAmount & { category: string | null }>();
+  for (const row of rows) {
+    const currency: Currency = row.currency === "CNY" ? "CNY" : "USD";
+    const start = startOf(row.day);
+    const period = periods.get(start) ?? { days: new Set<string>(), totals: new Map<Currency, number>() };
+    period.days.add(row.day);
+    period.totals.set(currency, (period.totals.get(currency) ?? 0) + row.amount);
+    periods.set(start, period);
+    days.add(row.day);
+    totals.set(currency, (totals.get(currency) ?? 0) + row.amount);
+    const key = JSON.stringify([currency, row.category]);
+    const category = categories.get(key) ?? { currency, category: row.category, amount: 0 };
+    category.amount += row.amount;
+    categories.set(key, category);
+  }
+  return {
+    by: range.by,
+    from,
+    to,
+    periods: [...periods].map(([start, period]) => ({ start, days: period.days.size, amounts: byCurrency(period.totals) })),
+    summary: {
+      days: days.size,
+      amounts: byCurrency(totals),
+      categories: [...categories.values()].sort((a, b) => a.currency.localeCompare(b.currency) || b.amount - a.amount),
+    },
+  };
 }

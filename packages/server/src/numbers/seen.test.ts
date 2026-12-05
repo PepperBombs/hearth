@@ -12,14 +12,17 @@
  * which gives a leaderboard's totals alone, reaches no earlier reader.
  * Step 6 added who sees a group's money (`seen_by`, `metric_people`), step
  * 10 Today and rest days to the routes the marker is looked for in, step 12
- * the file of one's numbers (`/api/me/numbers.csv`); step 14 adds the
- * leaderboard's places here.
+ * the file of one's numbers (`/api/me/numbers.csv`), step 13 the chat's
+ * tools: what Sam's model is told, what he is sent and what his
+ * conversations keep hold nothing of Lin's; step 14 adds the leaderboard's
+ * places here.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MIGRATIONS } from "../db/migrations";
+import { NOT_HERE, numbersChat, type Call, type Sent, type Turn } from "../model/test-chat";
 import { KIM, LIN, NOA, SAM } from "../test-world";
 import { SEEN } from "./seen";
 import { expectRefusal, numbersWorld, type NumbersWorld } from "./test-numbers";
@@ -141,6 +144,146 @@ describe("SEEN's first part", () => {
       404,
       "not_found",
     );
+    expect(w.errors).toEqual([]);
+  });
+});
+
+describe("SEEN's first part, through the chat's tools", () => {
+  const MARKER = "7f3a9c";
+
+  /** All Hearth told a model in a request: everything but what the model said itself, which the request repeats. */
+  const toldIn = (sent: Sent) =>
+    JSON.stringify([(sent.body.messages as { role: string }[]).filter((message) => message.role !== "assistant"), sent.body.tools]);
+
+  /** All a turn gave the person's side: what their model was told, and what their browser was sent. */
+  const givenBy = (turn: Turn) => [...turn.requests.map(toldIn), JSON.stringify(turn.events)].join("\n");
+
+  it("gives Sam's chats and his model nothing of Lin's: her metrics and entries are not there for them, as those of no one are not", async () => {
+    const w = await numbersChat();
+    // Lin's numbers, each open to her own model: a metric with the marker in its name and unit, her account, her spending.
+    const metricId = await w.define(LIN, w.linsSpace, { kind: "own", name: `Marker ${MARKER}`, unit: `u${MARKER}`, target: 4321.5, model: "read" });
+    const entry = await w.log(LIN, w.linsSpace, metricId, {
+      key: `key-${MARKER}`,
+      day: "2026-12-01",
+      at: "2026-12-01T07:05:00+08:00",
+      value: 1234.5,
+      tag: `tag-${MARKER}`,
+      note: `note-${MARKER}`,
+    });
+    const account = await w.define(LIN, w.linsSpace, { kind: "balance", name: `Account ${MARKER}`, currency: "CNY", model: "read" });
+    await w.log(LIN, w.linsSpace, account, { key: `balance-${MARKER}`, day: "2026-12-01", value: 7_300_123 });
+    const spending = await w.define(LIN, w.linsSpace, { kind: "spending", model: "read" });
+    await w.log(LIN, w.linsSpace, spending, { key: `spent-${MARKER}`, day: "2026-12-01", value: 4_300_457, currency: "CNY", tag: `cat-${MARKER}`, note: `paid-${MARKER}` });
+    const range = { from: "2026-11-01", to: "2026-12-31", by: "month" };
+
+    // Her own model reads them and logs one more, in her own conversation: so they would be found, were they given.
+    const hers = await w.ask(LIN, w.linsSpace, [
+      ["read_numbers", { metrics: [metricId, account, spending], ...range }],
+      ["log", { metric: metricId, value: 5100.789, note: `said-${MARKER}` }],
+    ]);
+    const herChatEntry = (hers.results[1] as { entry: string }).entry;
+    const given = givenBy(hers);
+    for (const secret of [`Marker ${MARKER}`, `u${MARKER}`, `Account ${MARKER}`, `cat-${MARKER}`, metricId, account, spending, herChatEntry, "1234.5", "4321.5", "73001.23", "43004.57", "5100.789"]) {
+      expect(given, secret).toContain(secret);
+    }
+    const before = JSON.stringify([await w.entries(LIN, w.linsSpace, metricId), await w.entries(LIN, w.linsSpace, account), await w.entries(LIN, w.linsSpace, spending)]);
+
+    // Sam's own, so that his model has something it may read.
+    const samsSleep = await w.define(SAM, w.samsSpace, { kind: "sleep", model: "read" });
+    await w.log(SAM, w.samsSpace, samsSleep, { key: "sam-1", day: "2026-11-30", value: 400 });
+
+    /** What a model might try with a metric's and two entries' IDs. */
+    const tries = (metric: string, balance: string, flow: string, first: string, second: string): Call[] => [
+      ["read_numbers", { metrics: [metric], ...range }],
+      ["read_numbers", { metrics: [balance, flow], ...range }],
+      // With one it may read: the whole call is refused.
+      ["read_numbers", { metrics: [samsSleep, metric], ...range }],
+      ["log", { metric, value: 1 }],
+      ["log", { metric: balance, value: 1, currency: "CNY" }],
+      ["log", { metric: flow, value: 1, tag: "food", again: true }],
+      ["change_entry", { entry: first, value: 1 }],
+      ["change_entry", { entry: second, note: "Seen" }],
+    ];
+    const notLogged = "entry: This conversation logged no entry with that ID; older entries are changed on their metric's page.";
+    const refusals = [NOT_HERE, NOT_HERE, NOT_HERE, NOT_HERE, NOT_HERE, NOT_HERE, notLogged, notLogged];
+    const secrets = [MARKER, metricId, account, spending, entry.id, herChatEntry, "07:05:00+08:00", "1234.5", "4321.5", "7300123", "4300457", "73001.23", "43004.57", "5100.789"];
+
+    // In his own space, and in the group he shares with her. Her own model, too, reaches her own numbers from her own space alone.
+    for (const [who, space] of [
+      [SAM, w.samsSpace],
+      [SAM, w.family],
+      [LIN, w.family],
+    ] as const) {
+      const turn = await w.ask(who, space, tries(metricId, account, spending, entry.id, herChatEntry));
+      expect(turn.results, `${who} in ${space}`).toEqual(refusals);
+      expect(turn.actions).toEqual([]);
+      // The same tries with IDs that are no one's are answered word for word alike: nothing says that hers are there.
+      const made = await w.ask(who, space, tries("k-0000000000", "k-1111111111", "k-2222222222", "e-0000000000", "e-1111111111"));
+      expect(made.results).toEqual(turn.results);
+      if (who === SAM) {
+        const all = [givenBy(turn), givenBy(made), JSON.stringify(await w.kept(SAM, space, turn.chatId)), JSON.stringify(await w.kept(SAM, space, made.chatId))].join("\n");
+        for (const secret of secrets) expect(all.includes(secret), `${secret} in what ${who} got in ${space}: ${all}`).toBe(false);
+      }
+    }
+    // What is his own his model does read.
+    const own = await w.ask(SAM, w.samsSpace, [["read_numbers", { metrics: [samsSleep], ...range }]]);
+    expect(own.results).toMatchObject([{ metrics: [{ metric: samsSleep, periods: [{ start: "2026-11-01", value: 6.67, mean: 6.67, days: 1 }] }] }]);
+    // Neither of her conversations is his to read, and nothing of hers was changed or added to.
+    for (const path of [`/api/spaces/${w.linsSpace}/chats`, `/api/spaces/${w.linsSpace}/chats/${hers.chatId}`, `/api/spaces/${w.samsSpace}/chats/${hers.chatId}`, `/api/spaces/${w.family}/chats/${hers.chatId}`]) {
+      await expectRefusal(await w.call(SAM, "GET", path), 404, "not_found");
+    }
+    expect(JSON.stringify([await w.entries(LIN, w.linsSpace, metricId), await w.entries(LIN, w.linsSpace, account), await w.entries(LIN, w.linsSpace, spending)])).toBe(before);
+    expect(w.errors).toEqual([]);
+  });
+
+  it("gives a member's chat nothing of a group's account that its owners alone see, or that lists others", async () => {
+    const w = await numbersChat();
+    await w.saveModel(KIM);
+    const open = await w.define(SAM, w.family, { kind: "balance", name: "Joint", currency: "USD", model: "read" });
+    const owners = await w.define(SAM, w.family, { kind: "balance", name: `Savings ${MARKER}`, currency: "USD", seenBy: "owners", model: "read" });
+    const listed = await w.define(SAM, w.family, {
+      kind: "balance",
+      name: `Trust ${MARKER}`,
+      currency: "USD",
+      seenBy: "listed",
+      people: [{ userId: w.kim.id, mayLog: false }],
+      model: "read",
+    });
+    await w.log(SAM, w.family, open, { key: "open-1", day: "2026-11-30", value: 120_000 });
+    await w.log(SAM, w.family, owners, { key: "owners-1", day: "2026-11-30", value: 7_300_123 });
+    await w.log(SAM, w.family, listed, { key: "listed-1", day: "2026-11-30", value: 4_300_457 });
+    const range = { from: "2026-11-30", to: "2026-12-01", by: "day" };
+    const tries = (first: string, second: string): Call[] => [
+      ["read_numbers", { metrics: [first], ...range }],
+      ["read_numbers", { metrics: [open, second], ...range }],
+      ["log", { metric: first, value: 1 }],
+      ["log", { metric: second, value: 1 }],
+    ];
+    // Lin sees the open account alone; Kim that and the one that lists her; Sam, an owner, all three.
+    const lins = await w.ask(LIN, w.family, [tries(owners, listed), [["read_numbers", { metrics: [open], ...range }]]]);
+    expect(lins.results.slice(0, 4)).toEqual([NOT_HERE, NOT_HERE, NOT_HERE, NOT_HERE]);
+    expect((await w.ask(LIN, w.family, tries("k-0000000000", "k-1111111111"))).results).toEqual(lins.results.slice(0, 4));
+    expect(lins.results[4]).toMatchObject({ metrics: [{ metric: open, name: "Joint", periods: [{ start: "2026-11-30", value: 1200, days: 1 }] }] });
+    for (const secret of [MARKER, owners, listed, "73001.23", "43004.57", "7300123", "4300457"]) {
+      expect(givenBy(lins).includes(secret), `${secret} in what Lin got: ${givenBy(lins)}`).toBe(false);
+    }
+
+    const kims = await w.ask(KIM, w.family, [
+      ["read_numbers", { metrics: [owners], ...range }],
+      ["log", { metric: owners, value: 1 }],
+      ["read_numbers", { metrics: [open, listed], ...range }],
+    ]);
+    expect(kims.results.slice(0, 2)).toEqual([NOT_HERE, NOT_HERE]);
+    expect(givenBy(kims)).toContain(`Trust ${MARKER}`);
+    expect(givenBy(kims)).toContain("43004.57");
+    for (const secret of [`Savings ${MARKER}`, owners, "73001.23", "7300123"]) {
+      expect(givenBy(kims).includes(secret), `${secret} in what Kim got: ${givenBy(kims)}`).toBe(false);
+    }
+
+    const sams = await w.ask(SAM, w.family, [["read_numbers", { metrics: [open, owners, listed], ...range }]]);
+    for (const secret of [`Savings ${MARKER}`, `Trust ${MARKER}`, "73001.23", "43004.57"]) expect(givenBy(sams)).toContain(secret);
+    expect((await w.entries(SAM, w.family, owners)).map((entry) => entry.value)).toEqual([7_300_123]);
+    expect((await w.entries(SAM, w.family, listed)).map((entry) => entry.value)).toEqual([4_300_457]);
     expect(w.errors).toEqual([]);
   });
 });

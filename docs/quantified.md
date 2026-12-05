@@ -2359,6 +2359,123 @@ step 13 gives it what follows.
   prompt by its `- metric` line, and "How was my week" calls
   `read_numbers`.
 
+**As built (step 13, the server and the contract; the page is its second
+part).** Where the text above was silent or out of date:
+
+- **Where it is.** The tools and the prompt's lines about numbers are
+  `packages/server/src/model/tools.ts`, the prompt and the loop
+  `src/model/chat.ts`; a new metric and a new entry are checked and kept by
+  `src/numbers/writes.ts`, which the routes and the tools both call, so a
+  model meets the rules a person does. No migration and no new route: a
+  log's source is `chat`, and Undo is the entry's own `DELETE` and `PATCH`.
+- **The prompt** also says the person's currency, then one line of what
+  the space lets the model do, then "There are no metrics here yet." or
+  the metrics. A line names a metric only where its person named it, since
+  a kind's name is the web app's, in two languages: `- metric k-3f9x2q7ab4:
+  sleep, hours, a day is its sum, log only`, and for one named `"Morning
+  weight", weight, jin, a day is its last value, log and read`, in the
+  person's own units. At Log and read a target follows, `target 7.5 hours a
+  day, the higher the better`. An account reads `"Everyday", balance,
+  checking account in CNY, a day is its last value`, Spending `spending,
+  money, each entry in its own currency (CNY or USD), a day is its sum`;
+  neither has a target. An archived metric is not listed, as a Hidden one
+  is not; a Log only one is listed at Read only too, so that the model can
+  say why it cannot read it.
+- **What the conversation logged** is in the prompt as well, which the text
+  above did not foresee: `historyFor` gives the model what was said and no
+  tool's answer, so a later "no, 6.5" would have no entry to name. Where
+  the space is at Read and change, the prompt lists each entry this
+  conversation logged in the last 24 hours that is still there, as it last
+  left it: `- entry e-7k2m9x4pqa: metric k-3f9x2q7ab4, 2026-12-01, 7.5
+  hours`. Each is as the conversation's kept actions have it, not as the
+  entry reads now, so nothing is told of a Log only metric but what the
+  model itself wrote.
+- **At Read only** the model is offered `read_numbers` alone, and the
+  rules of logging give way to one: say that you cannot here.
+- **The inputs** hold a little more than the table: `define_metric` takes
+  `currency` and `account`, which an account needs; `log` and
+  `change_entry` take `unit`, one of `kg`, `lb`, `jin` or `斤`, `km`,
+  `mi`, `hours`, `minutes`, where the value is not in the unit the
+  metric's line names. A field a tool does not have is refused, and so is
+  a day that is no date.
+- **`define_metric`.** A target is given in the unit of the metric's line
+  (7.5 hours of sleep are kept as 450 minutes), `per` only with one, and
+  none for an account, Spending or Income, whose budgets are set on
+  Wealth's page. The metric starts at Log only, as every metric does, so
+  the model cannot read what it added until its person says so. It
+  answers `{ added, line }`, the new metric's ID and its line. In a group
+  the metric is seen and logged by every member, the route's default; the
+  answer's `note` tells the model to say so, and that owners change it on
+  Wealth's page.
+- **`log` and doubles.** The guard is each person's own: the same value to
+  the same metric from the same person within two minutes of the entry's
+  writing, whatever its day and however it was logged (typed on the sheet
+  and then said in the chat is a double too), is refused at `again`
+  unless `again` is true. In a group two people may each spend 35.50 at
+  once, and neither's model is told of the other's entry. The refusal
+  names the earlier entry only when this conversation logged it. `log`
+  answers `{ logged: true, entry, day }`; at Log and read also `others`,
+  the person's own other entries of that day as `{ value, currency?, tag?
+  }` in the line's unit: no notes, and no one else's entries, since no
+  one's entry replaces another's.
+- **`change_entry`** knows the entries its conversation's kept
+  `number_logged` actions name, and this turn's. It counts 24 hours from
+  the entry's writing, changes a value (with a `unit`), a day or a note
+  (an empty one takes it away), and is refused once the entry is gone
+  (Undo), its metric Hidden or archived, or its person may no longer log
+  the metric. It answers `{ changed: true, entry, day }`, and nothing of
+  what the entry held.
+- **`read_numbers`.** The 400 periods are all its metrics' together
+  (metrics × periods), and a range grows to whole weeks or months as `GET
+  .../days` does. It answers `{ from, to, by, today, metrics }`, each
+  metric `{ metric, name?, kind, unit, periods, summary, streak }` in the
+  person's units, rounded to hundredths: a period with a value is `{
+  start, value, mean?, days, met?, daysOnTarget? }`, the summary `{
+  average, days, daysOnTarget? }`, the streak as its page gives it, with
+  the person's rest days skipped. Spending and Income are never joined
+  across currencies: `unit` is "money, by currency", a period `{ start, days,
+  amounts: [{ currency, amount }] }`, the summary `{ days, amounts,
+  categories: [{ currency, amount, category }] }` (`flowValues` in
+  `series.ts`). One metric of the call below Log and read refuses all of
+  it; an archived one is refused, a Hidden one is not there.
+- **Refusals** go back to the model as the tool's answer, in English, the
+  field first (`value: A value of this metric is from 0 to 24 hours.`).
+  What is not the model's to use, a Hidden metric, another space's, one
+  the person does not see, an ID that is no one's, is answered alike:
+  "There is no such metric or entry here, or it is not one you may use."
+- **Each call reads the levels again,** in its own transaction: a space
+  switched to Read only or Off while the model answers refuses the next
+  call. A stop starts no further call, and neither does a conversation
+  that is gone, deleted by its person or with their place in the group
+  (`ChatGone` in `model/chats.ts`, looked for before every call): the run
+  ends there, and their model is asked nothing more. A change made before
+  a stop stays, and its action is kept.
+- **The actions** carry what a card needs beyond the list above:
+  `metricKind` (a metric with no name of its own is named by its kind, in
+  the reader's language), `unit` (a metric of one's own's label),
+  `currency`, and `at`, when it was done, from which the card counts
+  Undo's 24 hours. `number_changed` holds `day`, `value` and `note` as
+  the change left them and `previousDay`, `previous` and `previousNote`,
+  which Undo puts back with one `PATCH`; `numbers_read` holds `metrics`,
+  each `{ metricId, metricName, metricKind }`, with `from`, `to` and
+  `by`. Values are in the kind's stored unit, as an entry's are. Undo on
+  `number_logged` is `DELETE /api/spaces/:spaceId/entries/:entryId`;
+  `metric_added` has none, a metric being deleted on its page with its
+  name typed.
+- **The stand-in** says "Logged 7.5 hours of sleep." or "Not logged: " and
+  the refusal, "Read 1 metric from 2026-11-23 to 2026-12-01: 1 day with a
+  value." or "Not read: " and the refusal; "There is no metric of sleep
+  here to log to." and "Nothing here is marked log and read." where there
+  is none; and "Noted: " and the message, as before, where the server
+  does not offer the tool. It answers 400 to an empty list of tools, or
+  `tool_choice` without tools.
+- **Tests.** Beside `src/model/chat.test.ts`: `src/model/tools.test.ts`
+  (each tool's rules, through `POST /api/chat`), `chats.test.ts` (a stop
+  between two changes), `src/numbers/seen.test.ts` (Sam's chats, and a
+  group's account its owners alone see), `series.test.ts` (`flowValues`),
+  `store.test.ts` (`recentDouble`) and `e2e/chat-history.spec.ts` (the
+  stand-in logs "slept 7.5 hours" once, and reads the week).
+
 ## Outside data (phase 2): Apple Health
 
 Apple Health alone, as the owner asked, written as Hearth's own entries.
@@ -2619,9 +2736,10 @@ zone's Bot Fight Mode challenges the phone's posts; whether a Shortcut's
   between members for every leaderboard ("Later"). Within Hearth the
   server's owner sees no personal space but their own, and no group they
   are not in.
-- **Deleting, and what it does not reach.** With `secure_delete` on from
-  step 2 (`db/database.ts` sets no such pragma today), SQLite overwrites
-  what it deletes rather than leaving it in free pages, and a checkpoint
+- **Deleting, and what it does not reach.** With `secure_delete` on since
+  step 2 (`openDatabase` in `packages/server/src/db/database.ts` sets it,
+  before the first migration), SQLite overwrites what it deletes rather
+  than leaving it in free pages, and a checkpoint
   after migrations moves the overwritten pages out of the write-ahead log
   into the file; between checkpoints the log keeps older copies of a page.
   A delete does not reach what the person logged in a group's Wealth,
@@ -2892,6 +3010,11 @@ is a plain request. Sample people and numbers only.
   her today as `Intl` works it out. `e2e/today.spec.ts` does the same
   against the stand-in on a phone 25 hours from the person's zone, with
   +1 and Undo, "Start tracking", a metric's page and rest days.
+  As built (step 13): the chat's logging is in `chat-history.spec.ts`, a
+  real-server test already, as the owner in their own space: the stand-in
+  logs "slept 7.5 hours" to their Sleep once, however often it is sent,
+  and reads the week once Sleep is at Log and read. Lin's log in the chat
+  waits for `numbers.spec.ts` with the rest.
 
 ## Migration and rollout
 
