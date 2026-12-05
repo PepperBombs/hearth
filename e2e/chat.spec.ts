@@ -220,6 +220,29 @@ test.describe("the chat on a phone", () => {
     }
   });
 
+  test("under the greeting, the card that says the assistant is off reads from its edge where its words take two lines", async ({ page, api }) => {
+    api.setSession(sessionWith("none"));
+    api.model = MODEL;
+    await page.goto("/chat");
+    await expect(page.getByRole("heading", { name: "What would you like to log?" })).toBeVisible();
+    const off = page.getByText("Your model may not change anything in this space yet.");
+    // Two lines on a phone. The greeting is centred; these words are not, over a button at the card's edge.
+    expect((await off.boundingBox())!.height).toBeGreaterThan(30);
+    await expect(off).toHaveCSS("text-align", "left");
+    const allow = (await page.getByRole("button", { name: "Allow it here" }).boundingBox())!;
+    const lines = await off.evaluate((element) => {
+      const words = document.createRange();
+      words.selectNodeContents(element);
+      return [...words.getClientRects()].map((line) => line.left);
+    });
+    for (const left of lines) expect(Math.abs(left - allow.x)).toBeLessThanOrEqual(1);
+    // As the card that asks for a model does.
+    api.model = null;
+    await page.reload();
+    await expect(page.getByText("Hearth works with your own model and key. Choose them first.")).toHaveCSS("text-align", "left");
+    await expectNothingPastTheEdge(page);
+  });
+
   test("a row's delete button shows on a touch screen, where there is no hover", async ({ page, api }) => {
     api.setSession(sessionWith("edit"));
     api.model = MODEL;

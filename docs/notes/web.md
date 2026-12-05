@@ -244,3 +244,10 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
   light and dark (`packages/web/tests/contrast.test.ts` fails until then),
   and the same name in `METRIC_COLORS` (`packages/shared`), the colours a
   metric may have on the server, which `src/ui/palette.test.ts` holds equal.
+- The kit's `Segmented` has no fixed height: labels that one row does not
+  hold side by side wrap inside their buttons, in lines of like length
+  (`text-balance`), and the row grows with them (a group's "Who sees it"
+  in English, in a dialog 460 px wide: at a fixed height the second line
+  hung out of the row). `e2e/assistant-card.spec.ts` measures it.
+- What stands under the chat's centred greeting sets `text-left` itself: a
+  card whose words took two lines read centred over a button at its edge.

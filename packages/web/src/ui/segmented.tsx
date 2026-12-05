@@ -16,7 +16,11 @@ export type SegmentedProps<T extends string> = {
   className?: string;
 };
 
-/** A row of mutually exclusive choices, one of which is pressed. */
+/**
+ * A row of mutually exclusive choices, one of which is pressed. Labels that
+ * do not fit the row side by side wrap, in lines of like length, and the row
+ * grows with them: no label hangs out of it.
+ */
 export function Segmented<T extends string>({ label, value, options, onChange, className }: SegmentedProps<T>) {
   return (
     <div role="group" aria-label={label} className={cx("inline-flex gap-0.5 rounded-ctl bg-surface-2 p-0.5", className)}>
@@ -28,7 +32,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, c
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
           className={cx(
-            "h-7 rounded-seg px-3 text-sm text-fg-2 max-md:h-10 max-md:px-4",
+            "min-h-7 rounded-seg px-3 py-0.5 text-sm text-balance text-fg-2 max-md:min-h-10 max-md:px-4",
             "aria-pressed:bg-surface aria-pressed:font-medium aria-pressed:text-fg aria-pressed:shadow-seg",
           )}
         >

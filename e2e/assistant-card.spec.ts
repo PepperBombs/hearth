@@ -8,6 +8,10 @@
  * pressed is tried in packages/web/src/assistant/assistant-card.test.tsx,
  * and what the levels allow in packages/server/src/assistant/switches.test.ts
  * and packages/server/src/model/tools.test.ts.
+ *
+ * And the dialog a group's account leads to, where its level stands over
+ * who sees it: that choice's labels are too long for one row, and stay
+ * inside it.
  */
 import { FAMILY_SPACE, PERSONAL_SPACE, PHONE, expect, expectNothingPastTheEdge, ownAFamily, test } from "./fixtures.ts";
 import { metricOf } from "./numbers-stand-in.ts";
@@ -93,6 +97,43 @@ test.describe("the Assistant card on a phone", () => {
       await expect(links).toHaveCount(7);
       for (const link of await links.all()) expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       await expectNothingPastTheEdge(page);
+    }
+  });
+});
+
+test.describe("a group's account, where its level is set", () => {
+  test("the choice of who sees it keeps its labels inside it, on a desktop and on a phone, in both languages", async ({ page, api }) => {
+    const texts = [
+      { locale: "en", add: "Add an account", seenBy: "Who sees it", labels: ["Everyone in Family", "Owners only", "Owners and chosen people"] },
+      { locale: "zh", add: "添加账户", seenBy: "谁能看到", labels: ["Family 的所有人", "仅所有者", "所有者和选定的人"] },
+    ] as const;
+    for (const { locale, add, seenBy, labels } of texts) {
+      ownAFamily(api, { locale });
+      for (const viewport of [
+        { width: 1440, height: 900 },
+        { width: 390, height: 844 },
+      ]) {
+        await page.setViewportSize(viewport);
+        await page.goto(`/wealth/${FAMILY_SPACE}`);
+        await page.getByRole("button", { name: add }).first().click();
+        const choice = page.getByRole("dialog").getByRole("group", { name: seenBy });
+        await expect(choice.getByRole("button")).toHaveText([...labels]);
+        // Three labels that one row of the dialog does not hold side by side: each wraps inside its own button, and the row grows with them.
+        const outside = await choice.evaluate((row) => {
+          const edge = row.getBoundingClientRect();
+          return [...row.querySelectorAll("button")].flatMap((button) => {
+            const box = button.getBoundingClientRect();
+            const words = document.createRange();
+            words.selectNodeContents(button);
+            const text = words.getBoundingClientRect();
+            const fits = text.top >= box.top - 0.5 && text.bottom <= box.bottom + 0.5 && text.left >= box.left - 0.5 && text.right <= box.right + 0.5;
+            const held = box.top >= edge.top - 0.5 && box.bottom <= edge.bottom + 0.5 && box.left >= edge.left - 0.5 && box.right <= edge.right + 0.5;
+            return fits && held ? [] : [button.textContent];
+          });
+        });
+        expect(outside, `${locale} at ${viewport.width}`).toEqual([]);
+        await expectNothingPastTheEdge(page);
+      }
     }
   });
 });

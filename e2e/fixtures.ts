@@ -230,6 +230,8 @@ export class FakeApi {
   chats: Record<string, Chat[]> = {};
   /** Every message POST /api/chat accepted, in order. */
   readonly chatRequests: ChatRequest[] = [];
+  /** What the model says to the next messages, each in place of its own words: sample content, in the language a test draws. */
+  readonly modelSays: string[] = [];
 
   get session(): Session {
     return this.current;
@@ -691,7 +693,8 @@ export class FakeApi {
    * "slept " and a number it logs (`logSleep`), as the stand-in model of
    * the real server's copies does (./model-stand-in.ts): the action is
    * sent before what the model says of it, and kept with the conversation.
-   * It answers in English whatever the person's language, as that one does.
+   * It answers in English whatever the person's language, as that one does,
+   * unless a test gave it its words (`modelSays`).
    */
   private answerChat(body: unknown): ChatEvent[] | Failure {
     const parsed = chatRequestSchema.safeParse(body);
@@ -713,7 +716,7 @@ export class FakeApi {
       events.push({ type: "chat", chatId: chat.chat.id, title });
     }
     const logged = this.logSleep(spaceId, message, now);
-    const answer = logged ? `Logged ${logged.hours} hours of sleep.` : `Noted: ${message}`;
+    const answer = this.modelSays.shift() ?? (logged ? `Logged ${logged.hours} hours of sleep.` : `Noted: ${message}`);
     chat.entries.push({ kind: "user", text: message });
     if (logged) {
       chat.entries.push({ kind: "action", ...logged.action });

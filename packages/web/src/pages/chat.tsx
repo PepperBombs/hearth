@@ -403,7 +403,7 @@ export function Chat() {
         {noModel ? (
           compact ? (
             <div className={NOTICE_LINE}>
-              <p className="min-w-0 flex-1">{t("chat.noModel")}</p>
+              <p className={NOTICE_TEXT}>{t("chat.noModel")}</p>
               <Link to="/settings" className={buttonClass({ variant: "primary", size: "sm" })}>
                 {t("chat.chooseModel")}
               </Link>
@@ -863,6 +863,8 @@ function DeleteDialog({ spaceId, chat, onClose, onDeleted }: { spaceId: string; 
 
 /** A notice in one line above the box, with its button at the end: wraps to two on a narrow screen. */
 const NOTICE_LINE = "flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-ctl border border-line bg-surface px-3 py-2 text-sm";
+/** Its words: where they take two lines, lines of like length, so that Chinese leaves no single character on the second. */
+const NOTICE_TEXT = "min-w-0 flex-1 text-balance";
 
 /**
  * The space's assistant is off: its owners may switch it on here, for their own model and everyone's.
@@ -885,7 +887,7 @@ function AllowHere({ space, compact = false }: { space: Space; compact?: boolean
   if (compact) {
     return (
       <div className={NOTICE_LINE}>
-        <p className="min-w-0 flex-1">{t("chat.assistantOff")}</p>
+        <p className={NOTICE_TEXT}>{t("chat.assistantOff")}</p>
         {space.role === "owner" ? (
           <Button variant="primary" size="sm" disabled={state === "saving"} onClick={() => void allow()}>
             {t("chat.allowHere")}
@@ -902,7 +904,8 @@ function AllowHere({ space, compact = false }: { space: Space; compact?: boolean
     );
   }
   return (
-    <Card className="items-start gap-3">
+    // Under the greeting, which is centred: a card reads from its edge, as the one that asks for a model does.
+    <Card className="items-start gap-3 text-left">
       <p>{t("chat.assistantOff")}</p>
       {space.role === "owner" ? (
         <Button variant="primary" disabled={state === "saving"} onClick={() => void allow()}>

@@ -128,7 +128,17 @@ The Playwright tests in `e2e`: the stand-in for `/api`, and the copies of the re
   examples, in a group too, an example in the box, what the model did
   with Undo and after it, a metric's page with "Ask about this" and its
   level, the question in the box, Wealth's dialogs with the level, a
-  group's among them, and the Assistant card's list. Every form
+  group's among them, and the Assistant card's list; and in a second
+  test the chat as it happens (a number logged, the same refused, Undo),
+  each sentence a card holds (`giveCards`: kept conversations whose
+  entries stand as the model left them, so Undo shows), an Undo gone and
+  one failed, the chat held back (a space off, a member, no model), and
+  the Assistant card as a member reads it. There the model answers in
+  the drawn language (`api.modelSays`), a turn is the test's own with
+  `modelTurn`, and a conversation longer than the screen is taken with
+  the screen grown by what its Messages region scrolls (`wholeChat`: the
+  chat is a page that fills the screen, so `whole` finds nothing to
+  grow). Every form
   of the charts and the number sheet is drawn side by side on
   `packages/web/shots.html` (`src/shots/`, made-up numbers for the person
   `ownAFamily` signs in), which `vite.config.ts` builds only while
