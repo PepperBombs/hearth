@@ -127,4 +127,19 @@ describe("a person's own day, units and currency", () => {
     // Nobody else's.
     expect(findUserById(db, kim)).toMatchObject({ timeZone: null, units: "metric", jin: false, currency: null });
   });
+
+  it("are on the leaderboards they put a number on until they hide themselves, which nothing else changes", () => {
+    const lin = createUserWithPersonalSpace(db, { email: "lin@example.com", locale: "zh" });
+    const kim = createUserWithPersonalSpace(db, { email: "kim@example.com", locale: "en" }).id;
+    expect(lin.leaderboardsHidden).toBe(false);
+    expect(findUserById(db, lin.id)?.leaderboardsHidden).toBe(false);
+
+    expect(updatePreferences(db, lin.id, { leaderboardsHidden: true })).toEqual({ ...lin, leaderboardsHidden: true });
+    expect(updatePreferences(db, lin.id, { name: "Lin", jin: true })).toEqual({ ...lin, name: "Lin", jin: true, leaderboardsHidden: true });
+    expect(updatePreferences(db, lin.id, {})?.leaderboardsHidden).toBe(true);
+    expect(findUserById(db, kim)?.leaderboardsHidden).toBe(false);
+
+    expect(updatePreferences(db, lin.id, { leaderboardsHidden: false })?.leaderboardsHidden).toBe(false);
+    expect(db.prepare("SELECT leaderboards_hidden FROM users ORDER BY email").pluck().all()).toEqual([0, 0]);
+  });
 });

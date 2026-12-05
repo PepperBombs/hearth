@@ -7,16 +7,23 @@
  * It is the one SQL fragment that reads across spaces, so it alone is not
  * scoped by a space: it starts from the viewer's own memberships. Each row
  * is a metric (`space_id`, `metric_id`), how much of it the viewer sees
- * (`detail`) and, for a later part, through which group (`via`).
+ * (`detail`) and, for its second part, through which group (`via`).
  *
  * Its first part gives every metric of a space the viewer is in that its
  * audience lets them see, entries and day values included
  * (`detail = 'all'`): a metric seen by every member (`seen_by =
  * 'members'`, always so in a personal space), and in a group, to its
  * owners every metric, to anyone else one that lists them (`'listed'`,
- * `metric_people`); one seen by `'owners'` alone to nobody else. Step 14
- * adds a second part, a place on a leaderboard, whose rows give totals
- * alone (`detail = 'leaderboard'`). So every reader here, and every reader
+ * `metric_people`); one seen by `'owners'` alone to nobody else.
+ *
+ * Its second part (step 14) gives another member's place on the
+ * leaderboard of a group the viewer is in (`detail = 'leaderboard'`, `via`
+ * the group): the metric is of that person's own personal space, the
+ * viewer joined the group by the time its person last said who sees it
+ * (`confirmed_at`), and that person is not hidden from every leaderboard.
+ * Such a row gives the place's totals on that leaderboard and nothing
+ * else: never an entry, a day's value or the metric's own name. Only
+ * `leaderboard.ts` reads it. So every reader here, and every reader
  * anywhere but `leaderboard.ts`, takes the rows with `detail = 'all'`, and
  * a test that reads the source holds it (seen.test.ts).
  */
@@ -29,7 +36,14 @@ export const SEEN = `SELECT x.space_id, x.id AS metric_id, 'all' AS detail, NULL
   JOIN space_members m ON m.space_id = x.space_id AND m.user_id = @viewer
  WHERE x.seen_by = 'members' OR m.role = 'owner'
     OR (x.seen_by = 'listed' AND EXISTS (SELECT 1 FROM metric_people p
-          WHERE p.space_id = x.space_id AND p.metric_id = x.id AND p.user_id = @viewer))`;
+          WHERE p.space_id = x.space_id AND p.metric_id = x.id AND p.user_id = @viewer))
+UNION ALL
+SELECT l.source_space_id, l.metric_id, 'leaderboard', l.space_id
+  FROM leaderboard_metrics l
+  JOIN space_members m ON m.space_id = l.space_id AND m.user_id = @viewer AND m.created_at <= l.confirmed_at
+  JOIN spaces p ON p.id = l.source_space_id AND p.kind = 'personal' AND p.created_by = l.created_by
+  JOIN users u ON u.id = l.created_by AND u.leaderboards_hidden = 0
+ WHERE l.created_by <> @viewer`;
 
 /** A metric's columns as the contract has them, from `metrics x`, but its people (`metricPeople`). */
 export const METRIC_COLUMNS = `x.id, x.kind, x.name, x.unit, x.daily, x.better, x.target, x.target_per AS targetPer,

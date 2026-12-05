@@ -126,7 +126,7 @@ function start({ metric, last = null, yesterday = null, locale = "en", person = 
   vi.stubGlobal("fetch", server.fetch);
   window.localStorage.setItem("hearth.locale", locale);
   const session: Session = {
-    user: { id: LIN.id, email: "lin@example.com", name: LIN.name, locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null, ...person },
+    user: { id: LIN.id, email: "lin@example.com", name: LIN.name, locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null, leaderboardsHidden: false, ...person },
     spaces: [{ id: SPACE, kind: "personal", name: "", role: "owner", assistant: "none", members: [LIN] }],
     canCreateGroups: false,
     canInvitePeople: false,

@@ -125,7 +125,7 @@ const sleep = (day: string, value = 450, key = `key-${String((serial += 1)).padS
 
 /** Lin's session, as the server answered it. */
 const LINS_SESSION: Session = {
-  user: { id: LIN, email: "lin@example.com", name: "Lin Example", locale: "zh", theme: "system", timeZone: "Asia/Shanghai", units: "metric", jin: true, currency: "CNY" },
+  user: { id: LIN, email: "lin@example.com", name: "Lin Example", locale: "zh", theme: "system", timeZone: "Asia/Shanghai", units: "metric", jin: true, currency: "CNY", leaderboardsHidden: false },
   spaces: [{ id: LINS, kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: LIN, name: "Lin Example", role: "owner" }] }],
   canCreateGroups: false,
   canInvitePeople: false,

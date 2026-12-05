@@ -72,6 +72,7 @@ function sessionWith(user: Partial<Session["user"]> = {}): Session {
     units: "metric",
     jin: false,
     currency: null,
+    leaderboardsHidden: false,
     ...user,
   };
   return {

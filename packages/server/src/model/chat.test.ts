@@ -110,6 +110,7 @@ describe("the system prompt", () => {
     units: "metric" as const,
     jin: true,
     currency: null,
+    leaderboardsHidden: false,
   };
   const space = { id: "s", kind: "personal" as const, name: "", role: "owner" as const, members: [], assistant: "edit" as const };
 

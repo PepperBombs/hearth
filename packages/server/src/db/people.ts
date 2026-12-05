@@ -29,13 +29,14 @@ type UserRow = {
   units: Units;
   jin: 0 | 1;
   currency: Currency | null;
+  leaderboardsHidden: 0 | 1;
 };
 
-const USER_COLUMNS = "id, email, name, locale, theme, time_zone AS timeZone, units, jin, currency";
+const USER_COLUMNS = "id, email, name, locale, theme, time_zone AS timeZone, units, jin, currency, leaderboards_hidden AS leaderboardsHidden";
 
-/** A user as the contract has them: `jin` is stored as 0 or 1. */
+/** A user as the contract has them: `jin` and `leaderboardsHidden` are stored as 0 or 1. */
 function userOf(row: UserRow): User {
-  return { ...row, jin: row.jin === 1 };
+  return { ...row, jin: row.jin === 1, leaderboardsHidden: row.leaderboardsHidden === 1 };
 }
 
 /** For writes: an address that cannot be stored is a mistake in the caller. */
@@ -81,6 +82,7 @@ export function createUserWithPersonalSpace(
     units: input.units ?? "metric",
     jin: false,
     currency: null,
+    leaderboardsHidden: false,
   };
   const now = new Date().toISOString();
   db.transaction(() => {
@@ -190,7 +192,8 @@ export function updatePreferences(db: Db, userId: string, patch: PreferencesPatc
             time_zone = coalesce(@timeZone, time_zone),
             units = coalesce(@units, units),
             jin = coalesce(@jin, jin),
-            currency = coalesce(@currency, currency)
+            currency = coalesce(@currency, currency),
+            leaderboards_hidden = coalesce(@leaderboardsHidden, leaderboards_hidden)
       WHERE id = @id`,
   ).run({
     id: userId,
@@ -201,6 +204,7 @@ export function updatePreferences(db: Db, userId: string, patch: PreferencesPatc
     units: patch.units ?? null,
     jin: patch.jin === undefined ? null : patch.jin ? 1 : 0,
     currency: patch.currency ?? null,
+    leaderboardsHidden: patch.leaderboardsHidden === undefined ? null : patch.leaderboardsHidden ? 1 : 0,
   });
   return findUserById(db, userId);
 }

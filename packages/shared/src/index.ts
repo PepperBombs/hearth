@@ -97,6 +97,13 @@ export const userSchema = z.object({
   jin: z.boolean(),
   /** The currency totals of money are shown in; null until they choose one, and then by their language (`currencyOf`). */
   currency: currencySchema.nullable(),
+  /**
+   * "Hide me from every leaderboard" (docs/quantified.md, "Leaderboard"):
+   * while it is true nobody else sees a place of theirs on any group's
+   * leaderboard, as if they had put nothing on. Their choices are kept,
+   * and shown again once it is false.
+   */
+  leaderboardsHidden: z.boolean(),
 });
 export type User = z.infer<typeof userSchema>;
 
@@ -168,7 +175,8 @@ export type Session = z.infer<typeof sessionSchema>;
  * PATCH /api/me: any of these, and what is left out stays as it is. Answers
  * with the user as they now are. A time zone the server's Intl does not
  * know is refused (400). A zone or a currency, once set, is changed but
- * never unset.
+ * never unset. `leaderboardsHidden` is "Hide me from every leaderboard"
+ * and "Show me again": it takes effect at once, and keeps their choices.
  */
 export const preferencesPatchSchema = z
   .object({
@@ -179,6 +187,7 @@ export const preferencesPatchSchema = z
     units: unitsSchema,
     jin: z.boolean(),
     currency: currencySchema,
+    leaderboardsHidden: z.boolean(),
   })
   .partial()
   .strict();
@@ -1630,6 +1639,184 @@ export function numbersCsvName(today: string): string {
  */
 export const deleteNumbersRequestSchema = z.strictObject({ confirm: z.boolean().optional() });
 export type DeleteNumbersRequest = z.infer<typeof deleteNumbersRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// The leaderboard (docs/quantified.md, "Leaderboard", step 14): what a group
+// does with its members' own numbers. Each member puts the totals of the
+// metrics they choose on it, read live from their own space and never
+// copied: a place. Nothing is on it until someone puts it there.
+// ---------------------------------------------------------------------------
+
+/**
+ * The kinds that may go on a leaderboard, in the order of its cards: those
+ * whose days add up and compare between people. Never weight, sleep, mood,
+ * heart rate, active energy or money, and never a kind of one's own. The
+ * database's trigger repeats the list (migration 20), and a test holds the
+ * two equal.
+ */
+export const LEADERBOARD_KINDS = ["steps", "distance", "exercise", "workout", "mindful_minutes", "focus", "study"] as const satisfies readonly MetricKind[];
+export const leaderboardKindSchema = z.enum(LEADERBOARD_KINDS);
+export type LeaderboardKind = z.infer<typeof leaderboardKindSchema>;
+
+/** Whether a metric of this kind may go on a leaderboard. */
+export function isLeaderboardKind(kind: MetricKind): kind is LeaderboardKind {
+  return (LEADERBOARD_KINDS as readonly MetricKind[]).includes(kind);
+}
+
+/**
+ * The periods a leaderboard adds up, by the viewer's own today: this week
+ * and the last, from Monday, and this month. Nothing older is shown.
+ */
+export const LEADERBOARD_PERIODS = ["this_week", "last_week", "this_month"] as const;
+export const leaderboardPeriodSchema = z.enum(LEADERBOARD_PERIODS);
+export type LeaderboardPeriod = z.infer<typeof leaderboardPeriodSchema>;
+
+/** The query of GET /api/spaces/:groupId/leaderboard: `period`, "this_week" when left out. */
+export const leaderboardQuerySchema = z.strictObject({ period: leaderboardPeriodSchema.optional() });
+export type LeaderboardQuery = z.infer<typeof leaderboardQuerySchema>;
+
+/** Someone in a group, as its leaderboard names them: no role and no address. */
+export const leaderboardPersonSchema = z.object({ id: z.string(), name: z.string() });
+export type LeaderboardPerson = z.infer<typeof leaderboardPersonSchema>;
+
+/**
+ * How a line is shown to the viewer: "all", a place they see, their own
+ * among them, ranked with the rest; "hidden", their own place while they
+ * are hidden from every leaderboard; "yours", their own total of a kind
+ * they did not put on, as the leaderboard would count it, beside someone
+ * else's place. The last two only they see, unranked.
+ */
+export const LEADERBOARD_SHOWN = ["all", "hidden", "yours"] as const;
+export const leaderboardShownSchema = z.enum(LEADERBOARD_SHOWN);
+export type LeaderboardShown = z.infer<typeof leaderboardShownSchema>;
+
+/**
+ * One person's line on a card: their total over the period, and nothing
+ * else of their metric. Never an entry, a note, an entry's time, a source,
+ * the metric's own name or, for anyone but the viewer, its ID.
+ */
+export const leaderboardLineSchema = z.object({
+  userId: z.string(),
+  name: z.string(),
+  /** In the kind's stored unit (`KINDS[kind].stored`), rounded to a thousandth; 0 with nothing counted. */
+  total: z.number(),
+  /**
+   * How many days of the period count, the person's today aside: those
+   * over for everyone on the card as the viewer sees it, or, with their
+   * "Count today as I log it", their own days before their today. 0: "No
+   * day over yet", or with `withToday` "Today so far".
+   */
+  days: z.number().int().nonnegative(),
+  /** Whether their own today counts too: they ticked "Count today as I log it", and the period holds their today. */
+  withToday: z.boolean(),
+  /** 1 for the highest total, ties sharing a rank (1, 1, 3); null: unranked, with nothing counted or on a line only the viewer sees. */
+  rank: z.number().int().positive().nullable(),
+  shown: leaderboardShownSchema,
+  /** On the viewer's own lines alone: which metric of their own space it is, for "Show mine here" and the dialog. */
+  metricId: z.string().optional(),
+});
+export type LeaderboardLine = z.infer<typeof leaderboardLineSchema>;
+
+/** A card: one kind someone put on, with its lines, the highest total first. */
+export const leaderboardCardSchema = z.object({ kind: leaderboardKindSchema, lines: z.array(leaderboardLineSchema) });
+export type LeaderboardCard = z.infer<typeof leaderboardCardSchema>;
+
+/**
+ * One of the person's own places: an open metric of their own space on one
+ * group's leaderboard. `heldBack` are the members who joined the group
+ * after they last said who sees it: it is shown to them once the person
+ * says so ("Show {names}").
+ */
+export const leaderboardPlaceSchema = z.object({
+  kind: leaderboardKindSchema,
+  metricId: z.string(),
+  /** The metric's name in the person's own words; null: its kind's. */
+  name: z.string().nullable(),
+  /** "Count today as I log it". */
+  today: z.boolean(),
+  heldBack: z.array(leaderboardPersonSchema),
+});
+export type LeaderboardPlace = z.infer<typeof leaderboardPlaceSchema>;
+
+/**
+ * GET /api/spaces/:groupId/leaderboard: a group's leaderboard over one
+ * period, as one of its members sees it, read through `SEEN`. A card for
+ * each kind with a place the viewer sees or one of their own, in
+ * `LEADERBOARD_KINDS`' order; a kind nobody put on has no card. Each
+ * person is counted on their own dates, and a day counts once it is over
+ * for everyone on the card. 404 for a personal space, and for a group the
+ * person is not in.
+ */
+export const leaderboardSchema = z.object({
+  period: leaderboardPeriodSchema,
+  /** The period's first day and its last, by the viewer's own today. */
+  from: z.string(),
+  to: z.string(),
+  cards: z.array(leaderboardCardSchema),
+  /** The viewer's own places on it, in the kinds' order. */
+  places: z.array(leaderboardPlaceSchema),
+  /** The members held back from at least one of the viewer's places, in the order they joined: "Show {names}". */
+  heldBack: z.array(leaderboardPersonSchema),
+  /**
+   * The group's other members now, in the order they joined: who a place
+   * put on is shown to. The dialog names them from here, never from the
+   * session, and sends their IDs with the place.
+   */
+  members: z.array(leaderboardPersonSchema),
+});
+export type Leaderboard = z.infer<typeof leaderboardSchema>;
+
+/** The other members a request names, by ID, each at most once. */
+const namedMembersSchema = z
+  .array(z.string().min(1).max(100))
+  .max(1000)
+  .refine((members) => new Set(members).size === members.length, { message: "A person is named at most once." });
+
+/**
+ * PUT /api/spaces/:groupId/leaderboard/:metricId: puts an open metric of
+ * the person's own space on the group's leaderboard, with "Count today as
+ * I log it" (`today`). `members` are the group's other members as the
+ * dialog named them: when the group's are not exactly those, the answer is
+ * 409 at `members`, and nothing changes, so that nobody sees a place who
+ * was not named. On a place already there it changes `today` alone, and
+ * who sees the place stays as it is (`members` is not read). Answers 204.
+ * Refused: 400 at `kind` for a kind that may not go on a leaderboard, 400
+ * at `archived` for an archived metric, 409 at `kind` while another of
+ * their metrics of that kind is on it, 404 for a metric that is not of
+ * their own space, a personal space or a group they are not in. DELETE
+ * takes the person's place off, answering 204; 404 when it is not on.
+ */
+export const leaderboardPlaceRequestSchema = z.strictObject({ today: z.boolean(), members: namedMembersSchema });
+export type LeaderboardPlaceRequest = z.infer<typeof leaderboardPlaceRequestSchema>;
+
+/**
+ * POST /api/spaces/:groupId/leaderboard/confirm, "Show {names}": shows
+ * every place of the person's there to everyone now in the group.
+ * `members` are the members held back, as the notice named them: 409 at
+ * `members` when someone it does not name is held back, or when it names
+ * someone who is no longer in the group. Answers 204.
+ */
+export const leaderboardConfirmRequestSchema = z.strictObject({ members: namedMembersSchema });
+export type LeaderboardConfirmRequest = z.infer<typeof leaderboardConfirmRequestSchema>;
+
+/**
+ * GET /api/me/leaderboards: the person's places by group, for Me's
+ * "Leaderboards" card: each group they put something on, the oldest group
+ * first, with its places in the kinds' order and the members held back
+ * from at least one of them. A group they put nothing on is left out.
+ */
+export const myLeaderboardsSchema = z.object({
+  groups: z.array(
+    z.object({
+      spaceId: z.string(),
+      /** The group's name, never translated. */
+      name: z.string(),
+      places: z.array(leaderboardPlaceSchema),
+      heldBack: z.array(leaderboardPersonSchema),
+    }),
+  ),
+});
+export type MyLeaderboards = z.infer<typeof myLeaderboardsSchema>;
 
 // ---------------------------------------------------------------------------
 // GitHub Trending, as Hearth's own (docs/quantified.md, "GitHub Trending, as

@@ -78,6 +78,8 @@ describe("resolveMember", () => {
       units: "metric",
       jin: false,
       currency: null,
+      // On every leaderboard they put a number on, until they hide themselves.
+      leaderboardsHidden: false,
     });
     expect(listSpacesForUser(db, user!.id)).toEqual([
       {

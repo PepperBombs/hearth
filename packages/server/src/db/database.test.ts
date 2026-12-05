@@ -63,6 +63,7 @@ describe("migrate", () => {
       "github_repos",
       "github_spaces",
       "invitations",
+      "leaderboard_metrics",
       "metric_people",
       "metrics",
       "migrations",

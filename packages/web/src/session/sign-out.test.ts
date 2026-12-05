@@ -24,7 +24,7 @@ const LIN = "u2";
 const SAM = "u1";
 
 const LINS_SESSION: Session = {
-  user: { id: LIN, email: "lin@example.com", name: "Lin Example", locale: "zh", theme: "dark", timeZone: "Asia/Shanghai", units: "metric", jin: true, currency: "CNY" },
+  user: { id: LIN, email: "lin@example.com", name: "Lin Example", locale: "zh", theme: "dark", timeZone: "Asia/Shanghai", units: "metric", jin: true, currency: "CNY", leaderboardsHidden: false },
   spaces: [{ id: "space-lin", kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: LIN, name: "Lin Example", role: "owner" }] }],
   canCreateGroups: false,
   canInvitePeople: false,

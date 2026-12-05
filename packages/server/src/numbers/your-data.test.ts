@@ -6,15 +6,17 @@
  * history, and their rest days, once they confirm. Done when deleting all
  * of Lin's numbers leaves none of her metrics, entries or rest days in any
  * table, and everyone else's as they were; and nothing of what was deleted
- * is left in the database's file or its log. That nobody else's file holds
- * anything of hers is in seen.test.ts. Sample people and numbers only.
+ * is left in the database's file or its log. Her places on a group's
+ * leaderboard (step 14) go with the metrics they show. That nobody else's
+ * file holds anything of hers is in seen.test.ts. Sample people and numbers
+ * only.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
-import { MAX_REST_RUNS, NUMBERS_CSV_COLUMNS } from "@hearth/shared";
+import { leaderboardSchema, MAX_REST_RUNS, NUMBERS_CSV_COLUMNS } from "@hearth/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate, openDatabase, type Db } from "../db/database";
 import { KIM, LIN, NOA, SAM } from "../test-world";
@@ -381,11 +383,13 @@ describe("Delete all my numbers", () => {
 
   /**
    * Lin's numbers of every sort, in her own space and in Family's Wealth,
-   * beside Sam's and Kim's, and what of her space is not a number.
+   * beside Sam's and Kim's, and what of her space is not a number; and the
+   * steps of all three on Family's leaderboard.
    */
   async function fillTheFamily() {
     // Lin's own: a metric of every sort, an archived one, an entry each, a budget, rest days for one metric and for all.
     const sleep = await w.define(LIN, w.linsSpace, { kind: "sleep" });
+    const steps = await w.define(LIN, w.linsSpace, { kind: "steps", name: "Walks 5b2e" });
     const own = await w.define(LIN, w.linsSpace, { kind: "own", name: "Marker 5b2e", unit: "u5b2e" });
     const cash = await w.define(LIN, w.linsSpace, { kind: "balance", name: "Cash", currency: "CNY" });
     const spending = await w.define(LIN, w.linsSpace, { kind: "spending" });
@@ -396,6 +400,7 @@ describe("Delete all my numbers", () => {
       await w.log(LIN, w.linsSpace, cash, { key: "l3", day: "2026-11-30", value: 120_000 }),
       await w.log(LIN, w.linsSpace, spending, { key: "l4", day: "2026-11-30", value: 3550, tag: "food" }),
       await w.log(LIN, w.linsSpace, weight, { key: "l5", day: "2026-11-30", value: 61.5 }),
+      await w.log(LIN, w.linsSpace, steps, { key: "l6", day: "2026-11-30", value: 9000 }),
     ].map((entry) => entry.id);
     expect((await w.call(LIN, "PATCH", `/api/spaces/${w.linsSpace}/metrics/${weight}`, { archived: true })).status).toBe(200);
     expect((await w.call(LIN, "PUT", `/api/spaces/${w.linsSpace}/metrics/${spending}/budgets/food`, { amount: 200_000, currency: "CNY" })).status).toBe(204);
@@ -427,17 +432,53 @@ describe("Delete all my numbers", () => {
     expect((await w.call(SAM, "PUT", `/api/spaces/${w.family}/metrics/${household}/budgets/food`, { amount: 90_000, currency: "USD" })).status).toBe(204);
 
     // Sam's and Kim's own, with their rest days.
+    const theirSteps: string[] = [];
     for (const [who, spaceId] of [
       [SAM, w.samsSpace],
       [KIM, w.kimsSpace],
     ] as const) {
-      const steps = await w.define(who, spaceId, { kind: "steps" });
-      await w.log(who, spaceId, steps, { key: `${who}-1`, day: "2026-11-30", value: 8000, note: "own 5b2e" });
-      expect((await w.call(who, "POST", "/api/me/rest-days", { from: "2026-11-20", to: "2026-11-21", metricId: steps })).status).toBe(201);
+      const theirs = await w.define(who, spaceId, { kind: "steps" });
+      theirSteps.push(theirs);
+      await w.log(who, spaceId, theirs, { key: `${who}-1`, day: "2026-11-30", value: 8000, note: "own 5b2e" });
+      expect((await w.call(who, "POST", "/api/me/rest-days", { from: "2026-11-20", to: "2026-11-21", metricId: theirs })).status).toBe(201);
       expect((await w.call(who, "POST", "/api/me/rest-days", { from: "2026-11-25", to: "2026-11-25" })).status).toBe(201);
     }
-    return { sleep, own, cash, spending, weight, metrics: [sleep, own, cash, spending, weight], entries, restDays, joint, household, linsInFamily };
+
+    // The steps of all three on Family's leaderboard, each shown to the other two, Lin's with her today as she logs it.
+    const [samsSteps = "", kimsSteps = ""] = theirSteps;
+    for (const [who, person, metricId] of [
+      [LIN, w.lin, steps],
+      [SAM, w.sam, samsSteps],
+      [KIM, w.kim, kimsSteps],
+    ] as const) {
+      const members = [w.sam.id, w.lin.id, w.kim.id].filter((id) => id !== person.id);
+      expect((await w.call(who, "PUT", `/api/spaces/${w.family}/leaderboard/${metricId}`, { today: who === LIN, members })).status).toBe(204);
+    }
+    return {
+      sleep,
+      own,
+      cash,
+      spending,
+      weight,
+      steps,
+      metrics: [sleep, own, cash, spending, weight, steps],
+      entries,
+      restDays,
+      joint,
+      household,
+      linsInFamily,
+      samsSteps,
+      kimsSteps,
+    };
   }
+
+  /** Whose steps Family's leaderboard gives a person this week, each with its total. */
+  const stepsOn = async (who: string) => {
+    const response = await w.call(who, "GET", `/api/spaces/${w.family}/leaderboard`);
+    expect(response.status).toBe(200);
+    const steps = leaderboardSchema.parse(await response.json()).cards.find((card) => card.kind === "steps");
+    return (steps?.lines ?? []).map((line) => [line.userId, line.total]);
+  };
 
   it("leaves none of Lin's metrics, entries or rest days in any table, and everyone else's as they were", async () => {
     const lin = await fillTheFamily();
@@ -447,13 +488,22 @@ describe("Delete all my numbers", () => {
         [SAM, "/api/today"],
         [SAM, "/api/me/rest-days"],
         [SAM, "/api/me/numbers.csv"],
+        [SAM, "/api/me/leaderboards"],
         [KIM, "/api/today"],
         [KIM, "/api/me/numbers.csv"],
+        [KIM, "/api/me/leaderboards"],
         [SAM, `/api/spaces/${w.family}/wealth?range=all`],
         [LIN, `/api/spaces/${w.family}/wealth?range=all`],
         [LIN, `/api/spaces/${w.family}/metrics/${lin.joint}/entries`],
       ].map(async ([who = "", path = ""]) => (await w.call(who, "GET", path)).text()),
     );
+    // Family's leaderboard has the steps of all three, as each of them sees it.
+    const all = [
+      [w.lin.id, 9000],
+      [w.kim.id, 8000],
+      [w.sam.id, 8000],
+    ];
+    for (const who of [SAM, KIM, LIN]) expect(await stepsOn(who)).toEqual(all);
 
     const response = await deleteAll(LIN, { confirm: true });
     expect(response.status).toBe(204);
@@ -468,8 +518,14 @@ describe("Delete all my numbers", () => {
         .map((table) => [table, missing(before[table] ?? [], after[table] ?? [])] as const)
         .filter(([, rows]) => rows.length > 0),
     );
-    expect(Object.keys(gone).sort()).toEqual(["budgets", "entries", "metrics", "moves", "rest_days"]);
-    for (const rows of Object.values(gone)) for (const row of rows) expect(row.space_id).toBe(w.linsSpace);
+    expect(Object.keys(gone).sort()).toEqual(["budgets", "entries", "leaderboard_metrics", "metrics", "moves", "rest_days"]);
+    for (const [table, rows] of Object.entries(gone)) {
+      // A place is kept under its group, and names the space its metric is in.
+      for (const row of rows) expect(table === "leaderboard_metrics" ? row.source_space_id : row.space_id, table).toBe(w.linsSpace);
+    }
+    // Her place on Family's leaderboard went with the steps it showed; Sam's and Kim's are on it still.
+    expect(gone.leaderboard_metrics).toEqual([expect.objectContaining({ space_id: w.family, created_by: w.lin.id, kind: "steps", metric_id: lin.steps })]);
+    expect((after.leaderboard_metrics ?? []).map((row) => row.metric_id).sort()).toEqual([lin.samsSteps, lin.kimsSteps].sort());
     expect((gone.metrics ?? []).map((row) => row.id).sort()).toEqual([...lin.metrics].sort());
     expect((gone.entries ?? []).map((row) => row.id).sort()).toEqual([...lin.entries].sort());
     expect((gone.rest_days ?? []).map((row) => row.id).sort()).toEqual([...lin.restDays].sort());
@@ -477,7 +533,7 @@ describe("Delete all my numbers", () => {
     expect((gone.moves ?? []).map((row) => row.what)).toEqual(["money"]);
     // No row anywhere names what was deleted, or holds her words.
     const left = JSON.stringify(after);
-    for (const id of [...lin.metrics, ...lin.entries, ...lin.restDays, "Marker 5b2e", "u5b2e", "note 5b2e"]) expect(left.includes(id), id).toBe(false);
+    for (const id of [...lin.metrics, ...lin.entries, ...lin.restDays, "Marker 5b2e", "u5b2e", "note 5b2e", "Walks 5b2e"]) expect(left.includes(id), id).toBe(false);
     // Hers in Family's Wealth stay with the group, and she stays named on its account.
     for (const id of lin.linsInFamily) expect(left).toContain(id);
     expect(after.metric_people).toEqual(before.metric_people);
@@ -500,14 +556,19 @@ describe("Delete all my numbers", () => {
         [SAM, "/api/today"],
         [SAM, "/api/me/rest-days"],
         [SAM, "/api/me/numbers.csv"],
+        [SAM, "/api/me/leaderboards"],
         [KIM, "/api/today"],
         [KIM, "/api/me/numbers.csv"],
+        [KIM, "/api/me/leaderboards"],
         [SAM, `/api/spaces/${w.family}/wealth?range=all`],
         [LIN, `/api/spaces/${w.family}/wealth?range=all`],
         [LIN, `/api/spaces/${w.family}/metrics/${lin.joint}/entries`],
       ].map(async ([who = "", path = ""]) => (await w.call(who, "GET", path)).text()),
     );
     expect(othersAfter).toEqual(othersBefore);
+    // Family's leaderboard has Sam's steps and Kim's as before, and no line of hers, for her either.
+    for (const who of [SAM, KIM, LIN]) expect(await stepsOn(who)).toEqual(all.slice(1));
+    expect(await (await w.call(LIN, "GET", "/api/me/leaderboards")).json()).toEqual({ groups: [] });
 
     // An entry still waiting on one of her devices, for a metric that is gone, is refused, and brings nothing back.
     await expectRefusal(await w.call(LIN, "POST", `/api/spaces/${w.linsSpace}/metrics/${lin.sleep}/entries`, { key: "late", day: "2026-12-01", value: 420 }), 404, "not_found");
@@ -531,6 +592,8 @@ describe("Delete all my numbers", () => {
     for (const who of [NOA, KIM, SAM]) expect((await deleteAll(who, { confirm: true })).status).toBe(204);
     expect(linsRows()).toEqual(kept);
     expect(w.db.prepare("SELECT space_id AS spaceId, count(*) AS n FROM rest_days GROUP BY space_id").all()).toEqual([{ spaceId: w.linsSpace, n: 2 }]);
+    // Their places on Family's leaderboard went with their steps; hers is on it still.
+    expect(w.db.prepare("SELECT created_by AS userId, metric_id AS metricId FROM leaderboard_metrics").all()).toEqual([{ userId: w.lin.id, metricId: lin.steps }]);
     // Family's Wealth is the group's: neither Sam, its owner, nor anyone deleting their own takes it.
     expect(w.db.prepare("SELECT count(*) AS n FROM entries WHERE space_id = ?").get(w.family)).toEqual({ n: 3 });
     expect(w.db.prepare("SELECT count(*) AS n FROM metrics WHERE space_id = ?").get(w.family)).toEqual({ n: 2 });

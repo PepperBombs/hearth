@@ -11,7 +11,7 @@ import { Shell } from "../shell/shell";
 import { ROUTER_OPTIONS } from "../../lib/router";
 
 const session: Session = {
-  user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null },
+  user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null, leaderboardsHidden: false },
   spaces: [
     { id: "p", kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: "u1", name: "Sam Example", role: "owner" }] },
     { id: "f", kind: "group", name: "Family", role: "owner", assistant: "none", members: [{ id: "u1", name: "Sam Example", role: "owner" }] },

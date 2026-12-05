@@ -122,7 +122,7 @@ function metricOf(id: string, kind: Metric["kind"]): Metric {
 }
 
 const sessionOf = (id: string, name: string, email: string): Session => ({
-  user: { id, email, name, locale: "en", theme: "light", timeZone: "Asia/Shanghai", units: "metric", jin: false, currency: null },
+  user: { id, email, name, locale: "en", theme: "light", timeZone: "Asia/Shanghai", units: "metric", jin: false, currency: null, leaderboardsHidden: false },
   spaces: [{ id: `space-${id}`, kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id, name, role: "owner" }] }],
   canCreateGroups: false,
   canInvitePeople: false,

@@ -4,7 +4,7 @@ import { ApiRequestError, failureCode, fetchSession, onAnswer, patchPreferences 
 
 /** Sam's own space and Family. */
 const session: Session = {
-  user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "system", timeZone: "UTC", units: "metric", jin: false, currency: null },
+  user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "system", timeZone: "UTC", units: "metric", jin: false, currency: null, leaderboardsHidden: false },
   spaces: [
     {
       id: "s1",

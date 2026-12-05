@@ -15,7 +15,10 @@
  * alone; migrations 17 and 18, which move its held data and drop the
  * platform's last tables, have theirs (trending-moved.test.ts). Migration
  * 19, `rest-days`: the runs of days a person's streaks skip, in their own
- * space alone. Sample data only.
+ * space alone. Migration 20, `leaderboard`: whether a person is hidden from
+ * every leaderboard, and their metrics' places on their groups', with the
+ * triggers that keep a place to an open metric of its person's own space
+ * and a newcomer after every place confirmed before them. Sample data only.
  */
 import { describe, expect, it } from "vitest";
 import { migrate, openDatabase, type Db } from "./database";
@@ -666,5 +669,310 @@ describe("migration 19 on a server at migration 18", () => {
     migrate(fresh, upTo(19));
     expect(schema(db)).toEqual(schema(fresh));
     expect(() => migrate(db, upTo(18))).toThrow(/newer build/);
+  });
+});
+
+describe("migration 20 on a server at migration 19", () => {
+  const T1 = "2026-11-02T08:00:00.000Z";
+  const T2 = "2026-11-03T09:30:00.123Z";
+  const T3 = "2026-11-04T00:00:00.000Z";
+  const allowed = /open metric of its person's own space, of a kind that adds up, in a group/;
+
+  const addUser = (db: Db, id: string, name: string) =>
+    db.prepare("INSERT INTO users (id, email, name, locale, theme, created_at) VALUES (?, ?, ?, 'en', 'system', ?)").run(id, `${name.toLowerCase()}@example.com`, name, T0);
+  const join = (db: Db, spaceId: string, userId: string, role: string, at: string) =>
+    db.prepare("INSERT INTO space_members (space_id, user_id, role, created_at) VALUES (?, ?, ?, ?)").run(spaceId, userId, role, at);
+  const joined = (db: Db, spaceId: string, userId: string) =>
+    db.prepare("SELECT created_at FROM space_members WHERE space_id = ? AND user_id = ?").pluck().get(spaceId, userId);
+
+  /**
+   * At migration 19: Lin's sleep and steps, with an entry, Sam's steps and
+   * Kim's, in their own spaces; the group Family, Sam's, with Lin in it; and
+   * the group Flat, Lin's, with Kim in it.
+   */
+  function serverAt19(): Db {
+    const db = serverAt12();
+    migrate(db, upTo(19));
+    addUser(db, "u-kim", "Kim");
+    const space = db.prepare("INSERT INTO spaces (id, kind, name, created_by, created_at) VALUES (?, ?, ?, ?, ?)");
+    space.run("p-kim", "personal", "", "u-kim", T0);
+    space.run("flat", "group", "Flat", "u-lin", T0);
+    join(db, "p-kim", "u-kim", "owner", T0);
+    join(db, "flat", "u-lin", "owner", T0);
+    join(db, "flat", "u-kim", "member", T0);
+    addMetric(db);
+    addMetric(db, { id: "k-steps00001", kind: "steps" });
+    addMetric(db, { space_id: "p-sam", id: "k-steps00002", created_by: "u-sam", kind: "steps" });
+    addMetric(db, { space_id: "p-kim", id: "k-steps00003", created_by: "u-kim", kind: "steps" });
+    addEntry(db, { metric_id: "k-steps00001", value: 8000 });
+    return db;
+  }
+
+  /** Puts a metric on a leaderboard: Lin's steps on Family's, confirmed at T1, unless told otherwise. */
+  const place = (db: Db, values: Record<string, unknown> = {}) => {
+    const row = {
+      space_id: "family",
+      created_by: "u-lin",
+      kind: "steps",
+      source_space_id: "p-lin",
+      metric_id: "k-steps00001",
+      today: 0,
+      confirmed_at: T1,
+      created_at: T1,
+      ...values,
+    };
+    const columns = Object.keys(row);
+    db.prepare(`INSERT INTO leaderboard_metrics (${columns.join(", ")}) VALUES (${columns.map((column) => `@${column}`).join(", ")})`).run(row);
+  };
+  const sams = { created_by: "u-sam", source_space_id: "p-sam", metric_id: "k-steps00002" };
+  const kims = { space_id: "flat", created_by: "u-kim", source_space_id: "p-kim", metric_id: "k-steps00003" };
+  const places = (db: Db) =>
+    all(db, "SELECT space_id, created_by, kind, metric_id FROM leaderboard_metrics ORDER BY space_id, created_by, kind").map((row) => Object.values(row).join(" "));
+
+  it("hides nobody already there, adds leaderboard_metrics, empty, and changes nothing else", () => {
+    const db = serverAt19();
+    const tables = ["spaces", "space_members", "metrics", "entries", "rest_days"];
+    const users = all(db, "SELECT * FROM users ORDER BY id");
+    const before = Object.fromEntries(tables.map((table) => [table, all(db, `SELECT * FROM ${table} ORDER BY rowid`)]));
+    expect(migrate(db, upTo(20)).map((migration) => migration.id)).toEqual([20]);
+    expect(all(db, "SELECT * FROM users ORDER BY id")).toEqual(users.map((row) => ({ ...row, leaderboards_hidden: 0 })));
+    for (const [table, rows] of Object.entries(before)) expect(all(db, `SELECT * FROM ${table} ORDER BY rowid`), table).toEqual(rows);
+    expect(all(db, "SELECT count(*) AS n FROM leaderboard_metrics")).toEqual([{ n: 0 }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+    expect(db.pragma("integrity_check", { simple: true })).toBe("ok");
+  });
+
+  it("keeps whether a person is hidden from every leaderboard to a switch, off for a person written without it", () => {
+    const db = serverAt19();
+    migrate(db, upTo(20));
+    const set = (value: unknown) => db.prepare("UPDATE users SET leaderboards_hidden = ? WHERE id = 'u-lin'").run(value);
+    for (const value of [1, 0]) expect(() => set(value), String(value)).not.toThrow();
+    for (const value of [2, -1, "yes", null]) expect(() => set(value), String(value)).toThrow(refused);
+    addUser(db, "u-noa", "Noa");
+    expect(all(db, "SELECT id, leaderboards_hidden FROM users ORDER BY id")).toEqual(
+      ["u-kim", "u-lin", "u-noa", "u-sam"].map((id) => ({ id, leaderboards_hidden: 0 })),
+    );
+  });
+
+  it("keeps a place to an open metric of its person's own space, of a kind that adds up, in a group they are in, one of each kind", () => {
+    const db = serverAt19();
+    migrate(db, upTo(20));
+    // Lin's steps on both of her groups' leaderboards, beside Sam's and Kim's.
+    place(db);
+    place(db, { space_id: "flat" });
+    place(db, sams);
+    place(db, kims);
+    expect(all(db, "SELECT today, confirmed_at, created_at FROM leaderboard_metrics WHERE space_id = 'family' AND created_by = 'u-lin'")).toEqual([
+      { today: 0, confirmed_at: T1, created_at: T1 },
+    ]);
+
+    // Every kind that goes on a leaderboard, each beside the others.
+    const kinds = ["distance", "exercise", "workout", "mindful_minutes", "focus", "study"];
+    kinds.forEach((kind, index) => {
+      addMetric(db, { space_id: "p-kim", id: `k-kind00000${index}`, created_by: "u-kim", kind });
+      expect(() => place(db, { ...kims, kind, metric_id: `k-kind00000${index}` }), kind).not.toThrow();
+    });
+    expect(places(db)).toHaveLength(10);
+
+    // No other kind, whatever its metric: what is averaged, weighed, felt or owned compares nobody. Nor a kind spelt another way.
+    const others = ["sleep", "weight", "mood", "active_energy", "resting_heart_rate", "heart_rate_variability", "own", "balance", "spending", "income", "Steps", "steps "];
+    others.forEach((kind, index) => {
+      addMetric(db, { id: `k-other0000${String(index).padStart(2, "0")}`, kind });
+      expect(() => place(db, { space_id: "flat", kind, metric_id: `k-other0000${String(index).padStart(2, "0")}` }), kind).toThrow(allowed);
+    });
+
+    addMetric(db, { id: "k-steps00004", kind: "steps" });
+    addMetric(db, { id: "k-steps00005", kind: "steps", daily: "last" });
+    addMetric(db, { id: "k-steps00006", kind: "steps", daily: "mean" });
+    addMetric(db, { id: "k-steps00007", kind: "steps", archived_at: T1 });
+    addMetric(db, { id: "k-walk000001", kind: "distance" });
+    for (const [why, values] of Object.entries({
+      "a kind that is not its metric's": { space_id: "flat", kind: "distance" },
+      "a metric whose day is its last value": { space_id: "flat", kind: "steps", metric_id: "k-steps00005" },
+      "a metric whose day is a mean": { space_id: "flat", kind: "steps", metric_id: "k-steps00006" },
+      "an archived metric": { space_id: "flat", kind: "steps", metric_id: "k-steps00007" },
+      "a metric that is not there": { kind: "distance", metric_id: "k-nothing001" },
+      "someone else's metric": { kind: "distance", source_space_id: "p-sam", metric_id: "k-steps00002" },
+      "someone else's metric, as theirs": { created_by: "u-lin", kind: "distance", source_space_id: "p-kim", metric_id: "k-kind000000" },
+      "a place in their own space": { space_id: "p-lin", kind: "distance", metric_id: "k-walk000001" },
+      "a place in someone else's own space": { space_id: "p-sam", kind: "distance", metric_id: "k-walk000001" },
+    })) {
+      expect(() => place(db, values), why).toThrow(allowed);
+    }
+
+    // The keys say the rest: a member of the group, and one metric of each kind.
+    expect(() => place(db, { ...kims, space_id: "family" }), "someone not in the group").toThrow(/FOREIGN KEY/);
+    expect(() => place(db, { space_id: "nowhere", kind: "distance", metric_id: "k-walk000001" }), "a group that is not there").toThrow(allowed);
+    expect(() => place(db, { metric_id: "k-steps00004" }), "a second metric of one kind").toThrow(/UNIQUE|PRIMARY KEY/);
+    expect(() => place(db), "the same metric again").toThrow(/UNIQUE|PRIMARY KEY/);
+
+    for (const values of [{ today: 2 }, { today: "yes" }, { today: null }, { confirmed_at: null }, { created_at: null }]) {
+      expect(() => place(db, { kind: "distance", metric_id: "k-walk000001", ...values }), JSON.stringify(values)).toThrow(refused);
+    }
+    expect(() => place(db, { kind: "distance", metric_id: "k-walk000001", today: 1 })).not.toThrow();
+    expect(places(db)).toHaveLength(11);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("takes a place from a group's own metric even where a group could keep one of its kind", () => {
+    const db = serverAt19();
+    migrate(db, upTo(20));
+    // Only a trigger keeps steps out of a group (migration 13). Without it, a group's steps still go on no leaderboard,
+    // though the group is its creator's and they are in it: a place is of a person's own space.
+    db.exec("DROP TRIGGER metrics_in_a_group");
+    addMetric(db, { space_id: "family", id: "k-steps00008", created_by: "u-sam", kind: "steps" });
+    expect(() => place(db, { created_by: "u-sam", source_space_id: "family", metric_id: "k-steps00008" })).toThrow(allowed);
+    expect(() => place(db, { space_id: "flat", created_by: "u-lin", source_space_id: "family", metric_id: "k-steps00008" })).toThrow(allowed);
+    expect(places(db)).toEqual([]);
+  });
+
+  it("never moves a place: its tick and when it was confirmed change, and nothing else", () => {
+    const db = serverAt19();
+    migrate(db, upTo(20));
+    addMetric(db, { id: "k-steps00004", kind: "steps" });
+    addMetric(db, { id: "k-walk000001", kind: "distance" });
+    place(db);
+    const change = (set: string) => db.prepare(`UPDATE leaderboard_metrics SET ${set} WHERE space_id = 'family' AND created_by = 'u-lin'`).run();
+    for (const set of [
+      "space_id = 'flat'",
+      "created_by = 'u-sam'",
+      "kind = 'distance'",
+      "kind = 'distance', metric_id = 'k-walk000001'",
+      "source_space_id = 'p-sam'",
+      "source_space_id = 'p-sam', metric_id = 'k-steps00002'",
+      "metric_id = 'k-steps00004'",
+    ]) {
+      expect(() => change(set), set).toThrow(/taken off a leaderboard and put on again, never moved/);
+    }
+    // Written again as it is, it passes.
+    expect(() => change("space_id = 'family', created_by = 'u-lin', kind = 'steps', source_space_id = 'p-lin', metric_id = 'k-steps00001'")).not.toThrow();
+    change(`today = 1, confirmed_at = '${T2}'`);
+    expect(all(db, "SELECT * FROM leaderboard_metrics")).toEqual([
+      { space_id: "family", created_by: "u-lin", kind: "steps", source_space_id: "p-lin", metric_id: "k-steps00001", today: 1, confirmed_at: T2, created_at: T1 },
+    ]);
+    // And its metric keeps its kind and how its day adds up, as before (migration 13): written as they are, they pass.
+    const metric = (set: string) => db.prepare(`UPDATE metrics SET ${set} WHERE space_id = 'p-lin' AND id = 'k-steps00001'`).run();
+    for (const set of ["kind = 'sleep'", "daily = 'mean'", "space_id = 'p-sam'"]) expect(() => metric(set), set).toThrow(/keeps its space, its kind and how its day adds up/);
+    expect(() => metric("space_id = 'p-lin', kind = 'steps', daily = 'sum', name = 'Walks'")).not.toThrow();
+    expect(places(db)).toEqual(["family u-lin steps k-steps00001"]);
+  });
+
+  it("takes a metric off every leaderboard when it is archived, and for no other change to it", () => {
+    const db = serverAt19();
+    migrate(db, upTo(20));
+    place(db);
+    place(db, { space_id: "flat" });
+    place(db, sams);
+    place(db, kims);
+    const lins = (set: string) => db.prepare(`UPDATE metrics SET ${set} WHERE space_id = 'p-lin' AND id = 'k-steps00001'`).run();
+
+    // A change that names archived_at and leaves it empty, as every change of a metric's does, takes nothing off.
+    lins("name = 'Walks', target = 9000, position = 3, archived_at = NULL");
+    lins("color = 'green'");
+    expect(places(db)).toHaveLength(4);
+
+    lins(`archived_at = '${T2}'`);
+    expect(places(db)).toEqual(["family u-sam steps k-steps00002", "flat u-kim steps k-steps00003"]);
+    // Opened again, it is on none until its person puts it on again, and then it is.
+    lins("archived_at = NULL");
+    expect(places(db)).toHaveLength(2);
+    expect(() => place(db)).not.toThrow();
+    // Its entries stay through all of it.
+    expect(all(db, "SELECT count(*) AS n FROM entries WHERE metric_id = 'k-steps00001'")).toEqual([{ n: 1 }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("takes a place with its metric, with its person's place in the group, and with the group", () => {
+    const db = serverAt19();
+    migrate(db, upTo(20));
+    join(db, "family", "u-kim", "member", T0);
+    place(db);
+    place(db, { space_id: "flat" });
+    place(db, sams);
+    place(db, kims);
+    place(db, { ...kims, space_id: "family" });
+    expect(places(db)).toHaveLength(5);
+
+    // Kim leaves Flat: her place there goes, and the one on Family's stays.
+    db.prepare("DELETE FROM space_members WHERE space_id = 'flat' AND user_id = 'u-kim'").run();
+    expect(places(db)).toEqual([
+      "family u-kim steps k-steps00003",
+      "family u-lin steps k-steps00001",
+      "family u-sam steps k-steps00002",
+      "flat u-lin steps k-steps00001",
+    ]);
+    // Flat is deleted: its members go with it, and their places there with them.
+    db.prepare("DELETE FROM spaces WHERE id = 'flat'").run();
+    expect(places(db)).toEqual(["family u-kim steps k-steps00003", "family u-lin steps k-steps00001", "family u-sam steps k-steps00002"]);
+    // Lin deletes her steps: the place goes with the metric and its entries.
+    db.prepare("DELETE FROM metrics WHERE space_id = 'p-lin' AND id = 'k-steps00001'").run();
+    expect(places(db)).toEqual(["family u-kim steps k-steps00003", "family u-sam steps k-steps00002"]);
+    expect(all(db, "SELECT count(*) AS n FROM entries")).toEqual([{ n: 0 }]);
+    // Nobody else's metric, and nothing else of the group's, went with any of it.
+    expect(all(db, "SELECT space_id, id FROM metrics ORDER BY space_id, id")).toEqual([
+      { space_id: "p-kim", id: "k-steps00003" },
+      { space_id: "p-lin", id: "k-sleep00001" },
+      { space_id: "p-sam", id: "k-steps00002" },
+    ]);
+    expect(all(db, "SELECT user_id FROM space_members WHERE space_id = 'family' ORDER BY user_id")).toEqual([{ user_id: "u-kim" }, { user_id: "u-lin" }, { user_id: "u-sam" }]);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("has whoever joins a group join after every place on its leaderboard was confirmed, whatever the clock says", () => {
+    const db = serverAt19();
+    migrate(db, upTo(20));
+    for (const [id, name] of [["u-noa", "Noa"], ["u-ana", "Ana"], ["u-ben", "Ben"], ["u-eve", "Eve"]] as const) addUser(db, id, name);
+
+    // No place on it yet: a group takes whoever joins at the time given, as before.
+    join(db, "family", "u-noa", "member", T0);
+    expect(joined(db, "family", "u-noa")).toBe(T0);
+
+    place(db);
+    place(db, { ...sams, confirmed_at: T2 });
+    // In the very millisecond the latest place was confirmed: a millisecond after it.
+    join(db, "family", "u-kim", "member", T2);
+    expect(joined(db, "family", "u-kim")).toBe("2026-11-03T09:30:00.124Z");
+    // With the clock set back, before either: after both all the same.
+    join(db, "family", "u-ana", "owner", T0);
+    expect(joined(db, "family", "u-ana")).toBe("2026-11-03T09:30:00.124Z");
+    // Between the two: after the later.
+    join(db, "family", "u-ben", "member", "2026-11-02T12:00:00.000Z");
+    expect(joined(db, "family", "u-ben")).toBe("2026-11-03T09:30:00.124Z");
+    // Later than both: when they joined.
+    join(db, "family", "u-eve", "member", T3);
+    expect(joined(db, "family", "u-eve")).toBe(T3);
+    // So each place is seen by those in the group when it was confirmed, and by nobody who joined since.
+    expect(
+      all(
+        db,
+        `SELECT l.created_by AS place, group_concat(m.user_id, ' ' ORDER BY m.user_id) AS seen FROM leaderboard_metrics l
+           JOIN space_members m ON m.space_id = l.space_id AND m.created_at <= l.confirmed_at AND m.user_id <> l.created_by
+          GROUP BY l.created_by ORDER BY l.created_by`,
+      ),
+    ).toEqual([
+      { place: "u-lin", seen: "u-noa u-sam" },
+      { place: "u-sam", seen: "u-lin u-noa" },
+    ]);
+    // Nobody already there moved, and another space's places move nobody: Flat has none.
+    expect(joined(db, "family", "u-sam")).toBe(T0);
+    expect(joined(db, "family", "u-lin")).toBe(T0);
+    join(db, "flat", "u-noa", "member", T0);
+    expect(joined(db, "flat", "u-noa")).toBe(T0);
+
+    // The last millisecond of a year is followed by the first of the next, written as every time here is.
+    place(db, { space_id: "flat", confirmed_at: "2026-12-31T23:59:59.999Z" });
+    join(db, "flat", "u-ana", "member", "2026-12-31T23:59:59.999Z");
+    expect(joined(db, "flat", "u-ana")).toBe("2027-01-01T00:00:00.000Z");
+    expect(new Date(String(joined(db, "flat", "u-ana"))).toISOString()).toBe(joined(db, "flat", "u-ana"));
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("leaves the schema a new database has, which an older build refuses", () => {
+    const db = serverAt19();
+    migrate(db, upTo(20));
+    const fresh = openDatabase(":memory:");
+    migrate(fresh, upTo(20));
+    expect(schema(db)).toEqual(schema(fresh));
+    expect(() => migrate(db, upTo(19))).toThrow(/newer build/);
   });
 });

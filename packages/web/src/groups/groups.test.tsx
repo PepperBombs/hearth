@@ -80,7 +80,7 @@ class FakeServer {
     const me = this.me;
     const mine = this.groups.filter((group) => group.members.some((member) => member.id === me.id));
     return {
-      user: { ...me, locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null },
+      user: { ...me, locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null, leaderboardsHidden: false },
       spaces: [
         { id: PERSONAL, kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: me.id, name: me.name, role: "owner" }] },
         ...mine.map((group) => {

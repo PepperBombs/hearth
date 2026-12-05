@@ -18,6 +18,7 @@ import { knowsTimeZone } from "./days";
 import type { Db } from "./db/database";
 import { listSpacesForUser, updatePreferences } from "./db/people";
 import { registerModelRoutes } from "./model/routes";
+import { registerLeaderboardRoutes } from "./numbers/leaderboard-routes";
 import { registerNumbersRoutes } from "./numbers/routes";
 import { registerWealthRoutes } from "./wealth/routes";
 import { groupRights } from "./groups/policy";
@@ -131,6 +132,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   registerAssistantRoutes(app, { db, requireMember });
   const now = options.now ?? (() => new Date());
   registerNumbersRoutes(app, { db, requireMember, now, logError });
+  registerLeaderboardRoutes(app, { db, requireMember, now });
   registerWealthRoutes(app, { db, requireMember, now });
   const runs =
     options.github ??

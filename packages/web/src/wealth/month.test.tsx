@@ -85,7 +85,7 @@ class FakeServer {
   session(): Session {
     const members = [SAM, LIN, KIM].map((person) => ({ ...person, role: this.role[person.id]! }));
     return {
-      user: { ...this.me, email: "lin@example.com", locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: this.currency },
+      user: { ...this.me, email: "lin@example.com", locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: this.currency, leaderboardsHidden: false },
       spaces: [
         { id: PERSONAL, kind: "personal", name: "", role: "owner", assistant: "none", members: [{ ...this.me, role: "owner" }] },
         { id: FAMILY, kind: "group", name: "Family", role: this.role[this.me.id]!, assistant: "none", members },

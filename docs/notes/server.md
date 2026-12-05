@@ -47,7 +47,11 @@
   members and their conversations. A new table with
   `space_id` must be emptied there: the test in `routes.test.ts` finds every
   such table from the schema and wants a row of the group in each, but in
-  the ones a group never has (`PERSONAL_ONLY`: GitHub Trending's four and `rest_days`). A name sent by
+  the ones a group never has (`PERSONAL_ONLY`: GitHub Trending's four and `rest_days`).
+  `leaderboard_metrics` (migration 20) needs no statement there: its key
+  to `space_members` takes a group's places with its members, and the
+  test's `beforeEach` writes one in the group and two in the family,
+  which stay. A name sent by
   someone leaving a group others are in is 409 `conflict`, never a plain
   leave: an invitee who arrived as an owner would otherwise be handed the
   group the person meant to delete.
@@ -106,6 +110,18 @@
 - A test of one migration applies the migrations up to it
   (`MIGRATIONS.filter(...)`, `upTo(n)`): `migrate(db)` applies every later
   one too, and each new migration would change what it sees.
+- A field of the session's user (`leaderboardsHidden`, step 14, as step
+  4's four) is a column of `users` with a default, carried by
+  `src/db/people.ts` (`UserRow`, `USER_COLUMNS`, `userOf`,
+  `createUserWithPersonalSpace`, `updatePreferences`), `userSchema` and
+  `preferencesPatchSchema` in `packages/shared`; `app.test.ts` reads the
+  session strictly, and every session written by hand in a test needs it
+  (`docs/notes/web.md` lists where).
+- From migration 20, `space_members.created_at` is the order people joined
+  a group in, not always the time: a trigger moves whoever joins a group
+  whose leaderboard has places to a millisecond after the latest of them
+  was confirmed, when the clock says they joined earlier
+  (`docs/notes/numbers.md`).
 - A route under `/api/me` that reads or writes numbers (`/api/today`,
   `/api/me/rest-days`) has no `:spaceId`: it finds the person's own space
   with `personalSpaceOf` (`src/db/people.ts`) inside its transaction and

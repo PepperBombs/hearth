@@ -141,6 +141,8 @@ describe("GET /api/session", () => {
         units: "metric",
         jin: false,
         currency: null,
+        // Shown on the leaderboards they put a number on, until they hide themselves.
+        leaderboardsHidden: false,
       },
       spaces: [
         {
@@ -217,6 +219,25 @@ describe("PATCH /api/me", () => {
     expect(session.user).toEqual(moved);
   });
 
+  it("hides the person from every leaderboard and shows them again, and the session says which", async () => {
+    const { app } = testApp();
+    const sessionUser = async () =>
+      sessionSchema.parse(await (await app.request(`${BASE}/api/session`, { headers: as(OWNER_EMAIL) })).json()).user;
+    expect((await sessionUser()).leaderboardsHidden).toBe(false);
+
+    const hidden = userSchema.strict().parse(await (await patchMe(app, { leaderboardsHidden: true })).json());
+    expect(hidden.leaderboardsHidden).toBe(true);
+    expect(await sessionUser()).toEqual(hidden);
+
+    // Nothing else about them changes it, and it changes nothing else.
+    const renamed = userSchema.parse(await (await patchMe(app, { name: "Sam", units: "us" })).json());
+    expect(renamed).toEqual({ ...hidden, name: "Sam", units: "us" });
+
+    const shown = userSchema.parse(await (await patchMe(app, { leaderboardsHidden: false })).json());
+    expect(shown).toEqual({ ...renamed, leaderboardsHidden: false });
+    expect(await sessionUser()).toEqual(shown);
+  });
+
   it.each(["Asia/Shanghai", "America/Argentina/Buenos_Aires", "Etc/GMT-14", "UTC"])("takes the zone %s, which the server's Intl knows", async (timeZone) => {
     const { app } = testApp();
     expect(userSchema.parse(await (await patchMe(app, { timeZone })).json()).timeZone).toBe(timeZone);
@@ -250,6 +271,9 @@ describe("PATCH /api/me", () => {
     ["jin that is not a switch", { jin: "yes" }],
     ["a currency Hearth does not keep", { currency: "EUR" }],
     ["a currency taken away", { currency: null }],
+    ["hiding from leaderboards that is not a switch", { leaderboardsHidden: "yes" }],
+    ["hiding from leaderboards taken away", { leaderboardsHidden: null }],
+    ["hiding from leaderboards by a number", { leaderboardsHidden: 1 }],
   ])("refuses %s", async (_label, body) => {
     const { app, db } = testApp();
     await expectError(await patchMe(app, body), 400, "invalid_request");
@@ -260,6 +284,7 @@ describe("PATCH /api/me", () => {
       units: "metric",
       jin: false,
       currency: null,
+      leaderboardsHidden: false,
     });
   });
 

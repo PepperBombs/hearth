@@ -1512,6 +1512,51 @@ already there; "Create a group" / "创建群组" (`groups.create`) follows the
 line for someone in no group where the session's `canCreateGroups`
 allows. Then come Me's card and the 400 and two 409s of "Routes".
 
+**As built (step 14, the server and the contract; the pages follow).**
+Where the text above was silent or out of date:
+
+- **Where it is.** The shapes, `LEADERBOARD_KINDS` and the periods are in
+  `packages/shared`; every statement is in `src/numbers/leaderboard.ts`,
+  the one file that reads the rows of `SEEN`'s second part, and the routes
+  in `src/numbers/leaderboard-routes.ts`. Taking back has no code: the
+  keys and triggers of migration 20 do it, and hiding is a column on
+  `users` that `SEEN` reads.
+- **Who was in the group when its person said so** is read from two
+  times, a member's joining and a place's confirming, and a clock can be
+  wrong about their order: within one millisecond, once it is set back,
+  and in a test, where the server's `now` is the test's own while a
+  joining is stamped by the machine (`groups/members.ts`, `db/people.ts`).
+  So a place is confirmed at now, or at the latest joining of the group's
+  members where that is later, and whoever joins a group joins after
+  every place on its leaderboard was confirmed, by a millisecond where
+  the clock says otherwise (the trigger `space_members_join_after_places`,
+  "Data model"). A newcomer is held back also when added in the instant a
+  place is put on, or by a clock set back since.
+- **"Show it"** is refused (409 at `members`) unless the names sent are
+  exactly the group's other members now: one more, one fewer or another.
+  **"Show {names}"** sends those held back, as the notice named them: it
+  is refused the same way when someone held back is not among them, and
+  when someone named is no longer one of the group's other members. With
+  nobody held back it changes nothing and answers 204.
+- **A card is the card its viewer sees.** A day counts once it is over
+  for everyone on the card as the viewer sees it: the places they are
+  shown, and their own line, also where only they see it ("Only you see
+  this", or hidden). So someone held back from a place, or hidden, holds
+  back nobody's days on the cards of those who do not see them, and one
+  person's total may differ between two viewers at one hour, by days not
+  yet over for someone only one of them has on the card: Lin, alone on
+  Steps, counts all her days before her today, while Sam, whose own line
+  stands beside hers, counts hers before his. Never more than a person's
+  own days before their today, but by their own tick.
+- **Refusals** carry a place, as every refusal about numbers does: 400 at
+  `kind` and at `archived`, 409 at `kind` and at `members`, 400 at
+  `period`. The kind is checked before the tick is changed, and the rest
+  only for a place not there yet ("Routes").
+- **The session's user** carries `leaderboardsHidden` from this part on.
+  A device's kept copy of a session (`session/device-store.ts`) is read
+  back unchecked, and one kept before this release has no such field, so
+  the pages are to read a missing one as not hidden.
+
 ## Data model
 
 Eleven migrations, 11 to 21, each with the build step that needs it; 1 to
@@ -1881,7 +1926,40 @@ CREATE TRIGGER leaderboard_metrics_off_when_archived AFTER UPDATE OF archived_at
 BEGIN
   DELETE FROM leaderboard_metrics WHERE source_space_id = NEW.space_id AND metric_id = NEW.id;
 END;
+-- Who joined by the time a place was confirmed sees it, and the two times come from a clock:
+-- someone added in the very millisecond a place was confirmed, or after the clock was set
+-- back, would see what nobody showed them. So whoever joins a group joins after every place
+-- on its leaderboard was confirmed, by a millisecond where the clock says otherwise.
+CREATE TRIGGER space_members_join_after_places AFTER INSERT ON space_members
+  WHEN EXISTS (SELECT 1 FROM leaderboard_metrics WHERE space_id = NEW.space_id AND confirmed_at >= NEW.created_at)
+BEGIN
+  UPDATE space_members
+     SET created_at = (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', max(confirmed_at), '+0.001 seconds')
+                         FROM leaderboard_metrics WHERE space_id = NEW.space_id)
+   WHERE space_id = NEW.space_id AND user_id = NEW.user_id;
+END;
 ```
+
+**As built (step 14).** Migration 20 is `leaderboard`, as printed above,
+which adds to the first sketch its last trigger. `SEEN` shows a place to
+whoever joined the group by the time it was confirmed
+(`m.created_at <= l.confirmed_at`), and both times come from a clock: a
+member's from the machine's (`new Date()`), a place's from the server's
+`now`, the same clock on a server and the test's own in a test. Compared
+as they stood, someone added in the millisecond a place was put on, or
+after the machine's clock was set back, would see what nobody had shown
+them. So the trigger moves a newcomer's `created_at` to a millisecond
+after the latest `confirmed_at` of the group's places where it is not
+later already, and `leaderboard.ts` confirms a place at now or at the
+latest joining of the group's members, whichever is later, so that those
+named see it whatever the clock says. From this migration on, `space_members.created_at` is the
+order people joined in and no longer always the time: nothing shows it as
+a time, and it orders the lists that read it as before. Leaving and
+joining again is a new row, held back as any newcomer is. A place of a
+metric that is not of its person's own personal space cannot be written:
+the key `(source_space_id, created_by)` to `space_members` refuses
+another person's space, the first trigger a group's, and `SEEN`'s join on
+`spaces` gives nothing of one were it ever there.
 
 ```sql
 -- Migration 21, phase 2: the token a person's phone sends with Apple Health values (docs/quantified.md).
@@ -1930,8 +2008,11 @@ Only the first part gives entries and day values: every `${SEEN}` but
 second part, added in step 14, reaches no earlier reader; the test that
 reads the source holds it. The second gives a place's totals on its
 leaderboard, never an entry, a list of days or the metric's own name.
-"Show Kim" sets `confirmed_at` to now on all of a person's places in that
-group; changing the tick keeps it. Tried with Family's two moved Moneys:
+"Show Kim" sets `confirmed_at` on all of a person's places in that group
+to now, or to the latest joining of the group's members where that is
+later (as built, step 14: migration 20's note says why), as putting a
+place on does; changing the tick keeps it. Tried with Family's two moved
+Moneys:
 Kim sees the one every member could open, Lin and Sam both; and Sam,
 reading Lin's entries through `SEEN` with `detail = 'all'`, gets none.
 
@@ -1981,7 +2062,7 @@ places AS (
     JOIN spaces p ON p.id = x.space_id AND p.kind = 'personal' AND p.created_by = @viewer
    WHERE s.detail = 'all' AND x.kind IN (SELECT value FROM json_each(@kinds))
      AND x.id = (SELECT y.id FROM metrics y WHERE y.space_id = x.space_id AND y.kind = x.kind
-                    AND y.daily = 'sum' AND y.archived_at IS NULL ORDER BY y.position, y.id LIMIT 1)
+                    AND y.daily = 'sum' AND y.archived_at IS NULL ORDER BY y.position, y.created_at, y.id LIMIT 1)
      AND NOT EXISTS (SELECT 1 FROM leaderboard_metrics l
                       WHERE l.space_id = @spaceId AND l.created_by = @viewer AND l.kind = x.kind)
 ),
@@ -2022,6 +2103,19 @@ days for all three, Lin's 55,500 first and Sam's and Kim's 37,500 sharing
 second, until Sam's ticked Sunday makes his 44,100. With Sam at 10,000
 steps a day and Lin at 9,000, Sam is first at every hour of that week.
 Its plan reads entries by `entries_by_day`.
+
+**As built (step 14).** The statement is `TOTALS` in `leaderboard.ts`, as
+printed, with one change: the viewer's first open metric of a kind is the
+first as every list of metrics orders them (`position`, then `created_at`,
+then `id`), where the first sketch left out `created_at`, so the line
+that only they see is of the metric Trends shows first. `cards` is built
+from the places the viewer sees, so the cut is the card's as each viewer
+sees it ("Leaderboard", as built). The viewer's places and who is held
+back from each (`places`, `heldBack`) are two statements more, read by
+`@kinds` as the totals are, so a kind taken out of `LEADERBOARD_KINDS` is
+left off every answer while its rows stay; the trigger's list is the
+database's own, held equal to the constant by a test, and changes only by
+a new migration.
 
 - **Every row names its space and its writer.** A place on a leaderboard
   names the group and its person's personal space; a rest day and a token,
@@ -2099,11 +2193,11 @@ The types and schemas go in `packages/shared` first. Every answer is
 | `PUT`, `DELETE /api/spaces/:spaceId/github/hidden/:githubId` | as above | Hides a repository (`{ fullName }`, an owner/name GitHub could have given), or shows it again; both 204. 409 at `hidden` when 1000 are hidden, at `on` before it was first turned on. |
 | `PATCH /api/spaces/:spaceId/github/me` | as above | `{ range?, hideDescriptions? }`, at least one; 204. 409 at `on` before it was first turned on. |
 | `GET`, `POST /api/me/rest-days`, `DELETE /api/me/rest-days/:restDayId` | anyone | Their rest days, the latest first: `{ from, to, metricId?, reason? }`, both days included, before or after today, for one metric of their own space or every one, `reason` `ill` or `travel`; 201 with the run. 400 at `to` for a last day before the first or more than 366 days; 404 for a metric not of their own space; 409 at 50 runs. `DELETE` takes one of theirs away, 204; anyone else's is 404. |
-| `GET /api/me/leaderboards` | anyone | Their places by group, with "Count today as I log it", and who in each is held back. |
-| `GET /api/spaces/:groupId/leaderboard` | a member | `period`: `this_week` (at first), `last_week` or `this_month`, by the viewer's today. Through `SEEN`, a card for each kind someone put on it: each line a person's name, total in stored units, the days over, whether today counts, and the rank, and the viewer's own lines; who is held back from the viewer's places; and the group's members now, for the dialog. Never anyone else's metric, entry or list of days; 404 for a personal space. |
-| `PUT /api/spaces/:groupId/leaderboard/:metricId` | a member, for an open metric of their own space | `{ today, members }`: puts it on, `members` being the other members the dialog named, 409 when the group's are not those; or, on one already there, changes "Count today as I log it" alone (`ON CONFLICT … DO UPDATE SET today`), so `confirmed_at` stays. 400 for a kind that may not go on one or an archived metric; 409 while another of theirs of that kind is on it. |
-| `DELETE /api/spaces/:groupId/leaderboard/:metricId` | its person | Takes it off. |
-| `POST /api/spaces/:groupId/leaderboard/confirm` | a member | `{ members }`, "Show {names}": their places there to everyone now in it; 409 when someone not named is held back. |
+| `GET /api/me/leaderboards` | anyone | Their places by group, with "Count today as I log it", and who in each is held back. As built (step 14): `{ groups: [{ spaceId, name, places: [{ kind, metricId, name, today, heldBack }], heldBack }] }`, only the groups they put something on, the oldest first; a place's `name` is the metric's own, or null for its kind's; each `heldBack` lists people as `{ id, name }`, in the order they joined, a place's those held back from it and a group's those held back from any. |
+| `GET /api/spaces/:groupId/leaderboard` | a member | `period`: `this_week` (at first), `last_week` or `this_month`, by the viewer's today. Through `SEEN`, a card for each kind someone put on it: each line a person's name, total in stored units, the days over, whether today counts, and the rank, and the viewer's own lines; who is held back from the viewer's places; and the group's members now, for the dialog. Never anyone else's metric, entry or list of days; 404 for a personal space. As built (step 14): `{ period, from, to, cards: [{ kind, lines: [{ userId, name, total, days, withToday, rank, shown, metricId? }] }], places, heldBack, members }`: `from` and `to` are the period's first and last day; a line's `days` are the days counted, its person's today aside, `rank` is null on an unranked one, `shown` is `all`, `hidden` (the viewer's own place while they are hidden) or `yours` ("Only you see this"), and `metricId` is on the viewer's own lines alone; `places` and `heldBack` are the viewer's, as one group's of `GET /api/me/leaderboards`; `members` are the group's other members now, `{ id, name }` in the order they joined. 400 at `period` for any other period; 404 also for a group they are not in, the server's owner too. |
+| `PUT /api/spaces/:groupId/leaderboard/:metricId` | a member, for an open metric of their own space | `{ today, members }`: puts it on, `members` being the other members the dialog named, 409 when the group's are not those; or, on one already there, changes "Count today as I log it" alone, so `confirmed_at` stays. 400 for a kind that may not go on one or an archived metric; 409 while another of theirs of that kind is on it. As built (step 14): an UPDATE of the tick, then an INSERT where it changed nothing, in one immediate transaction, not the `ON CONFLICT … DO UPDATE SET today` of the first sketch, for the reason `PUT …/github` gives. `members` are the IDs of the group's other members, each once. In this order: 404 for a metric that is not of their own space; 400 at `kind`; on a place already there the tick changes and `members` is not read; 400 at `archived`; 409 at `kind`; 409 at `members`. 204. |
+| `DELETE /api/spaces/:groupId/leaderboard/:metricId` | its person | Takes it off: 204. 404 when it is not on it, or is anyone else's. |
+| `POST /api/spaces/:groupId/leaderboard/confirm` | a member | `{ members }`, "Show {names}": their places there to everyone now in it; 409 when someone not named is held back. As built (step 14): `members` are the IDs of those held back, as the notice named them; 409 at `members` also when someone named is not one of the group's other members now; 204, also with nobody held back, which changes nothing. |
 | `DELETE /api/spaces/:spaceId/members/:memberId` | as now | Also takes `{ deleteMyEntries }` when a person leaves: their entries in the group's Wealth go too. |
 | `GET /api/me/numbers.csv` | anyone | "Download my numbers": every entry of their personal space, one line each, streamed. |
 | `DELETE /api/me/numbers` | anyone | `{ confirm: true }`: every metric of their personal space, with its history and places, and their rest days. Not what they logged in a group's Wealth, which stays with the group (decision 9). |
@@ -3045,7 +3139,18 @@ is a plain request. Sample people and numbers only.
   SEEN's first part (each person sees every metric of a space they are in,
   and nothing of another's own space), the marker in Lin's numbers against
   every route Sam then has, and the test that reads the source; step 6
-  `seen_by`; step 14 the places.
+  `seen_by`; step 14 the places. As built (step 14): also a newcomer held
+  back whatever the clocks say, added in the instant a place is put on or
+  by a clock behind the place's; a place shown to Kim on Flat giving her
+  nothing on Family, where she is held back; and a place that is not a
+  metric of its person's own space, written past the triggers in the
+  test's own database, giving nothing. The marker test counts every value
+  of an entry of Lin's that is not a total as a secret too, and logs twice
+  on her ticked today, since a day with one entry has that entry's value
+  as its total, as the dialog says. The two tests that fill every table,
+  of a group deleted (`groups/routes.test.ts`) and of "Delete all my
+  numbers" (`your-data.test.ts`), hold places and find them gone with
+  their group and their person's numbers, and everyone else's kept.
 - **`src/numbers/leaderboard.test.ts`.** The cases tried under "A
   leaderboard's totals", with Lin in Asia/Shanghai, Sam in
   America/Los_Angeles and Kim in UTC, at 03:00 UTC on 1 December (a
@@ -3056,7 +3161,11 @@ is a plain request. Sample people and numbers only.
   them; nothing counted, unranked; the viewer's own line, only on a card
   someone else made and only from their personal space; a kind taken out
   of `LEADERBOARD_KINDS` left off; the periods by the viewer's today; and
-  `LEADERBOARD_KINDS` equal to the trigger's list.
+  `LEADERBOARD_KINDS` equal to the trigger's list. As built (step 14): the
+  routes' own cases are here too: an empty leaderboard, a place put on,
+  changed and taken off, each refusal with its place, a body that is not
+  the tick and the names, what is not there for whom, and Me's list by
+  group.
 - **`db/money-moved.test.ts`** (step 6), every balance worked out by hand,
   on ledgers written as Money wrote them: entries before and after a
   same-day balance, a transfer across currencies, `adjust`, a rename, a

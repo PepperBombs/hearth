@@ -56,7 +56,7 @@ const STEPS = metricOf("k-steps00001", "steps", { color: "green" });
 
 /** Sam, whose days follow Asia/Shanghai. */
 const SAMS_SESSION: Session = {
-  user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "light", timeZone: "Asia/Shanghai", units: "metric", jin: false, currency: null },
+  user: { id: "u1", email: "sam@example.com", name: "Sam Example", locale: "en", theme: "light", timeZone: "Asia/Shanghai", units: "metric", jin: false, currency: null, leaderboardsHidden: false },
   spaces: [{ id: PERSONAL, kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: "u1", name: "Sam Example", role: "owner" }] }],
   canCreateGroups: false,
   canInvitePeople: false,
@@ -65,7 +65,7 @@ const SAMS_SESSION: Session = {
 
 /** Lin, who signs in on the same device. */
 const LINS_SESSION: Session = {
-  user: { id: "u2", email: "lin@example.com", name: "Lin Example", locale: "en", theme: "light", timeZone: "Asia/Shanghai", units: "metric", jin: false, currency: null },
+  user: { id: "u2", email: "lin@example.com", name: "Lin Example", locale: "en", theme: "light", timeZone: "Asia/Shanghai", units: "metric", jin: false, currency: null, leaderboardsHidden: false },
   spaces: [{ id: "space-lin", kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: "u2", name: "Lin Example", role: "owner" }] }],
   canCreateGroups: false,
   canInvitePeople: false,

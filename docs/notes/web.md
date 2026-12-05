@@ -176,10 +176,17 @@ The React app in `packages/web`: the session, Today, Trends and a metric's page,
 - The kit's `Button` has a `danger` variant (red, for what cannot be undone: leaving a group that goes with it); `packages/web/tests/contrast.test.ts` holds its colours in light and dark.
 - A new required field in the session must also go into the sessions written
   by hand in `e2e/fixtures.ts`, `packages/web/src/session/api.test.ts`,
-  the tests of Today, Trends, a metric's page, rest days, the sheet,
-  Wealth, GitHub Trending, Settings, the sidebar, groups, the chat and the
-  assistant card, and
-  `packages/web/src/components/switcher/quick-switcher.test.tsx`. Their
+  the tests of Today, Trends, a metric's page, rest days, the sheet, the
+  queue, "Your data", Wealth and its month, GitHub Trending, Settings, the
+  sidebar, the time zone's check, groups, the chat, the assistant card,
+  the device's copy, starting offline, signing out and deleted numbers, and
+  `packages/web/src/components/switcher/quick-switcher.test.tsx`: 23 files
+  of the web app's when step 14 added `leaderboardsHidden`, each named by
+  `pnpm --filter @hearth/web typecheck`, and `e2e/fixtures.ts` by
+  `tsc -p e2e/tsconfig.json`. The copy of the session a device keeps
+  (`session/device-store.ts`) is read back as it was kept, unchecked: one
+  kept before a release that added a field has none until the session is
+  next read, so read a new field as absent or false there. Their
   `timeZone` is UTC, the zone every test's device is in: Playwright's
   `timezoneId` (`playwright.config.ts`), and `TZ`, which
   `src/test-setup.ts` sets for the unit tests and puts back after each, so

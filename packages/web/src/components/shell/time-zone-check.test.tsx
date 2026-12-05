@@ -32,6 +32,7 @@ class FakeServer {
     units: "metric",
     jin: false,
     currency: null,
+    leaderboardsHidden: false,
   };
   /** Every change asked for with PATCH /api/me, saved or not. */
   asked: PreferencesPatch[] = [];

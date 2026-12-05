@@ -1319,6 +1319,75 @@ export const MIGRATIONS: readonly Migration[] = [
       END;
     `,
   },
+  {
+    // The leaderboard (docs/quantified.md, "Leaderboard"): a person's metric on a group's
+    // leaderboard, read live through SEEN's second part (numbers/seen.ts) and never copied.
+    // Its SQL is in src/numbers alone (numbers/seen.test.ts). The kinds its first trigger
+    // names are LEADERBOARD_KINDS in @hearth/shared, which numbers/leaderboard.test.ts holds
+    // equal to them. The last trigger is not in the plan's printed SQL: see its comment.
+    id: 20,
+    name: "leaderboard",
+    sql: `
+      -- Migration 20: a person's metric on a group's leaderboard, read live (docs/quantified.md).
+      -- "Hide me from every leaderboard" keeps the choices.
+      ALTER TABLE users ADD COLUMN leaderboards_hidden INTEGER NOT NULL DEFAULT 0 CHECK (leaderboards_hidden IN (0, 1));
+
+      CREATE TABLE leaderboard_metrics (
+        space_id        TEXT NOT NULL,                   -- the group
+        created_by      TEXT NOT NULL,                   -- whose metric it is
+        kind            TEXT NOT NULL CHECK (length(kind) BETWEEN 1 AND 24),  -- the metric's; one of each
+        source_space_id TEXT NOT NULL,                   -- their personal space
+        metric_id       TEXT NOT NULL,
+        today           INTEGER NOT NULL DEFAULT 0 CHECK (today IN (0, 1)),  -- "Count today as I log it"
+        confirmed_at    TEXT NOT NULL,                   -- members who joined by then see it
+        created_at      TEXT NOT NULL,
+        PRIMARY KEY (space_id, created_by, kind),
+        FOREIGN KEY (space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE,
+        FOREIGN KEY (source_space_id, created_by) REFERENCES space_members (space_id, user_id) ON DELETE CASCADE,
+        FOREIGN KEY (source_space_id, metric_id) REFERENCES metrics (space_id, id) ON DELETE CASCADE
+      ) STRICT;
+
+      CREATE INDEX leaderboard_metrics_of_metric ON leaderboard_metrics (source_space_id, metric_id);
+
+      -- Keys say "a member of both spaces"; this says the rest: an open metric of the person's own
+      -- personal space, of a kind whose days add up and compare between people (LEADERBOARD_KINDS).
+      CREATE TRIGGER leaderboard_metrics_allowed BEFORE INSERT ON leaderboard_metrics
+        WHEN NEW.kind NOT IN ('steps', 'distance', 'exercise', 'workout', 'mindful_minutes', 'focus', 'study')
+          OR NOT EXISTS (SELECT 1 FROM metrics WHERE space_id = NEW.source_space_id AND id = NEW.metric_id
+                           AND kind = NEW.kind AND daily = 'sum' AND archived_at IS NULL)
+          OR NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.source_space_id AND kind = 'personal' AND created_by = NEW.created_by)
+          OR NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND kind = 'group')
+      BEGIN
+        SELECT RAISE(ABORT, 'A leaderboard shows an open metric of its person''s own space, of a kind that adds up, in a group.');
+      END;
+      -- Only the tick and confirmed_at change; anything else is taken off and put on again.
+      CREATE TRIGGER leaderboard_metrics_keep_source
+        BEFORE UPDATE OF space_id, created_by, kind, source_space_id, metric_id ON leaderboard_metrics
+        WHEN NEW.space_id IS NOT OLD.space_id OR NEW.created_by IS NOT OLD.created_by OR NEW.kind IS NOT OLD.kind
+          OR NEW.source_space_id IS NOT OLD.source_space_id OR NEW.metric_id IS NOT OLD.metric_id
+      BEGIN
+        SELECT RAISE(ABORT, 'A metric is taken off a leaderboard and put on again, never moved.');
+      END;
+      -- Archiving a metric takes it off every leaderboard, as the archive dialog says.
+      CREATE TRIGGER leaderboard_metrics_off_when_archived AFTER UPDATE OF archived_at ON metrics
+        WHEN NEW.archived_at IS NOT NULL
+      BEGIN
+        DELETE FROM leaderboard_metrics WHERE source_space_id = NEW.space_id AND metric_id = NEW.id;
+      END;
+      -- Who joined by the time a place was confirmed sees it, and the two times come from a clock:
+      -- someone added in the very millisecond a place was confirmed, or after the clock was set
+      -- back, would see what nobody showed them. So whoever joins a group joins after every place
+      -- on its leaderboard was confirmed, by a millisecond where the clock says otherwise.
+      CREATE TRIGGER space_members_join_after_places AFTER INSERT ON space_members
+        WHEN EXISTS (SELECT 1 FROM leaderboard_metrics WHERE space_id = NEW.space_id AND confirmed_at >= NEW.created_at)
+      BEGIN
+        UPDATE space_members
+           SET created_at = (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', max(confirmed_at), '+0.001 seconds')
+                               FROM leaderboard_metrics WHERE space_id = NEW.space_id)
+         WHERE space_id = NEW.space_id AND user_id = NEW.user_id;
+      END;
+    `,
+  },
 ];
 
 /** Migration 11, which deletes the apps' data: the server writes the file anew once it has applied it (database.ts). */

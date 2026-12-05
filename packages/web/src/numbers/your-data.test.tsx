@@ -57,7 +57,7 @@ const TRIP: RestDay = { id: "r-trip000001", from: "2026-12-24", to: "2027-01-02"
 /** Lin, in Asia/Shanghai, with her own space and Family. */
 function linsSession(locale: Session["user"]["locale"] = "en"): Session {
   return {
-    user: { id: LIN, email: "lin@example.com", name: "Lin Example", locale, theme: "light", timeZone: "Asia/Shanghai", units: "metric", jin: false, currency: "CNY" },
+    user: { id: LIN, email: "lin@example.com", name: "Lin Example", locale, theme: "light", timeZone: "Asia/Shanghai", units: "metric", jin: false, currency: "CNY", leaderboardsHidden: false },
     spaces: [
       { id: LINS, kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: LIN, name: "Lin Example", role: "owner" }] },
       {

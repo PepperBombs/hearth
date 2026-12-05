@@ -43,6 +43,14 @@ import {
   INCOME_CATEGORIES,
   SPENDING_CATEGORIES,
   leaveGroupRequestSchema,
+  isLeaderboardKind,
+  LEADERBOARD_KINDS,
+  LEADERBOARD_PERIODS,
+  leaderboardConfirmRequestSchema,
+  leaderboardPlaceRequestSchema,
+  leaderboardQuerySchema,
+  leaderboardSchema,
+  myLeaderboardsSchema,
   MAX_REST_DAYS,
   MAX_REST_RUNS,
   myEntriesSchema,
@@ -94,6 +102,7 @@ const session: Session = {
     units: "metric",
     jin: true,
     currency: null,
+    leaderboardsHidden: false,
   },
   spaces: [space],
   canCreateGroups: false,
@@ -119,7 +128,7 @@ describe("the session", () => {
     },
   );
 
-  it.each(["timeZone", "units", "jin", "currency"] as const)("needs the person's %s", (key) => {
+  it.each(["timeZone", "units", "jin", "currency", "leaderboardsHidden"] as const)("needs the person's %s", (key) => {
     expect(accepts(userSchema, without(session.user, key))).toBe(false);
   });
 
@@ -130,6 +139,11 @@ describe("the session", () => {
     for (const wrong of [{ units: "imperial" }, { jin: 1 }, { currency: "EUR" }, { currency: "usd" }, { timeZone: 8 }]) {
       expect(accepts(userSchema, { ...session.user, ...wrong }), JSON.stringify(wrong)).toBe(false);
     }
+  });
+
+  it("says whether the person is hidden from every leaderboard, as a switch", () => {
+    expect(userSchema.parse({ ...session.user, leaderboardsHidden: true }).leaderboardsHidden).toBe(true);
+    for (const wrong of [1, "true", null]) expect(accepts(userSchema, { ...session.user, leaderboardsHidden: wrong }), String(wrong)).toBe(false);
   });
 
   it("names no apps, nor a right to add them: Hearth has none, and what an older server sent is dropped", () => {
@@ -280,7 +294,7 @@ describe("request bodies", () => {
 
 describe("a person's own preferences (PATCH /api/me)", () => {
   it("takes any of them, alone or together, and nothing is a change of nothing", () => {
-    const all = { name: "Lin", locale: "zh", theme: "dark", timeZone: "Asia/Shanghai", units: "us", jin: true, currency: "CNY" };
+    const all = { name: "Lin", locale: "zh", theme: "dark", timeZone: "Asia/Shanghai", units: "us", jin: true, currency: "CNY", leaderboardsHidden: true };
     expect(preferencesPatchSchema.parse(all)).toEqual(all);
     for (const [key, value] of Object.entries(all)) {
       expect(preferencesPatchSchema.parse({ [key]: value }), key).toEqual({ [key]: value });
@@ -313,6 +327,11 @@ describe("a person's own preferences (PATCH /api/me)", () => {
     for (const wrong of [{ units: "imperial" }, { units: "US" }, { jin: 1 }, { jin: "true" }, { currency: "EUR" }, { currency: "cny" }, { currency: null }]) {
       expect(accepts(preferencesPatchSchema, wrong), JSON.stringify(wrong)).toBe(false);
     }
+  });
+
+  it("hides the person from every leaderboard, or shows them again, by a switch", () => {
+    for (const leaderboardsHidden of [true, false]) expect(preferencesPatchSchema.parse({ leaderboardsHidden })).toEqual({ leaderboardsHidden });
+    for (const wrong of [1, "true", null]) expect(accepts(preferencesPatchSchema, { leaderboardsHidden: wrong }), String(wrong)).toBe(false);
   });
 });
 
@@ -753,6 +772,118 @@ describe("your data", () => {
     for (const body of [{ confirm: "true" }, { confirm: 1 }, { confirm: null }, { confirm: true, also: 1 }, { confirm: true, spaceId: "space-1" }]) {
       expect(accepts(deleteNumbersRequestSchema, body), JSON.stringify(body)).toBe(false);
     }
+  });
+});
+
+describe("the leaderboard", () => {
+  const lin = { id: "user-2", name: "Lin Example" };
+  const kim = { id: "user-3", name: "Kim Example" };
+  const place = { kind: "steps", metricId: "k-3f9x2q7ab4", name: null, today: false, heldBack: [kim] };
+  const line = { userId: "user-2", name: "Lin Example", total: 55500, days: 6, withToday: false, rank: 1, shown: "all", metricId: "k-3f9x2q7ab4" };
+
+  it("takes the kinds whose days add up and compare between people, in the order of its cards, and no other", () => {
+    expect(LEADERBOARD_KINDS).toEqual(["steps", "distance", "exercise", "workout", "mindful_minutes", "focus", "study"]);
+    for (const kind of LEADERBOARD_KINDS) {
+      expect(KINDS[kind].daily, kind).toBe("sum");
+      expect(KINDS[kind].better, kind).toBe("higher");
+    }
+    expect(METRIC_KINDS.filter((kind) => !isLeaderboardKind(kind))).toEqual([
+      "sleep",
+      "weight",
+      "mood",
+      "active_energy",
+      "resting_heart_rate",
+      "heart_rate_variability",
+      "spending",
+      "income",
+      "balance",
+      "own",
+    ]);
+  });
+
+  it("reads this week, the last or this month, and nothing older", () => {
+    expect(LEADERBOARD_PERIODS).toEqual(["this_week", "last_week", "this_month"]);
+    for (const period of LEADERBOARD_PERIODS) expect(leaderboardQuerySchema.parse({ period })).toEqual({ period });
+    expect(leaderboardQuerySchema.parse({})).toEqual({});
+    for (const query of [{ period: "last_month" }, { period: "this_year" }, { period: "" }, { period: "this_week", from: "2026-11-01" }]) {
+      expect(accepts(leaderboardQuerySchema, query), JSON.stringify(query)).toBe(false);
+    }
+  });
+
+  it("reads a group's leaderboard: cards of lines, the viewer's own places, who is held back and who is in the group", () => {
+    const board = {
+      period: "this_week",
+      from: "2026-11-30",
+      to: "2026-12-06",
+      cards: [
+        {
+          kind: "steps",
+          lines: [
+            line,
+            { userId: "user-1", name: "Sam Example", total: 37500, days: 6, withToday: false, rank: 2, shown: "all" },
+            { userId: "user-3", name: "Kim Example", total: 0, days: 6, withToday: false, rank: null, shown: "all" },
+          ],
+        },
+      ],
+      places: [place],
+      heldBack: [kim],
+      members: [{ id: "user-1", name: "Sam Example" }, kim],
+    };
+    expect(leaderboardSchema.parse(board)).toEqual(board);
+    // A line names its person and their total, and drops what it does not name, as an entry's note or a metric's name.
+    const more = { ...board, cards: [{ kind: "steps", lines: [{ ...line, note: "A note", source: "hand", entries: [] }] }] };
+    expect(leaderboardSchema.parse(more).cards[0]?.lines[0]).toEqual(line);
+    for (const shown of ["all", "hidden", "yours"]) {
+      expect(accepts(leaderboardSchema, { ...board, cards: [{ kind: "steps", lines: [{ ...line, shown }] }] }), shown).toBe(true);
+    }
+    for (const wrong of [
+      { ...board, period: "last_month" },
+      { ...board, cards: [{ kind: "weight", lines: [line] }] },
+      { ...board, cards: [{ kind: "own", lines: [line] }] },
+      { ...board, cards: [{ kind: "steps", lines: [{ ...line, rank: 0 }] }] },
+      { ...board, cards: [{ kind: "steps", lines: [{ ...line, days: -1 }] }] },
+      { ...board, cards: [{ kind: "steps", lines: [{ ...line, shown: "members" }] }] },
+      { ...board, places: [{ ...place, kind: "sleep" }] },
+      { ...board, places: [{ ...place, today: 1 }] },
+      without(board, "members"),
+      without(board, "heldBack"),
+    ]) {
+      expect(accepts(leaderboardSchema, wrong), JSON.stringify(wrong)).toBe(false);
+    }
+  });
+
+  it("puts a metric on with the tick and the other members named, each once, and nothing more", () => {
+    const body = { today: false, members: ["user-1", "user-3"] };
+    expect(leaderboardPlaceRequestSchema.parse(body)).toEqual(body);
+    // Nobody else in the group: nobody is named.
+    expect(leaderboardPlaceRequestSchema.parse({ today: true, members: [] })).toEqual({ today: true, members: [] });
+    for (const wrong of [
+      { today: false },
+      { members: [] },
+      { today: "yes", members: [] },
+      { today: false, members: ["user-1", "user-1"] },
+      { today: false, members: [""] },
+      { today: false, members: [7] },
+      { today: false, members: "user-1" },
+      { today: false, members: [], metricId: "k-3f9x2q7ab4" },
+      { today: false, members: [], confirmedAt: "2026-12-01T00:00:00.000Z" },
+    ]) {
+      expect(accepts(leaderboardPlaceRequestSchema, wrong), JSON.stringify(wrong)).toBe(false);
+    }
+  });
+
+  it("shows a person's places to the members held back, as named, each once", () => {
+    expect(leaderboardConfirmRequestSchema.parse({ members: ["user-3"] })).toEqual({ members: ["user-3"] });
+    for (const wrong of [{}, { members: ["user-3", "user-3"] }, { members: [null] }, { members: ["user-3"], today: true }]) {
+      expect(accepts(leaderboardConfirmRequestSchema, wrong), JSON.stringify(wrong)).toBe(false);
+    }
+  });
+
+  it("lists a person's places by group, with who is held back in each", () => {
+    const mine = { groups: [{ spaceId: "space-1", name: "Family", places: [place, { ...place, kind: "distance", name: "Walks", today: true, heldBack: [] }], heldBack: [kim] }] };
+    expect(myLeaderboardsSchema.parse(mine)).toEqual(mine);
+    expect(myLeaderboardsSchema.parse({ groups: [] })).toEqual({ groups: [] });
+    expect(accepts(myLeaderboardsSchema, { groups: [{ spaceId: "space-1", places: [place], heldBack: [lin] }] })).toBe(false);
   });
 });
 

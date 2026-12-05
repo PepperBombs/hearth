@@ -116,6 +116,7 @@ export function emptySession(overrides: Partial<Session["user"]> = {}): Session 
     units: "metric",
     jin: false,
     currency: null,
+    leaderboardsHidden: false,
     ...overrides,
   };
   return {

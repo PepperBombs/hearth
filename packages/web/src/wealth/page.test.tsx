@@ -95,7 +95,7 @@ class FakeServer {
   session(): Session {
     const me = this.me;
     return {
-      user: { ...me, email: "sam@example.com", locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null },
+      user: { ...me, email: "sam@example.com", locale: this.locale, theme: "light", timeZone: "UTC", units: "metric", jin: false, currency: null, leaderboardsHidden: false },
       spaces: [
         { id: PERSONAL, kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: me.id, name: me.name, role: "owner" }] },
         { id: FAMILY, kind: "group", name: "Family", role: this.familyRole[me.id]!, assistant: "none", members: this.members() },

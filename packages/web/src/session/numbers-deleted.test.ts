@@ -46,7 +46,7 @@ const SLEEP: Metric = {
 };
 
 const LINS_SESSION: Session = {
-  user: { id: LIN, email: "lin@example.com", name: "Lin Example", locale: "zh", theme: "system", timeZone: "Asia/Shanghai", units: "metric", jin: true, currency: "CNY" },
+  user: { id: LIN, email: "lin@example.com", name: "Lin Example", locale: "zh", theme: "system", timeZone: "Asia/Shanghai", units: "metric", jin: true, currency: "CNY", leaderboardsHidden: false },
   spaces: [
     { id: LINS, kind: "personal", name: "", role: "owner", assistant: "none", members: [{ id: LIN, name: "Lin Example", role: "owner" }] },
     { id: FAMILY, kind: "group", name: "Family", role: "member", assistant: "none", members: [{ id: LIN, name: "Lin Example", role: "member" }] },

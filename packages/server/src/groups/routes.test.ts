@@ -447,6 +447,21 @@ describe("leaving a group nobody else is in", () => {
     // The family, which must not be touched, with a Money of its own, and Lin's in it.
     fill(world.family, "m-famimoney1", world.sam.id, "f1");
     fill(world.family, "m-famimoney1", world.lin.id, "f2");
+    // Steps of Sam's own and of Lin's own, on the leaderboards of the groups they are in (migration 20): Sam's place on
+    // the book club's goes with the club; his steps, and his place and Lin's on the family's, stay.
+    const steps = world.db.prepare(
+      `INSERT INTO metrics (space_id, id, created_by, kind, daily, better, color, created_at, updated_at)
+       VALUES (?, ?, ?, 'steps', 'sum', 'higher', 'green', ?, ?)`,
+    );
+    steps.run(world.samsSpace, "k-samsteps01", world.sam.id, NOW, NOW);
+    steps.run(world.linsSpace, "k-linsteps01", world.lin.id, NOW, NOW);
+    const place = world.db.prepare(
+      `INSERT INTO leaderboard_metrics (space_id, created_by, kind, source_space_id, metric_id, today, confirmed_at, created_at)
+       VALUES (?, ?, 'steps', ?, ?, 1, ?, ?)`,
+    );
+    place.run(book, world.sam.id, world.samsSpace, "k-samsteps01", NOW, NOW);
+    place.run(world.family, world.sam.id, world.samsSpace, "k-samsteps01", NOW, NOW);
+    place.run(world.family, world.lin.id, world.linsSpace, "k-linsteps01", NOW, NOW);
     // Sam's own GitHub Trending and rest days, which a group never has, and which deleting one leaves as they are.
     world.db.prepare("INSERT INTO github_spaces (space_id, created_by, created_at) VALUES (?, ?, ?)").run(world.samsSpace, world.sam.id, NOW);
     world.db
@@ -497,6 +512,12 @@ describe("leaving a group nobody else is in", () => {
     expect(after["spaces"]?.some((row) => row["id"] === book)).toBe(false);
     // Everything else is as it was: the family, what it holds and its people, and Ria's way in.
     expect(after).toEqual(Object.fromEntries(Object.entries(before).map(([table, rows]) => [table, rows.filter((row) => notTheBooks(table, row))])));
+    // Sam's steps are his own space's: the club's leaderboard went, and what it showed is where it was, as the family's shows it.
+    expect(after["leaderboard_metrics"]?.map((row) => [row["space_id"], row["created_by"], row["metric_id"]])).toEqual([
+      [world.family, world.sam.id, "k-samsteps01"],
+      [world.family, world.lin.id, "k-linsteps01"],
+    ]);
+    expect(after["metrics"]?.some((row) => row["space_id"] === world.samsSpace && row["id"] === "k-samsteps01")).toBe(true);
     expect(all("PRAGMA foreign_key_check")).toEqual([]);
     expect(await spacesSeenBy(SAM)).toEqual(["personal: owner", "Family: owner"]);
     await expectError(await peopleOf(SAM, book), 404, "not_found");
