@@ -137,6 +137,21 @@ describe("a number changed", () => {
     expect(inChinese(both)).toBe("已把睡眠从 12月1日 周二 的 7.5 小时改为 11月30日 周一 的 6.5 小时");
   });
 
+  it("keeps the space of Chinese after a value that ends in a digit or a letter, as it has one before it", () => {
+    const lunch = changed({ metricId: "k-spending01", metricKind: "spending", currency: "CNY", previous: 4000, value: 3500 });
+    expect(inChinese(lunch)).toBe("已把支出从 ¥40.00 改为 ¥35.00");
+    expect(inChinese({ ...lunch, day: "2026-11-30" })).toBe("已把支出从 12月1日 周二 的 ¥40.00 改为 11月30日 周一 的 ¥35.00");
+    // A count of one's own with no unit, and one whose unit its person wrote in Latin letters.
+    const pushUps = changed({ metricId: "k-own0000001", metricName: "俯卧撑", metricKind: "own", previous: 20, value: 25 });
+    expect(inChinese(pushUps)).toBe("已把俯卧撑从 20 改为 25");
+    expect(inChinese({ ...pushUps, metricName: "喝水", unit: "cups" })).toBe("已把喝水从 20 cups 改为 25 cups");
+    // A unit in Chinese stands against the words after it, as the plan prints it, and so does a closing bracket.
+    expect(inChinese({ ...pushUps, metricName: "喝水", unit: "杯" })).toBe("已把喝水从 20 杯改为 25 杯");
+    expect(inChinese(changed({ metricId: "k-mood000001", metricKind: "mood", previous: 3, value: 4 }))).toBe("已把心情从 3 分（满分 5 分）改为 4 分（满分 5 分）");
+    // English has its spaces in the sentence itself.
+    expect(inEnglish(lunch)).toBe("Changed Spending from CN¥40.00 to CN¥35.00");
+  });
+
   it("says a note changed alone, and a change that changed nothing as the model made it", () => {
     const noted = changed({ value: 450, note: "After the flight" });
     expect(inEnglish(noted)).toBe("Changed the note on Sleep, 7.5 h, for Tue, Dec 1");
@@ -208,5 +223,19 @@ describe("Undo", () => {
     expect(asLeft(changed(), [entryOf()])).toBe(false);
     expect(asLeft(changed(), [entryOf({ value: 390, note: "Typed later" })])).toBe(false);
     expect(asLeft(changed({ value: 450, note: "After the flight" }), [entryOf({ note: "After the flight" })])).toBe(true);
+  });
+
+  it("is not for money whose currency its person changed since: the same number of dollars is another amount", () => {
+    const lunch = { metricId: "k-spending01", metricName: null, metricKind: "spending" } as const;
+    const inYuan = entryOf({ metricId: lunch.metricId, value: 3500, currency: "CNY" });
+    // Set right on Spending's page, where an amount and its currency change together: 35 yuan became 35 dollars.
+    const inDollars = entryOf({ metricId: lunch.metricId, value: 3500, currency: "USD" });
+    const loggedLunch = logged({ ...lunch, currency: "CNY", value: 3500 });
+    expect(asLeft(loggedLunch, [inYuan])).toBe(true);
+    expect(asLeft(loggedLunch, [inDollars])).toBe(false);
+    // Putting 40 back would leave 40 dollars, which the entry never was.
+    const changedLunch = changed({ ...lunch, currency: "CNY", previous: 4000, value: 3500 });
+    expect(asLeft(changedLunch, [inYuan])).toBe(true);
+    expect(asLeft(changedLunch, [inDollars])).toBe(false);
   });
 });

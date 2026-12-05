@@ -2511,16 +2511,27 @@ lines under "Pages", were silent or out of date:
   both, "Changed Sleep from 7.5 h on Tue, Dec 1 to 6.5 h on Mon, Nov 30" /
   "已把睡眠从 12月1日 周二 的 7.5 小时改为 11月30日 周一 的 6.5 小时"; or
   the note alone, "Changed the note on Sleep, 7.5 h, for Tue, Dec 1" /
-  "已修改睡眠记录（7.5 小时，12月1日 周二）的备注". A screen reader hears
-  "Your model: " / "你的模型：" before each.
+  "已修改睡眠记录（7.5 小时，12月1日 周二）的备注". In Chinese a value
+  that ends in a digit or a letter keeps its space before the words after
+  it, "已把支出从 ¥40.00 改为 ¥35.00", where one that ends in its unit
+  stands against them, as above. A screen reader hears "Your model: " /
+  "你的模型：" before each.
 - **Undo** stands beside a number logged or changed for 24 hours from the
   action's `at`, and only while the entry, read afresh from its metric's
-  entries of that day, still is as that action left it. So of several
-  actions on one entry only the last can be taken back (a change undone,
-  the log before it has its Undo again); a conversation opened again
-  shows none for what was undone; and nothing the person changed since on
-  the metric's page is lost with it. It then says "Undone: the entry is
-  deleted." / "已撤销：这条记录已删除。" or "Undone: the entry is as it was
+  entries of that day, still is as that action left it: on that day, with
+  that value, in that currency, and after a change with that note. So of
+  several actions on one entry only the last can be taken back (a change
+  undone, the log before it has its Undo again); a conversation opened
+  again shows none for what was undone; and a day, a value or a currency
+  the person set right since on the metric's page is not undone with it:
+  35 yuan made 35 dollars there are no longer what the model logged. What
+  an action does not hold is not compared: a note or a category the
+  person gave a number the model logged goes with that number when it is
+  taken back, as when they delete it on its page. A change that changed
+  nothing has no Undo. The 24 hours end on a page left open too: the
+  button goes, and one that a sleeping device left drawn does nothing
+  when pressed. Undo then says "Undone: the entry is deleted." /
+  "已撤销：这条记录已删除。" or "Undone: the entry is as it was
   before." / "已撤销：这条记录已恢复原样。"; of an entry deleted elsewhere
   meanwhile, "This entry is gone already." / "这条记录已经不在了。"; of a
   failure, "That could not be undone. Try again." / "没能撤销，请重试。".
@@ -2578,8 +2589,10 @@ lines under "Pages", were silent or out of date:
   in both languages and units, and what Undo sends), `chat/ask.test.ts`,
   `src/pages/chat.test.tsx` (the greeting and its examples, a question
   handed over, each card, and Undo: only the last action on an entry,
-  not after 24 hours, not for an entry gone or changed since, not before
-  it is read again), `src/numbers/metric-page.test.tsx`,
+  not after 24 hours, on a page left open or a device that slept either,
+  not for an entry gone or changed since, its currency too, not for a
+  change that changed nothing, not before it is read again),
+  `src/numbers/metric-page.test.tsx`,
   `src/wealth/page.test.tsx` and `month.test.tsx` (the levels and "Ask
   about this") and `src/assistant/assistant-card.test.tsx`. End to end:
   "Tests", below.

@@ -113,6 +113,18 @@ export function actionValue(
  */
 const isReading = (kind: MetricKind) => KINDS[kind].daily === "last" || KINDS[kind].daily === "mean";
 
+/**
+ * A value that words follow at once in its sentence, as "改为" does in "从
+ * 7.5 小时改为 6.5 小时". A value that ends in Chinese, or in a full-width
+ * bracket, stands against them; one that ends in a digit or a letter
+ * ("¥40.00", "20", "20 cups") keeps the space that Hearth writes between
+ * those and Chinese, as it has one before it. English has its spaces in the
+ * sentence itself.
+ */
+function beforeWords(value: string, locale: Locale): string {
+  return locale === "zh" && !/[\p{Script=Han}\u3000-\u303f\uff00-\uffef]$/u.test(value) ? `${value} ` : value;
+}
+
 /** Whose units and whose today a card is written for. */
 export type Reader = { user: Pick<User, "units" | "jin">; today: string };
 
@@ -133,7 +145,7 @@ export function actionText(action: ChatAction, reader: Reader, t: Translate, loc
     case "number_changed": {
       const metric = nameOf(action, t);
       const value = actionValue(action, action.value, reader.user, t, locale);
-      const previous = actionValue(action, action.previous, reader.user, t, locale);
+      const previous = beforeWords(actionValue(action, action.previous, reader.user, t, locale), locale);
       const day = formatActionDay(action.day, reader.today, locale);
       const previousDay = formatActionDay(action.previousDay, reader.today, locale);
       const moved = action.day !== action.previousDay;
@@ -173,10 +185,14 @@ export function undoes(action: EntryAction): boolean {
  * Whether an entry still is as an action left it, among its metric's entries
  * of the action's day: there, with the value the model logged, or with the
  * value and the note the model changed it to. Only then does "Undo" take
- * back that action and nothing that came after it.
+ * back that action and nothing that came after it. Money's value is its
+ * amount in its currency: 35 dollars are not the 35 yuan the model logged,
+ * and putting an earlier amount back would leave it in the new currency.
+ * What an action does not hold is not compared: a note or a category its
+ * person gave a number the model logged goes with that number.
  */
 export function asLeft(action: EntryAction, entries: readonly Entry[]): boolean {
   const entry = entries.find((candidate) => candidate.id === action.entryId);
-  if (!entry || entry.day !== action.day || entry.value !== action.value) return false;
+  if (!entry || entry.day !== action.day || entry.value !== action.value || entry.currency !== action.currency) return false;
   return action.action === "number_logged" || entry.note === action.note;
 }

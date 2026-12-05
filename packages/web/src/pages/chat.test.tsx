@@ -1262,6 +1262,53 @@ describe("what the model did with numbers", () => {
     expect(server.requests.some((request) => request.includes("/entries"))).toBe(false);
   });
 
+  it("takes Undo away when its 24 hours run out while the page stays open", async () => {
+    // This test's clock runs, and the card's own timer with it.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    // Logged a minute less than a day ago.
+    server.entries["c-recent"] = [{ kind: "action", ...LOGGED, at: "2026-12-01T12:01:00.000Z" }];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    expect(await findUndoOf("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(undoOf("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeTruthy();
+    act(() => vi.advanceTimersByTime(31_000));
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    // The line stays, and the entry: nobody pressed anything.
+    expect(screen.getByText("Logged 7.5 h of Sleep for Tue, Dec 1")).toBeTruthy();
+    expect(server.kept).toEqual([entryOf()]);
+  });
+
+  it("does nothing when Undo is pressed after its 24 hours, on a device that slept through their end", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    server.entries["c-recent"] = [{ kind: "action", ...LOGGED, at: "2026-12-01T12:01:00.000Z" }];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    const undo = await findUndoOf("Logged 7.5 h of Sleep for Tue, Dec 1");
+    // Asleep, a device runs no timer: two minutes on it wakes with the button still drawn.
+    vi.setSystemTime(new Date("2026-12-02T12:02:00.000Z"));
+    fireEvent.click(undo);
+    await settle();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    expect(server.requests.some((request) => request.startsWith("DELETE"))).toBe(false);
+    expect(server.kept).toEqual([entryOf()]);
+    expect(statusOf("Logged 7.5 h of Sleep for Tue, Dec 1").textContent).toBe("");
+  });
+
+  it("offers no Undo for a change that left the entry as it was: there is nothing to put back", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    // The model "changed" 7.5 hours to 7.5 hours, which the server keeps as it was done.
+    server.entries["c-recent"] = [{ kind: "action", ...CHANGED, value: 450 }];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    expect(await screen.findByText("Changed Sleep from 7.5 h to 7.5 h")).toBeTruthy();
+    await settle();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    expect(server.requests.some((request) => request.includes("/entries"))).toBe(false);
+  });
+
   it("offers no Undo for an entry that is gone or that was changed since, beside one that still is as it was logged", async () => {
     const server = new FakeServer();
     // Of three numbers logged, the first was deleted on its metric's page, and the third changed there to 7 h.
@@ -1277,6 +1324,25 @@ describe("what the model did with numbers", () => {
     expect(undoOf("Logged 8 h of Sleep for Tue, Dec 1")).toBeNull();
     // One day of one metric is read once, however many lines are about it.
     expect(server.requests.filter((request) => request === ENTRIES_OF_THE_DAY)).toHaveLength(1);
+  });
+
+  it("offers no Undo for money whose currency was changed since: the same number of dollars is not what the model left", async () => {
+    const server = new FakeServer();
+    const SPENDING = { metricId: "k-spending01", metricName: null, metricKind: "spending" } as const;
+    const lunch = (rest: Partial<Entry>): Entry => entryOf({ metricId: SPENDING.metricId, currency: "CNY", ...rest });
+    // Three lunches the model logged in yuan; it then changed the first from 40 to 35. On Spending's page, where an
+    // amount and its currency change together, the person set the first and the third right: they were dollars.
+    server.kept = [lunch({ value: 3500, currency: "USD" }), lunch({ id: "e-0000000002", value: 2000 }), lunch({ id: "e-0000000003", value: 1500, currency: "USD" })];
+    server.entries["c-recent"] = [
+      { kind: "action", ...CHANGED, ...SPENDING, currency: "CNY", previous: 4000, value: 3500 },
+      { kind: "action", ...LOGGED, ...SPENDING, currency: "CNY", entryId: "e-0000000002", value: 2000 },
+      { kind: "action", ...LOGGED, ...SPENDING, currency: "CNY", entryId: "e-0000000003", value: 1500 },
+    ];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    expect(await findUndoOf("Logged CN¥20.00 of Spending for Tue, Dec 1")).toBeTruthy();
+    // Putting 40 back would leave 40 dollars, which the entry never was; and 15 dollars are not the 15 yuan logged.
+    expect(undoOf("Changed Spending from CN¥40.00 to CN¥35.00")).toBeNull();
+    expect(undoOf("Logged CN¥15.00 of Spending for Tue, Dec 1")).toBeNull();
   });
 
   it("offers no Undo while the entry cannot be read", async () => {
@@ -1339,6 +1405,27 @@ describe("what the model did with numbers", () => {
     await waitFor(() => expect(status.textContent).toBe("Undone: the entry is deleted."));
     expect(status.className).not.toContain("text-down");
     expect(server.kept).toEqual([]);
+  });
+
+  it("leaves the keyboard where the person took it while Undo was on its way", async () => {
+    const server = new FakeServer();
+    server.kept = [entryOf()];
+    server.entries["c-recent"] = [{ kind: "action", ...LOGGED }];
+    start(server, `/chat?space=${PERSONAL}&chat=c-recent`);
+    const undo = await findUndoOf("Logged 7.5 h of Sleep for Tue, Dec 1");
+    const status = statusOf("Logged 7.5 h of Sleep for Tue, Dec 1");
+    await waitFor(() => expect((box() as HTMLTextAreaElement).disabled).toBe(false));
+
+    let letThrough = () => {};
+    server.entryGate = new Promise<void>((resolve) => (letThrough = resolve));
+    undo.focus();
+    fireEvent.click(undo);
+    await waitFor(() => expect((undo as HTMLButtonElement).disabled).toBe(true));
+    // They go back to writing before the server has answered.
+    box().focus();
+    act(() => letThrough());
+    await waitFor(() => expect(status.textContent).toBe("Undone: the entry is deleted."));
+    expect(document.activeElement).toBe(box());
   });
 
   it("says that an entry is gone already, when it was deleted elsewhere since the line was drawn", async () => {

@@ -10,8 +10,10 @@
  * entry still is as that action left it, which the card reads from its
  * metric's entries of that day. So of several actions on one entry only the
  * last can be taken back, an action undone shows no Undo when its
- * conversation is opened again, and nothing the person changed since is
- * lost. The model deletes nothing: Undo is the person's.
+ * conversation is opened again, and a day, a value or a currency the person
+ * set right since is not undone with it (`asLeft` says what is compared: a
+ * note they gave a number the model logged goes with that number). The
+ * model deletes nothing: Undo is the person's.
  */
 import { timeZoneOf, type ChatAction } from "@hearth/shared";
 import { Check, Eye, PencilLine, Plus, Undo2, type LucideIcon } from "lucide-react";
